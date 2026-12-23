@@ -21,8 +21,16 @@ import { getErrMsg, makeUuid, todayIso } from "../lib/utils";
 interface SiklusRow {
   id: string;
   kebutuhan_modal: number;
+  aset_nilai: number;
   pct_cadangan: number;
   batas_cadangan: number;
+}
+
+interface BagianRow {
+  id: string;
+  periode_id: string;
+  pihak: string;
+  pembayaran: number;
 }
 
 interface PeriodeRow {
@@ -53,6 +61,7 @@ export default function PeriodeScreen() {
   const [saving, setSaving] = useState(false);
   const [siklus, setSiklus] = useState<SiklusRow | null>(null);
   const [periodeList, setPeriodeList] = useState<PeriodeRow[]>([]);
+  const [bagianList, setBagianList] = useState<BagianRow[]>([]);
   const [cadanganList, setCadanganList] = useState<CadanganRow[]>([]);
   const [saldoCadangan, setSaldoCadangan] = useState(0);
 
@@ -74,7 +83,7 @@ export default function PeriodeScreen() {
     try {
       const { data: siklusList, error: errS } = await supabase
         .from("siklus")
-        .select("id, kebutuhan_modal, pct_cadangan, batas_cadangan")
+        .select("id, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan")
         .is("ditutup_at", null)
         .order("created_at", { ascending: false })
         .limit(1);
@@ -103,6 +112,17 @@ export default function PeriodeScreen() {
       setPeriodeList(perData ?? []);
       setCadanganList(cadData ?? []);
       setSaldoCadangan(Number(cadData?.[0]?.saldo_sesudah ?? 0));
+
+      const perIds = (perData ?? []).map((p) => p.id);
+      if (perIds.length > 0) {
+        const { data: bagData } = await supabase
+          .from("periode_bagian")
+          .select("id, periode_id, pihak, pembayaran")
+          .in("periode_id", perIds);
+        setBagianList(bagData ?? []);
+      } else {
+        setBagianList([]);
+      }
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data periode."));
     } finally {
@@ -174,6 +194,46 @@ export default function PeriodeScreen() {
           keterangan: `Masuk otomatis dari periode #${nomorBaru}`,
         });
         if (errC) throw errC;
+      }
+
+      if (pengembalian > 0) {
+        const { data: invs } = await supabase
+          .from("investor")
+          .select("id, nama")
+          .eq("siklus_id", siklus.id)
+          .is("deleted_at", null);
+        const invIds = (invs ?? []).map((i) => i.id);
+        const { data: sets } =
+          invIds.length > 0
+            ? await supabase.from("setoran").select("investor_id, jumlah").in("investor_id", invIds)
+            : { data: [] };
+
+        const setoranPerInv: Record<string, number> = {};
+        let totalSetor = 0;
+        for (const s of sets ?? []) {
+          const j = Number(s.jumlah);
+          setoranPerInv[s.investor_id] = (setoranPerInv[s.investor_id] ?? 0) + j;
+          totalSetor += j;
+        }
+        const modalAktual = Number(siklus.aset_nilai) + totalSetor;
+        if (modalAktual > 0) {
+          const bagianRows = [
+            {
+              periode_id: perBaru.id,
+              pihak: "Aset Pengelola",
+              pembayaran: Math.round((pengembalian * Number(siklus.aset_nilai)) / modalAktual),
+            },
+            ...(invs ?? []).map((inv) => ({
+              periode_id: perBaru.id,
+              pihak: inv.nama,
+              investor_id: inv.id,
+              pembayaran: Math.round((pengembalian * (setoranPerInv[inv.id] ?? 0)) / modalAktual),
+            })),
+          ].filter((b) => b.pembayaran > 0);
+          if (bagianRows.length > 0) {
+            await supabase.from("periode_bagian").insert(bagianRows);
+          }
+        }
       }
 
       setOmzetStr("");
@@ -320,6 +380,20 @@ export default function PeriodeScreen() {
               Laba periode: {formatRupiah(Number(p.laba_periode))}
             </Text>
             <Text style={styles.muted}>Sisa modal: {formatRupiah(Number(p.sisa_modal))}</Text>
+            {bagianList.filter((b) => b.periode_id === p.id).length > 0 ? (
+              <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#EEEEEE" }}>
+                <Text style={[styles.muted, { fontWeight: "600", color: "#1B5E20" }]}>
+                  Pembagian Pengembalian Modal:
+                </Text>
+                {bagianList
+                  .filter((b) => b.periode_id === p.id)
+                  .map((b) => (
+                    <Text key={b.id} style={styles.muted}>
+                      - {b.pihak}: {formatRupiah(Number(b.pembayaran))}
+                    </Text>
+                  ))}
+              </View>
+            ) : null}
             {p.alasan_tunda ? (
               <Text style={[styles.muted, { color: "#E65100" }]}>
                 Ditunda: {p.alasan_tunda}

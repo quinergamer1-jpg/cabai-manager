@@ -80,6 +80,12 @@ export default function ModalScreen() {
   const [investors, setInvestors] = useState<InvestorRow[]>([]);
   const [setoran, setSetoran] = useState<SetoranRow[]>([]);
 
+  // Form buat siklus baru (fleksibel untuk lahan/siklus mana pun)
+  const [showSiklusModal, setShowSiklusModal] = useState(false);
+  const [siklusNamaBaru, setSiklusNamaBaru] = useState("");
+  const [siklusModalStr, setSiklusModalStr] = useState("12.559.000");
+  const [siklusAsetStr, setSiklusAsetStr] = useState("0");
+
   // Form tambah investor
   const [showInvestorModal, setShowInvestorModal] = useState(false);
   const [namaInvestor, setNamaInvestor] = useState("");
@@ -157,20 +163,37 @@ export default function ModalScreen() {
     muatData();
   }, [muatData]);
 
-  async function buatSiklusAwal() {
+  async function buatSiklusBaru() {
+    const nama = siklusNamaBaru.trim();
+    const kebutuhanModal = Number(siklusModalStr.replace(/\D/g, "") || "0");
+    const asetNilai = Number(siklusAsetStr.replace(/\D/g, "") || "0");
+    if (!nama || kebutuhanModal <= 0) {
+      Alert.alert("Validasi", "Nama siklus dan kebutuhan modal wajib diisi.");
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const { error: err } = await supabase.from("siklus").insert({
-        nama: "Cabai Rawit Merah 2027",
-        tanggal_mulai: todayIso(),
-        kebutuhan_modal: 12_559_000,
-        aset_nilai: 2_259_000,
-      });
-      if (err) throw err;
+      if (siklus) {
+        const { error: err } = await supabase
+          .from("siklus")
+          .update({ nama, kebutuhan_modal: kebutuhanModal, aset_nilai: asetNilai })
+          .eq("id", siklus.id);
+        if (err) throw err;
+      } else {
+        const { error: err } = await supabase.from("siklus").insert({
+          nama,
+          tanggal_mulai: todayIso(),
+          kebutuhan_modal: kebutuhanModal,
+          aset_nilai: asetNilai,
+        });
+        if (err) throw err;
+      }
+      setSiklusNamaBaru("");
+      setShowSiklusModal(false);
       await muatData();
     } catch (e) {
-      setError(getErrMsg(e, "Gagal membuat siklus awal."));
+      setError(getErrMsg(e, "Gagal menyimpan siklus."));
       setLoading(false);
     }
   }
@@ -352,11 +375,11 @@ export default function ModalScreen() {
         <View style={styles.card}>
           <Text style={styles.value}>Belum ada siklus aktif.</Text>
           <Text style={styles.muted}>
-            Buat siklus awal dengan kebutuhan modal Rp12.559.000 dan aset Pengelola Rp2.259.000.
+            Buat siklus baru dengan nama lahan, kebutuhan modal, dan nilai aset sesuai kebutuhan.
           </Text>
         </View>
-        <TouchableOpacity style={styles.primaryBtn} onPress={buatSiklusAwal}>
-          <Text style={styles.primaryBtnText}>Buat Siklus Awal</Text>
+        <TouchableOpacity style={styles.primaryBtn} onPress={() => setShowSiklusModal(true)}>
+          <Text style={styles.primaryBtnText}>+ Buat Siklus Baru</Text>
         </TouchableOpacity>
       </View>
     );
@@ -382,7 +405,19 @@ export default function ModalScreen() {
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.label}>Kebutuhan modal proyek</Text>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <Text style={styles.label}>Kebutuhan modal proyek (estimasi)</Text>
+          <TouchableOpacity
+            onPress={() => {
+              setSiklusNamaBaru(siklus.nama);
+              setSiklusModalStr(formatInputRibuan(String(siklus.kebutuhan_modal)));
+              setSiklusAsetStr(formatInputRibuan(String(siklus.aset_nilai)));
+              setShowSiklusModal(true);
+            }}
+          >
+            <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 14 }}>Edit</Text>
+          </TouchableOpacity>
+        </View>
         <Text style={styles.value}>{formatRupiah(siklus.kebutuhan_modal)}</Text>
       </View>
 
@@ -717,6 +752,49 @@ export default function ModalScreen() {
                 </TouchableOpacity>
               </>
             ) : null}
+          </View>
+        </View>
+      </Modal>
+      {/* Modal Buat Siklus Baru */}
+      <Modal visible={showSiklusModal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Buat Siklus / Lahan Baru</Text>
+            <Text style={styles.label}>Nama siklus / lahan</Text>
+            <TextInput
+              style={styles.input}
+              value={siklusNamaBaru}
+              onChangeText={setSiklusNamaBaru}
+              placeholder="Contoh: Cabai Rawit Lahan 2"
+            />
+            <Text style={styles.label}>Kebutuhan modal proyek (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={siklusModalStr}
+              onChangeText={(t) => setSiklusModalStr(formatInputRibuan(t))}
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Nilai aset non-tunai (Rp, 0 jika dihitung per pihak)</Text>
+            <TextInput
+              style={styles.input}
+              value={siklusAsetStr}
+              onChangeText={(t) => setSiklusAsetStr(formatInputRibuan(t))}
+              keyboardType="numeric"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowSiklusModal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={buatSiklusBaru}
+              >
+                <Text style={styles.primaryBtnText}>Simpan</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
