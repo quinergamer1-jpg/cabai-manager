@@ -12,6 +12,7 @@ interface PetikanSingkat {
 
 interface RingkasanBeranda {
   siklusNama: string;
+  jumlahPetak: number;
   kebutuhanTunai: number;
   terkumpul: number;
   saldoCadangan: number;
@@ -50,7 +51,7 @@ export default function BerandaScreen({
         return;
       }
 
-      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }] =
+      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }] =
         await Promise.all([
           supabase.from("investor").select("id").eq("siklus_id", s.id).is("deleted_at", null),
           supabase
@@ -69,6 +70,7 @@ export default function BerandaScreen({
             .eq("siklus_id", s.id)
             .order("tanggal", { ascending: false })
             .limit(7),
+          supabase.from("petak").select("id").eq("siklus_id", s.id),
         ]);
 
       let terkumpul = 0;
@@ -96,6 +98,7 @@ export default function BerandaScreen({
 
       setData({
         siklusNama: s.nama,
+        jumlahPetak: (ptkList ?? []).length,
         kebutuhanTunai: hitungKebutuhanTunai(s.kebutuhan_modal, s.aset_nilai),
         terkumpul,
         saldoCadangan: Number(cadList?.[0]?.saldo_sesudah ?? 0),
@@ -143,6 +146,11 @@ export default function BerandaScreen({
       <View style={styles.card}>
         <Text style={styles.label}>Siklus aktif</Text>
         <Text style={styles.value}>{data.siklusNama}</Text>
+        <Text style={[styles.muted, data.jumlahPetak === 0 ? { color: "#C62828", fontWeight: "600" } : {}]}>
+          {data.jumlahPetak > 0
+            ? `Lahan/Petak terdaftar: ${data.jumlahPetak} petak`
+            : "Belum ada lahan/petak. Tambahkan dulu di Lainnya → Petak / Lahan."}
+        </Text>
       </View>
       <View style={styles.card}>
         <Text style={styles.label}>

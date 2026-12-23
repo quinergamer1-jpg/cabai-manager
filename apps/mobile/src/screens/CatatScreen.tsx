@@ -282,6 +282,10 @@ export default function CatatScreen() {
 
   async function simpanAplikasi() {
     if (!siklusId) return;
+    if (!appPetakId) {
+      Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat aktivitas.");
+      return;
+    }
     const produk = produkList.find((p) => p.id === appProdukId);
     if (!produk) {
       Alert.alert("Validasi", "Pilih produk dari stok terlebih dahulu.");
@@ -576,37 +580,64 @@ export default function CatatScreen() {
     return Number.isFinite(kg) && kg > 0 ? hitungOmzetPetikan(kg, h) : 0;
   })();
 
+  function bukaDenganCekPetak(aksi: () => void) {
+    if (petakList.length === 0) {
+      Alert.alert(
+        "Belum ada lahan/petak",
+        "Tambahkan lahan/petak terlebih dahulu di menu Lainnya → Petak / Lahan.",
+      );
+      return;
+    }
+    if (!appPetakId && petakList[0]) {
+      setAppPetakId(petakList[0].id);
+    }
+    aksi();
+  }
+
   return (
     <View style={styles.stack}>
+      {petakList.length === 0 ? (
+        <View style={[styles.card, { borderColor: "#E65100", backgroundColor: "#FFF3E0" }]}>
+          <Text style={[styles.muted, { color: "#E65100", fontWeight: "700", marginTop: 0 }]}>
+            Belum ada petak/lahan. Hanya Beli Produk yang aktif — tambahkan lahan di Lainnya → Petak / Lahan.
+          </Text>
+        </View>
+      ) : null}
       <Text style={styles.sectionTitle}>Menu Catat Cepat</Text>
       <View style={styles.grid}>
         <TouchableOpacity
           style={styles.menuCard}
-          onPress={() => {
-            setJenisAplikasi("semprot");
-            if (produkList[0]) setAppProdukId(produkList[0].id);
-            setMode("aplikasi");
-          }}
+          onPress={() =>
+            bukaDenganCekPetak(() => {
+              setJenisAplikasi("semprot");
+              if (produkList[0]) setAppProdukId(produkList[0].id);
+              setMode("aplikasi");
+            })
+          }
         >
           <Text style={styles.menuCardText}>Semprot</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.menuCard}
-          onPress={() => {
-            setJenisAplikasi("kocor");
-            if (produkList[0]) setAppProdukId(produkList[0].id);
-            setMode("aplikasi");
-          }}
+          onPress={() =>
+            bukaDenganCekPetak(() => {
+              setJenisAplikasi("kocor");
+              if (produkList[0]) setAppProdukId(produkList[0].id);
+              setMode("aplikasi");
+            })
+          }
         >
           <Text style={styles.menuCardText}>Kocor</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.menuCard}
-          onPress={() => {
-            setJenisAplikasi("pupuk_susulan");
-            if (produkList[0]) setAppProdukId(produkList[0].id);
-            setMode("aplikasi");
-          }}
+          onPress={() =>
+            bukaDenganCekPetak(() => {
+              setJenisAplikasi("pupuk_susulan");
+              if (produkList[0]) setAppProdukId(produkList[0].id);
+              setMode("aplikasi");
+            })
+          }
         >
           <Text style={styles.menuCardText}>Pupuk</Text>
         </TouchableOpacity>
@@ -619,13 +650,22 @@ export default function CatatScreen() {
         >
           <Text style={styles.menuCardText}>Beli Produk</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.menuCard} onPress={() => setMode("petik")}>
+        <TouchableOpacity
+          style={styles.menuCard}
+          onPress={() => bukaDenganCekPetak(() => setMode("petik"))}
+        >
           <Text style={styles.menuCardText}>Petik / Panen</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.menuCard} onPress={() => setMode("pengamatan")}>
+        <TouchableOpacity
+          style={styles.menuCard}
+          onPress={() => bukaDenganCekPetak(() => setMode("pengamatan"))}
+        >
           <Text style={styles.menuCardText}>Pengamatan</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.menuCard} onPress={() => setMode("pengeluaran")}>
+        <TouchableOpacity
+          style={styles.menuCard}
+          onPress={() => bukaDenganCekPetak(() => setMode("pengeluaran"))}
+        >
           <Text style={styles.menuCardText}>Pengeluaran Ops (Olah Lahan / Sewa)</Text>
         </TouchableOpacity>
       </View>
@@ -856,16 +896,8 @@ export default function CatatScreen() {
             <Text style={styles.label}>Produk (dari stok)</Text>
             {petakList.length > 0 ? (
               <>
-                <Text style={styles.label}>Petak / Lahan (opsional)</Text>
+                <Text style={styles.label}>Petak / Lahan (wajib)</Text>
                 <View style={styles.chipRow}>
-                  <TouchableOpacity
-                    style={[styles.chip, appPetakId === null && styles.chipActive]}
-                    onPress={() => setAppPetakId(null)}
-                  >
-                    <Text style={[styles.chipText, appPetakId === null && styles.chipTextActive]}>
-                      Semua / Umum
-                    </Text>
-                  </TouchableOpacity>
                   {petakList.map((pt) => (
                     <TouchableOpacity
                       key={pt.id}
