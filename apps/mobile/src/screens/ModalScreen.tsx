@@ -376,58 +376,38 @@ export default function ModalScreen() {
     return (
       <View style={styles.stack}>
         <View style={styles.card}>
-          <Text style={styles.value}>Belum ada siklus aktif.</Text>
-          <Text style={styles.muted}>
-            Buat siklus baru dengan nama lahan, kebutuhan modal, dan nilai aset sesuai kebutuhan.
-          </Text>
-        </View>
-        {showSiklusModal ? (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Buat Siklus / Lahan Baru</Text>
-            <Text style={styles.label}>Nama siklus / lahan</Text>
-            <TextInput
-              style={styles.input}
-              value={siklusNamaBaru}
-              onChangeText={setSiklusNamaBaru}
-              placeholder="Contoh: Cabai Rawit Lahan 2"
-            />
-            <Text style={styles.label}>Kebutuhan modal proyek (Rp)</Text>
-            <TextInput
-              style={styles.input}
-              value={siklusModalStr}
-              onChangeText={(t) => setSiklusModalStr(formatInputRibuan(t))}
-              keyboardType="numeric"
-            />
-            <Text style={styles.label}>Nilai aset non-tunai (Rp, 0 jika per pihak)</Text>
-            <TextInput
-              style={styles.input}
-              value={siklusAsetStr}
-              onChangeText={(t) => setSiklusAsetStr(formatInputRibuan(t))}
-              keyboardType="numeric"
-            />
-            {siklusError ? (
-              <Text style={{ color: "#C62828", fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
-            ) : null}
-            <View style={styles.rowBtns}>
-              <TouchableOpacity
-                style={[styles.cancelBtn, styles.flexBtn]}
-                onPress={() => setShowSiklusModal(false)}
-              >
-                <Text style={styles.cancelBtnText}>Batal</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.primaryBtn, styles.flexBtn]}
-                onPress={buatSiklusBaru}
-              >
-                <Text style={styles.primaryBtnText}>Simpan</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        ) : (
-          <TouchableOpacity style={styles.primaryBtn} onPress={() => setShowSiklusModal(true)}>
-            <Text style={styles.primaryBtnText}>+ Buat Siklus Baru</Text>
+          <Text style={styles.sectionTitle}>Buat Siklus / Lahan Baru</Text>
+          <Text style={styles.label}>Nama siklus / lahan</Text>
+          <TextInput
+            style={styles.input}
+            value={siklusNamaBaru}
+            onChangeText={setSiklusNamaBaru}
+            placeholder="Contoh: Cabai Rawit Lahan 2"
+          />
+          <Text style={styles.label}>Kebutuhan modal proyek (Rp)</Text>
+          <TextInput
+            style={styles.input}
+            value={siklusModalStr}
+            onChangeText={(t) => setSiklusModalStr(formatInputRibuan(t))}
+            keyboardType="numeric"
+          />
+          <Text style={styles.label}>Nilai aset non-tunai (Rp, 0 jika per pihak)</Text>
+          <TextInput
+            style={styles.input}
+            value={siklusAsetStr}
+            onChangeText={(t) => setSiklusAsetStr(formatInputRibuan(t))}
+            keyboardType="numeric"
+          />
+          {siklusError ? (
+            <Text style={{ color: "#C62828", fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
+          ) : null}
+          <TouchableOpacity
+            style={[styles.primaryBtn, { marginTop: 12 }]}
+            onPress={buatSiklusBaru}
+          >
+            <Text style={styles.primaryBtnText}>Simpan Siklus Baru</Text>
           </TouchableOpacity>
-        )}
+        </View>
       </View>
     );
   }
