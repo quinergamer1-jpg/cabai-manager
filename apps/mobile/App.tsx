@@ -35,6 +35,24 @@ export default function App() {
   const [subLainnya, setSubLainnya] = useState<
     null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log"
   >(null);
+  const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
+  const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    supabase
+      .from("siklus")
+      .select("id, nama")
+      .is("ditutup_at", null)
+      .order("created_at", { ascending: false })
+      .then(({ data }) => {
+        const list = data ?? [];
+        setSiklusList(list);
+        if (list.length > 0 && !selectedSiklusId) {
+          setSelectedSiklusId(list[0].id);
+        }
+      });
+  }, [session]);
 
   const investorToken =
     Platform.OS === "web" && typeof window !== "undefined"
@@ -98,9 +116,38 @@ export default function App() {
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Cabai Manager</Text>
-          <Text style={styles.headerSub}>Siklus Aktif · Siap Sinkron</Text>
+          <Text style={styles.headerSub}>
+            {siklusList.find((s) => s.id === selectedSiklusId)?.nama ?? "Belum ada siklus aktif"}
+          </Text>
+          {siklusList.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                {siklusList.map((s) => (
+                  <TouchableOpacity
+                    key={s.id}
+                    style={[
+                      styles.siklusChip,
+                      selectedSiklusId === s.id && styles.siklusChipActive,
+                    ]}
+                    onPress={() => setSelectedSiklusId(s.id)}
+                  >
+                    <Text
+                      style={[
+                        styles.siklusChipText,
+                        selectedSiklusId === s.id && styles.siklusChipTextActive,
+                      ]}
+                    >
+                      {s.nama}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </ScrollView>
+          ) : null}
         </View>
-        {tab === "beranda" && <BerandaScreen onCatat={() => setTab("catat")} />}
+        {tab === "beranda" && (
+          <BerandaScreen onCatat={() => setTab("catat")} siklusId={selectedSiklusId} />
+        )}
 
         {tab === "catat" && <CatatScreen />}
 
@@ -198,6 +245,15 @@ const styles = StyleSheet.create({
   },
   headerTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "700" },
   headerSub: { color: "#C8E6C9", fontSize: 14, marginTop: 2 },
+  siklusChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.18)",
+  },
+  siklusChipActive: { backgroundColor: "#FFFFFF" },
+  siklusChipText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
+  siklusChipTextActive: { color: "#1B5E20" },
   body: { flex: 1 },
   bodyContent: { padding: 16, width: "100%", maxWidth: 640, alignSelf: "center" },
   stack: { gap: 12 },
