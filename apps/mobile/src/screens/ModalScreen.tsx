@@ -86,6 +86,7 @@ export default function ModalScreen() {
   const [siklusNamaBaru, setSiklusNamaBaru] = useState("");
   const [siklusModalStr, setSiklusModalStr] = useState("12.559.000");
   const [siklusAsetStr, setSiklusAsetStr] = useState("0");
+  const [siklusError, setSiklusError] = useState<string | null>(null);
 
   // Form tambah investor
   const [showInvestorModal, setShowInvestorModal] = useState(false);
@@ -165,11 +166,12 @@ export default function ModalScreen() {
   }, [muatData]);
 
   async function buatSiklusBaru() {
+    setSiklusError(null);
     const nama = siklusNamaBaru.trim();
     const kebutuhanModal = Number(siklusModalStr.replace(/\D/g, "") || "0");
     const asetNilai = Number(siklusAsetStr.replace(/\D/g, "") || "0");
     if (!nama || kebutuhanModal <= 0) {
-      Alert.alert("Validasi", "Nama siklus dan kebutuhan modal wajib diisi.");
+      setSiklusError("Nama siklus dan kebutuhan modal wajib diisi.");
       return;
     }
     setLoading(true);
@@ -194,7 +196,7 @@ export default function ModalScreen() {
       setShowSiklusModal(false);
       await muatData();
     } catch (e) {
-      setError(getErrMsg(e, "Gagal menyimpan siklus."));
+      setSiklusError(getErrMsg(e, "Gagal menyimpan siklus."));
       setLoading(false);
     }
   }
@@ -796,6 +798,9 @@ export default function ModalScreen() {
               onChangeText={(t) => setSiklusAsetStr(formatInputRibuan(t))}
               keyboardType="numeric"
             />
+            {siklusError ? (
+              <Text style={{ color: "#C62828", fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
+            ) : null}
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}

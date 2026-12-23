@@ -152,6 +152,7 @@ export default function App() {
               setTab("lainnya");
               setSubLainnya("petak");
             }}
+            onBukaModal={() => setTab("modal")}
             siklusId={selectedSiklusId}
           />
         )}

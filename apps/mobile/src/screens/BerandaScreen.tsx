@@ -24,10 +24,12 @@ interface RingkasanBeranda {
 export default function BerandaScreen({
   onCatat,
   onBukaPetak,
+  onBukaModal,
   siklusId,
 }: {
   onCatat: () => void;
   onBukaPetak: () => void;
+  onBukaModal: () => void;
   siklusId: string | null;
 }) {
   const [loading, setLoading] = useState(true);
@@ -136,7 +138,13 @@ export default function BerandaScreen({
     return (
       <View style={styles.card}>
         <Text style={styles.value}>Belum ada siklus aktif.</Text>
-        <Text style={styles.muted}>Buka tab Modal untuk membuat siklus awal.</Text>
+        <Text style={styles.muted}>Buat siklus pertama untuk mulai mencatat.</Text>
+        <TouchableOpacity
+          style={[styles.primaryBtn, { marginTop: 12 }]}
+          onPress={onBukaModal}
+        >
+          <Text style={styles.primaryBtnText}>+ Buat Siklus Baru</Text>
+        </TouchableOpacity>
       </View>
     );
   }
