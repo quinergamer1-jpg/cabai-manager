@@ -1,0 +1,807 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import {
+  cekStatusDana,
+  hitungKebutuhanTunai,
+  hitungPorsiPihak,
+  validasiSetoran,
+} from "@cabai/core";
+import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+
+interface SiklusRow {
+  id: string;
+  nama: string;
+  kebutuhan_modal: number;
+  aset_nilai: number;
+  batas_status_dana: string;
+}
+
+interface InvestorRow {
+  id: string;
+  nama: string;
+  status: string;
+  catatan: string | null;
+  token_read_hash: string | null;
+  token_dicabut_at: string | null;
+}
+
+interface SetoranRow {
+  id: string;
+  investor_id: string;
+  tahap: number;
+  tanggal: string;
+  jumlah: number;
+  cara_bayar: "tunai" | "transfer";
+  bukti_ref: string | null;
+}
+
+function makeUuid(): string {
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getErrMsg(e: unknown, fallback: string): string {
+  if (e instanceof Error && e.message) return e.message;
+  if (typeof e === "object" && e !== null && "message" in e && typeof (e as { message: unknown }).message === "string") {
+    const obj = e as { message: string; details?: string; code?: string };
+    return [obj.code, obj.message, obj.details].filter(Boolean).join(" — ");
+  }
+  return fallback;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export default function ModalScreen() {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [siklus, setSiklus] = useState<SiklusRow | null>(null);
+  const [investors, setInvestors] = useState<InvestorRow[]>([]);
+  const [setoran, setSetoran] = useState<SetoranRow[]>([]);
+
+  // Form tambah investor
+  const [showInvestorModal, setShowInvestorModal] = useState(false);
+  const [namaInvestor, setNamaInvestor] = useState("");
+  const [catatanInvestor, setCatatanInvestor] = useState("");
+  const [savingInvestor, setSavingInvestor] = useState(false);
+
+  // Modal detail investor
+  const [detailInvestor, setDetailInvestor] = useState<InvestorRow | null>(null);
+  const [editingInvestor, setEditingInvestor] = useState<InvestorRow | null>(null);
+  const [tautanBaru, setTautanBaru] = useState<string | null>(null);
+
+  // Form catat setoran
+  const [showSetoranModal, setShowSetoranModal] = useState(false);
+  const [selectedInvestorId, setSelectedInvestorId] = useState<string>("");
+  const [tahap, setTahap] = useState<1 | 2 | 3>(1);
+  const [tanggalSetor, setTanggalSetor] = useState(todayIso());
+  const [jumlahStr, setJumlahStr] = useState("");
+  const [caraBayar, setCaraBayar] = useState<"tunai" | "transfer">("transfer");
+  const [buktiRef, setBuktiRef] = useState("");
+  const [savingSetoran, setSavingSetoran] = useState(false);
+
+  const muatData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const { data: siklusList, error: errSiklus } = await supabase
+        .from("siklus")
+        .select("id, nama, kebutuhan_modal, aset_nilai, batas_status_dana")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1);
+
+      if (errSiklus) throw errSiklus;
+
+      const aktif = siklusList?.[0] ?? null;
+      setSiklus(aktif);
+
+      if (!aktif) {
+        setInvestors([]);
+        setSetoran([]);
+        return;
+      }
+
+      const { data: invList, error: errInv } = await supabase
+        .from("investor")
+        .select("id, nama, status, catatan, token_read_hash, token_dicabut_at")
+        .eq("siklus_id", aktif.id)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: true });
+
+      if (errInv) throw errInv;
+      setInvestors(invList ?? []);
+
+      if ((invList ?? []).length > 0) {
+        const ids = (invList ?? []).map((i) => i.id);
+        const { data: setList, error: errSet } = await supabase
+          .from("setoran")
+          .select("id, investor_id, tahap, tanggal, jumlah, cara_bayar, bukti_ref")
+          .in("investor_id", ids)
+          .order("tanggal", { ascending: true });
+
+        if (errSet) throw errSet;
+        setSetoran(setList ?? []);
+      } else {
+        setSetoran([]);
+      }
+    } catch (e) {
+      setError(getErrMsg(e, "Gagal memuat data modal."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    muatData();
+  }, [muatData]);
+
+  async function buatSiklusAwal() {
+    setLoading(true);
+    setError(null);
+    try {
+      const { error: err } = await supabase.from("siklus").insert({
+        nama: "Cabai Rawit Merah 2027",
+        tanggal_mulai: todayIso(),
+        kebutuhan_modal: 12_559_000,
+        aset_nilai: 2_259_000,
+      });
+      if (err) throw err;
+      await muatData();
+    } catch (e) {
+      setError(getErrMsg(e, "Gagal membuat siklus awal."));
+      setLoading(false);
+    }
+  }
+
+  async function simpanInvestor() {
+    if (!siklus) return;
+    const nama = namaInvestor.trim();
+    if (!nama) {
+      Alert.alert("Validasi", "Nama investor wajib diisi.");
+      return;
+    }
+
+    setSavingInvestor(true);
+    try {
+      if (editingInvestor) {
+        const { error: err } = await supabase
+          .from("investor")
+          .update({
+            nama,
+            catatan: catatanInvestor.trim() || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", editingInvestor.id);
+        if (err) throw err;
+      } else {
+        const { error: err } = await supabase.from("investor").insert({
+          siklus_id: siklus.id,
+          nama,
+          catatan: catatanInvestor.trim() || null,
+        });
+        if (err) throw err;
+      }
+      setNamaInvestor("");
+      setCatatanInvestor("");
+      setEditingInvestor(null);
+      setShowInvestorModal(false);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan investor."));
+    } finally {
+      setSavingInvestor(false);
+    }
+  }
+
+  async function buatTautanInvestor(inv: InvestorRow) {
+    try {
+      const rawToken = `inv_${makeUuid().replace(/-/g, "")}`;
+      const hash = await sha256Hex(rawToken);
+      const { error: err } = await supabase
+        .from("investor")
+        .update({ token_read_hash: hash, token_dicabut_at: null })
+        .eq("id", inv.id);
+      if (err) throw err;
+      const origin =
+        typeof window !== "undefined" && window.location?.origin
+          ? window.location.origin
+          : "https://illustrious-arithmetic-a8778b.netlify.app";
+      setTautanBaru(`${origin}/?investor_token=${rawToken}`);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal membuat tautan investor."));
+    }
+  }
+
+  async function cabutTautanInvestor(inv: InvestorRow) {
+    try {
+      const { error: err } = await supabase
+        .from("investor")
+        .update({ token_dicabut_at: new Date().toISOString() })
+        .eq("id", inv.id);
+      if (err) throw err;
+      setTautanBaru(null);
+      Alert.alert("Berhasil", "Tautan investor telah dicabut.");
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mencabut tautan."));
+    }
+  }
+
+  function konfirmasiHapusInvestor(inv: InvestorRow) {
+    const jumlahSetoran = setoran.filter((s) => s.investor_id === inv.id).length;
+    if (jumlahSetoran > 0) {
+      Alert.alert(
+        "Tidak bisa dihapus",
+        "Investor ini sudah memiliki riwayat setoran (ledger).",
+      );
+      return;
+    }
+    Alert.alert(
+      "Hapus Investor",
+      `Yakin ingin menghapus "${inv.nama}"?`,
+      [
+        { text: "Batal", style: "cancel" },
+        {
+          text: "Hapus",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const { error: err } = await supabase
+                .from("investor")
+                .update({ deleted_at: new Date().toISOString() })
+                .eq("id", inv.id);
+              if (err) throw err;
+              setDetailInvestor(null);
+              await muatData();
+            } catch (e) {
+              Alert.alert("Gagal", getErrMsg(e, "Gagal menghapus investor."));
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  async function simpanSetoran() {
+    if (!siklus) return;
+    const jumlah = Number(jumlahStr.replace(/\D/g, ""));
+    if (!selectedInvestorId) {
+      Alert.alert("Validasi", "Pilih investor terlebih dahulu.");
+      return;
+    }
+
+    const kebutuhanTunai = hitungKebutuhanTunai(siklus.kebutuhan_modal, siklus.aset_nilai);
+    const totalSetoranSaatIni = setoran.reduce((acc, s) => acc + Number(s.jumlah), 0);
+    const cek = validasiSetoran(kebutuhanTunai, totalSetoranSaatIni, jumlah);
+    if (!cek.valid) {
+      Alert.alert("Setoran ditolak", cek.alasan ?? "Jumlah setoran tidak valid.");
+      return;
+    }
+
+    setSavingSetoran(true);
+    try {
+      const { error: err } = await supabase.from("setoran").insert({
+        id: makeUuid(),
+        investor_id: selectedInvestorId,
+        tahap,
+        tanggal: tanggalSetor.trim() || todayIso(),
+        jumlah,
+        cara_bayar: caraBayar,
+        bukti_ref: buktiRef.trim() || null,
+      });
+      if (err) throw err;
+      setJumlahStr("");
+      setBuktiRef("");
+      setShowSetoranModal(false);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", e instanceof Error ? e.message : "Gagal mencatat setoran.");
+    } finally {
+      setSavingSetoran(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#1B5E20" />
+        <Text style={styles.muted}>Memuat data modal...</Text>
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.errorText} selectable>
+          {error}
+        </Text>
+        <TouchableOpacity style={styles.primaryBtn} onPress={muatData}>
+          <Text style={styles.primaryBtnText}>Coba lagi</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  if (!siklus) {
+    return (
+      <View style={styles.stack}>
+        <View style={styles.card}>
+          <Text style={styles.value}>Belum ada siklus aktif.</Text>
+          <Text style={styles.muted}>
+            Buat siklus awal dengan kebutuhan modal Rp12.559.000 dan aset Pengelola Rp2.259.000.
+          </Text>
+        </View>
+        <TouchableOpacity style={styles.primaryBtn} onPress={buatSiklusAwal}>
+          <Text style={styles.primaryBtnText}>Buat Siklus Awal</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const kebutuhanTunai = hitungKebutuhanTunai(siklus.kebutuhan_modal, siklus.aset_nilai);
+  const totalSetoranDiterima = setoran.reduce((acc, s) => acc + Number(s.jumlah), 0);
+  const statusDana = cekStatusDana(kebutuhanTunai, totalSetoranDiterima);
+  const hariIni = todayIso();
+
+  const labelStatusDana =
+    statusDana.status === "penuh"
+      ? "Dana penuh (100%)"
+      : statusDana.status === "cukup_75"
+        ? "Dana minimal 75%: tanaman 1.400, pupuk susulan dihemat"
+        : "Dana di bawah 75% (butuh keputusan tertulis)";
+
+  return (
+    <View style={styles.stack}>
+      <View style={styles.card}>
+        <Text style={styles.label}>Siklus aktif</Text>
+        <Text style={styles.value}>{siklus.nama}</Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Kebutuhan modal proyek</Text>
+        <Text style={styles.value}>{formatRupiah(siklus.kebutuhan_modal)}</Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Aset Pengelola (non-tunai)</Text>
+        <Text style={styles.value}>{formatRupiah(siklus.aset_nilai)}</Text>
+      </View>
+
+      <View style={[styles.card, styles.readonlyCard]}>
+        <Text style={styles.label}>Kebutuhan dana tunai (otomatis)</Text>
+        <Text style={styles.value}>{formatRupiah(kebutuhanTunai)}</Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Status dana (MoU Pasal 4)</Text>
+        <Text style={styles.value}>{labelStatusDana}</Text>
+        <Text style={styles.muted}>
+          Terkumpul {formatRupiah(totalSetoranDiterima)} ({formatPersenBps(statusDana.persenTerkumpulBps)})
+        </Text>
+        <Text style={styles.muted}>
+          Batas minimum 75%: {formatRupiah(statusDana.batasMinimum)}
+        </Text>
+      </View>
+
+      <View style={styles.rowBtns}>
+        <TouchableOpacity
+          style={[styles.primaryBtn, styles.flexBtn]}
+          onPress={() => {
+            setEditingInvestor(null);
+            setNamaInvestor("");
+            setCatatanInvestor("");
+            setShowInvestorModal(true);
+          }}
+        >
+          <Text style={styles.primaryBtnText}>+ Investor</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.secondaryBtn, styles.flexBtn]}
+          onPress={() => {
+            if (investors.length === 0) {
+              Alert.alert("Info", "Tambahkan investor terlebih dahulu.");
+              return;
+            }
+            setSelectedInvestorId(investors[0].id);
+            setShowSetoranModal(true);
+          }}
+        >
+          <Text style={styles.secondaryBtnText}>+ Setoran</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={styles.sectionTitle}>Daftar Investor ({investors.length})</Text>
+      {investors.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.muted}>Belum ada investor. Tekan + Investor untuk menambah.</Text>
+        </View>
+      ) : (
+        investors.map((inv) => {
+          const totalInv = setoran
+            .filter((s) => s.investor_id === inv.id)
+            .reduce((acc, s) => acc + Number(s.jumlah), 0);
+          const porsi = hitungPorsiPihak({
+            kebutuhanModal: siklus.kebutuhan_modal,
+            asetNilai: siklus.aset_nilai,
+            totalSetoranDiterima,
+            setoranPihak: totalInv,
+            tanggal: hariIni,
+            tanggalBatasSetoran: siklus.batas_status_dana,
+          });
+          return (
+            <TouchableOpacity
+              key={inv.id}
+              style={styles.card}
+              onPress={() => {
+                setTautanBaru(null);
+                setDetailInvestor(inv);
+              }}
+            >
+              <Text style={styles.value}>{inv.nama}</Text>
+              <Text style={styles.muted}>Setoran diterima: {formatRupiah(totalInv)}</Text>
+              <Text style={styles.muted}>
+                Porsi: {formatPersenBps(porsi.porsiBps)} ({porsi.sementara ? "sementara" : "final"})
+              </Text>
+              <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
+                Ketuk untuk lihat detail setoran →
+              </Text>
+            </TouchableOpacity>
+          );
+        })
+      )}
+
+      {/* Modal Tambah Investor */}
+      <Modal visible={showInvestorModal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>
+              {editingInvestor ? "Edit Investor" : "Tambah Investor"}
+            </Text>
+            <Text style={styles.label}>Nama investor</Text>
+            <TextInput
+              style={styles.input}
+              value={namaInvestor}
+              onChangeText={setNamaInvestor}
+              placeholder="Nama lengkap"
+            />
+            <Text style={styles.label}>Catatan (tanpa NIK & rekening)</Text>
+            <TextInput
+              style={styles.input}
+              value={catatanInvestor}
+              onChangeText={setCatatanInvestor}
+              placeholder="Opsional"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowInvestorModal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanInvestor}
+                disabled={savingInvestor}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {savingInvestor ? "Menyimpan..." : "Simpan"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Catat Setoran */}
+      <Modal visible={showSetoranModal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Catat Setoran</Text>
+
+            <Text style={styles.label}>Investor</Text>
+            <View style={styles.chipRow}>
+              {investors.map((inv) => (
+                <TouchableOpacity
+                  key={inv.id}
+                  style={[styles.chip, selectedInvestorId === inv.id && styles.chipActive]}
+                  onPress={() => setSelectedInvestorId(inv.id)}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      selectedInvestorId === inv.id && styles.chipTextActive,
+                    ]}
+                  >
+                    {inv.nama}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.label}>Tahap</Text>
+            <View style={styles.chipRow}>
+              {([1, 2, 3] as (1 | 2 | 3)[]).map((t) => (
+                <TouchableOpacity
+                  key={t}
+                  style={[styles.chip, tahap === t && styles.chipActive]}
+                  onPress={() => setTahap(t)}
+                >
+                  <Text style={[styles.chipText, tahap === t && styles.chipTextActive]}>
+                    Tahap {t}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.label}>Jumlah (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={jumlahStr}
+              onChangeText={(t) => setJumlahStr(formatInputRibuan(t))}
+              placeholder="Contoh: 1.000.000"
+              keyboardType="numeric"
+            />
+
+            <Text style={styles.label}>Tanggal (YYYY-MM-DD)</Text>
+            <TextInput
+              style={styles.input}
+              value={tanggalSetor}
+              onChangeText={setTanggalSetor}
+            />
+
+            <Text style={styles.label}>Cara bayar</Text>
+            <View style={styles.chipRow}>
+              {(["transfer", "tunai"] as const).map((cb) => (
+                <TouchableOpacity
+                  key={cb}
+                  style={[styles.chip, caraBayar === cb && styles.chipActive]}
+                  onPress={() => setCaraBayar(cb)}
+                >
+                  <Text style={[styles.chipText, caraBayar === cb && styles.chipTextActive]}>
+                    {cb === "transfer" ? "Transfer" : "Tunai"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.label}>ID pesan Telegram bukti (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={buktiRef}
+              onChangeText={setBuktiRef}
+              placeholder="Opsional"
+            />
+
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowSetoranModal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanSetoran}
+                disabled={savingSetoran}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {savingSetoran ? "Menyimpan..." : "Simpan"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      {/* Modal Detail Investor */}
+      <Modal visible={detailInvestor !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            {detailInvestor ? (
+              <>
+                <Text style={styles.sectionTitle}>{detailInvestor.nama}</Text>
+                {detailInvestor.catatan ? (
+                  <Text style={styles.muted}>{detailInvestor.catatan}</Text>
+                ) : null}
+                <Text style={[styles.label, { marginTop: 10 }]}>Riwayat Setoran</Text>
+                {setoran.filter((s) => s.investor_id === detailInvestor.id).length === 0 ? (
+                  <Text style={styles.muted}>Belum ada setoran tercatat.</Text>
+                ) : (
+                  setoran
+                    .filter((s) => s.investor_id === detailInvestor.id)
+                    .map((s) => (
+                      <View
+                        key={s.id}
+                        style={{
+                          borderTopWidth: 1,
+                          borderTopColor: "#EEEEEE",
+                          paddingVertical: 8,
+                        }}
+                      >
+                        <Text style={styles.value}>{formatRupiah(Number(s.jumlah))}</Text>
+                        <Text style={styles.muted}>
+                          Tahap {s.tahap} · {s.tanggal} ·{" "}
+                          {s.cara_bayar === "transfer" ? "Transfer" : "Tunai"}
+                        </Text>
+                        {s.bukti_ref ? (
+                          <Text style={styles.muted}>Bukti Telegram: {s.bukti_ref}</Text>
+                        ) : (
+                          <Text style={[styles.muted, { color: "#E65100" }]}>
+                            Belum ada bukti Telegram
+                          </Text>
+                        )}
+                      </View>
+                    ))
+                )}
+                <View style={[styles.rowBtns, { marginTop: 12 }]}>
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, styles.flexBtn]}
+                    onPress={() => buatTautanInvestor(detailInvestor)}
+                  >
+                    <Text style={styles.primaryBtnText}>Buat Tautan</Text>
+                  </TouchableOpacity>
+                  {detailInvestor.token_read_hash && !detailInvestor.token_dicabut_at ? (
+                    <TouchableOpacity
+                      style={[styles.secondaryBtn, styles.flexBtn, { borderColor: "#E65100" }]}
+                      onPress={() => cabutTautanInvestor(detailInvestor)}
+                    >
+                      <Text style={[styles.secondaryBtnText, { color: "#E65100" }]}>
+                        Cabut Tautan
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+
+                {tautanBaru ? (
+                  <View style={{ marginTop: 10, padding: 10, backgroundColor: "#E8F5E9", borderRadius: 8 }}>
+                    <Text style={styles.label}>Salin tautan baca-saja untuk investor:</Text>
+                    <Text style={{ fontSize: 13, color: "#1B5E20" }} selectable>
+                      {tautanBaru}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={[styles.rowBtns, { marginTop: 14 }]}>
+                  <TouchableOpacity
+                    style={[styles.secondaryBtn, styles.flexBtn]}
+                    onPress={() => {
+                      const target = detailInvestor;
+                      setDetailInvestor(null);
+                      setEditingInvestor(target);
+                      setNamaInvestor(target.nama);
+                      setCatatanInvestor(target.catatan ?? "");
+                      setShowInvestorModal(true);
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>Edit</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.secondaryBtn,
+                      styles.flexBtn,
+                      { borderColor: "#C62828" },
+                    ]}
+                    onPress={() => konfirmasiHapusInvestor(detailInvestor)}
+                  >
+                    <Text style={[styles.secondaryBtnText, { color: "#C62828" }]}>Hapus</Text>
+                  </TouchableOpacity>
+                </View>
+                <TouchableOpacity
+                  style={[styles.cancelBtn, { marginTop: 10 }]}
+                  onPress={() => setDetailInvestor(null)}
+                >
+                  <Text style={styles.cancelBtnText}>Tutup</Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12 },
+  center: { padding: 32, alignItems: "center", gap: 8 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  readonlyCard: { backgroundColor: "#EEEEEE" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
+  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
+  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
+  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  errorText: { fontSize: 14, color: "#C62828", marginBottom: 12 },
+  rowBtns: { flexDirection: "row", gap: 10, marginTop: 8 },
+  flexBtn: { flex: 1 },
+  primaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#2E7D32",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  secondaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#2E7D32",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  cancelBtn: {
+    minHeight: 48,
+    backgroundColor: "#EEEEEE",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    gap: 4,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    backgroundColor: "#FAFAFA",
+  },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    backgroundColor: "#FFFFFF",
+  },
+  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
+  chipText: { fontSize: 14, color: "#424242" },
+  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+});

@@ -1,0 +1,146 @@
+import {
+  BASIS_PERSEN,
+  DEFAULT_PERSEN_MINIMUM_DANA_BPS,
+  DEFAULT_TANGGAL_BATAS_SETORAN,
+  type HasilPorsi,
+  type InputModalPorsi,
+  type StatusDana,
+} from "./types.ts";
+
+/**
+ * Pastikan nilai uang adalah integer rupiah yang valid (tidak NaN/float/negatif bila diminta).
+ */
+export function assertIntegerRupiah(nilai: number, nama: string): void {
+  if (!Number.isInteger(nilai)) {
+    throw new Error(`${nama} harus berupa integer rupiah, diterima: ${nilai}`);
+  }
+}
+
+/**
+ * Kebutuhan dana tunai = kebutuhan_modal - aset_nilai (MoU Pasal 3)
+ */
+export function hitungKebutuhanTunai(kebutuhanModal: number, asetNilai: number): number {
+  assertIntegerRupiah(kebutuhanModal, "kebutuhanModal");
+  assertIntegerRupiah(asetNilai, "asetNilai");
+  if (kebutuhanModal <= 0) {
+    throw new Error("kebutuhanModal harus lebih besar dari 0");
+  }
+  if (asetNilai < 0 || asetNilai > kebutuhanModal) {
+    throw new Error("asetNilai harus antara 0 dan kebutuhanModal");
+  }
+  return kebutuhanModal - asetNilai;
+}
+
+/**
+ * Modal proyek = aset_nilai + total_setoran_diterima (MoU Pasal 15 ayat 3)
+ */
+export function hitungModalProyek(asetNilai: number, totalSetoranDiterima: number): number {
+  assertIntegerRupiah(asetNilai, "asetNilai");
+  assertIntegerRupiah(totalSetoranDiterima, "totalSetoranDiterima");
+  return asetNilai + totalSetoranDiterima;
+}
+
+/**
+ * Validasi setoran tidak melebihi kebutuhan dana tunai (docs/aturan-bisnis.md A)
+ */
+export function validasiSetoran(
+  kebutuhanTunai: number,
+  totalSetoranSaatIni: number,
+  jumlahSetoranBaru: number,
+): { valid: boolean; alasan?: string; sisaKebutuhan: number } {
+  assertIntegerRupiah(kebutuhanTunai, "kebutuhanTunai");
+  assertIntegerRupiah(totalSetoranSaatIni, "totalSetoranSaatIni");
+  assertIntegerRupiah(jumlahSetoranBaru, "jumlahSetoranBaru");
+
+  const sisaKebutuhan = Math.max(0, kebutuhanTunai - totalSetoranSaatIni);
+  if (jumlahSetoranBaru <= 0) {
+    return { valid: false, alasan: "Jumlah setoran harus lebih dari 0.", sisaKebutuhan };
+  }
+  if (totalSetoranSaatIni + jumlahSetoranBaru > kebutuhanTunai) {
+    return {
+      valid: false,
+      alasan: `Setoran melebihi sisa kebutuhan dana tunai (${sisaKebutuhan}).`,
+      sisaKebutuhan,
+    };
+  }
+  return { valid: true, sisaKebutuhan: sisaKebutuhan - jumlahSetoranBaru };
+}
+
+/**
+ * Porsi pihak (MoU Pasal 15 ayat 3):
+ * - Sebelum 7 Feb 2027: modal_dasar = kebutuhan_modal (sementara).
+ * - Pada/sesudah 7 Feb 2027: modal_dasar = modal_proyek (final).
+ */
+export function hitungPorsiPihak(input: InputModalPorsi): HasilPorsi {
+  const {
+    kebutuhanModal,
+    asetNilai,
+    totalSetoranDiterima,
+    setoranPihak,
+    tanggal,
+    tanggalBatasSetoran = DEFAULT_TANGGAL_BATAS_SETORAN,
+  } = input;
+
+  assertIntegerRupiah(setoranPihak, "setoranPihak");
+  const kebutuhanTunai = hitungKebutuhanTunai(kebutuhanModal, asetNilai);
+  const modalProyek = hitungModalProyek(asetNilai, totalSetoranDiterima);
+
+  const sementara = tanggal < tanggalBatasSetoran;
+  const modalDasar = sementara ? kebutuhanModal : modalProyek;
+
+  if (modalDasar <= 0 || setoranPihak <= 0) {
+    return {
+      kebutuhanTunai,
+      modalProyek,
+      modalDasar,
+      sementara,
+      porsiBps: 0,
+      porsiDesimal: 0,
+    };
+  }
+
+  const porsiBps = Math.round((setoranPihak * BASIS_PERSEN) / modalDasar);
+  return {
+    kebutuhanTunai,
+    modalProyek,
+    modalDasar,
+    sementara,
+    porsiBps,
+    porsiDesimal: porsiBps / BASIS_PERSEN,
+  };
+}
+
+/**
+ * Status dana (MoU Pasal 4):
+ * - Minimal 75% dari kebutuhan dana tunai per 7 Feb 2027.
+ */
+export function cekStatusDana(
+  kebutuhanTunai: number,
+  terkumpul: number,
+  persenMinimumBps: number = DEFAULT_PERSEN_MINIMUM_DANA_BPS,
+): StatusDana {
+  assertIntegerRupiah(kebutuhanTunai, "kebutuhanTunai");
+  assertIntegerRupiah(terkumpul, "terkumpul");
+
+  const batasMinimum = Math.round((kebutuhanTunai * persenMinimumBps) / BASIS_PERSEN);
+  const persenTerkumpulBps =
+    kebutuhanTunai > 0 ? Math.round((terkumpul * BASIS_PERSEN) / kebutuhanTunai) : 0;
+
+  let status: StatusDana["status"];
+  if (terkumpul >= kebutuhanTunai) {
+    status = "penuh";
+  } else if (terkumpul >= batasMinimum) {
+    status = "cukup_75";
+  } else {
+    status = "di_bawah_75";
+  }
+
+  return {
+    kebutuhanTunai,
+    batasMinimum,
+    terkumpul,
+    memenuhiMinimum: terkumpul >= batasMinimum,
+    persenTerkumpulBps,
+    status,
+  };
+}

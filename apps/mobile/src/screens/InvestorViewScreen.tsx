@@ -1,0 +1,137 @@
+import React, { useEffect, useState } from "react";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { formatPersenBps, formatRupiah } from "../lib/format";
+
+interface InvestorData {
+  investor: { nama: string; status: string };
+  siklus: { nama: string; status: string; kebutuhan_modal: number; aset_nilai: number };
+  posisi: {
+    setoran_sendiri: number;
+    total_setoran_proyek: number;
+    porsi_bps: number;
+    sementara: boolean;
+    saldo_cadangan: number;
+    modal_kembali: number;
+    sisa_modal: number;
+  };
+  setoran_sendiri: { tahap: number; tanggal: string; jumlah: number; cara_bayar: string }[];
+  petikan_terakhir: { tanggal: string; kg: number; omzet: number }[];
+}
+
+export default function InvestorViewScreen({ token }: { token: string }) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [data, setData] = useState<InvestorData | null>(null);
+
+  useEffect(() => {
+    const baseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
+    const fnUrl = `${baseUrl}/functions/v1/investor-view?token=${encodeURIComponent(token)}`;
+    fetch(fnUrl)
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error ?? "Gagal memuat data investor.");
+        setData(json);
+      })
+      .catch((e) => setError(e instanceof Error ? e.message : "Gagal memuat data."))
+      .finally(() => setLoading(false));
+  }, [token]);
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#1B5E20" />
+        <Text style={styles.muted}>Memuat laporan investor...</Text>
+      </View>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.error}>{error ?? "Tautan tidak valid."}</Text>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Cabai Manager · Laporan Investor</Text>
+        <Text style={styles.headerSub}>{data.siklus.nama}</Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Investor</Text>
+        <Text style={styles.valueBig}>{data.investor.nama}</Text>
+        <Text style={styles.muted}>
+          Porsi Anda: {formatPersenBps(data.posisi.porsi_bps)} (
+          {data.posisi.sementara ? "sementara" : "final"})
+        </Text>
+        <Text style={styles.muted}>
+          Setoran Anda: {formatRupiah(data.posisi.setoran_sendiri)}
+        </Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Posisi Proyek</Text>
+        <Text style={styles.muted}>
+          Total setoran semua investor: {formatRupiah(data.posisi.total_setoran_proyek)}
+        </Text>
+        <Text style={styles.muted}>
+          Saldo dana pemeliharaan: {formatRupiah(data.posisi.saldo_cadangan)}
+        </Text>
+        <Text style={styles.muted}>
+          Modal kembali: {formatRupiah(data.posisi.modal_kembali)}
+        </Text>
+        <Text style={styles.muted}>Sisa modal: {formatRupiah(data.posisi.sisa_modal)}</Text>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Riwayat Setoran Anda ({data.setoran_sendiri.length})</Text>
+        {data.setoran_sendiri.length === 0 ? (
+          <Text style={styles.muted}>Belum ada setoran tercatat.</Text>
+        ) : (
+          data.setoran_sendiri.map((s, i) => (
+            <Text key={i} style={styles.muted}>
+              Tahap {s.tahap} · {s.tanggal} · {formatRupiah(Number(s.jumlah))} ({s.cara_bayar})
+            </Text>
+          ))
+        )}
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Petikan Terakhir ({data.petikan_terakhir.length})</Text>
+        {data.petikan_terakhir.length === 0 ? (
+          <Text style={styles.muted}>Belum ada petikan.</Text>
+        ) : (
+          data.petikan_terakhir.map((p, i) => (
+            <Text key={i} style={styles.muted}>
+              {p.tanggal} · {p.kg} kg · {formatRupiah(Number(p.omzet))}
+            </Text>
+          ))
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: "#F5F7F5" },
+  content: { padding: 16, gap: 12 },
+  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 8 },
+  header: { backgroundColor: "#1B5E20", borderRadius: 12, padding: 16 },
+  headerTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "700" },
+  headerSub: { color: "#C8E6C9", fontSize: 14, marginTop: 2 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+    gap: 4,
+  },
+  label: { fontSize: 14, color: "#616161", fontWeight: "600" },
+  valueBig: { fontSize: 22, fontWeight: "700", color: "#212121" },
+  muted: { fontSize: 14, color: "#424242" },
+  error: { fontSize: 16, color: "#C62828", textAlign: "center" },
+});

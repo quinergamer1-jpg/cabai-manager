@@ -1,0 +1,457 @@
+{
+  "catatan": "Angka dihitung dari logika docs/aturan-bisnis.md. Pembulatan ke rupiah terdekat. Porsi dalam bentuk desimal 4 angka.",
+  "kasus": [
+    {
+      "id": "A-contoh-proposal-3-petik",
+      "deskripsi": "Contoh 3 petikan dari proposal Bab 9.5 (setoran Rp1.000.000)",
+      "input": {
+        "total": 12559000,
+        "aset": 2259000,
+        "pct": 0.7,
+        "target": 1000000,
+        "setor": 1000000,
+        "petik": [
+          {
+            "o": 600000,
+            "b": 300000
+          },
+          {
+            "o": 1200000,
+            "b": 400000
+          },
+          {
+            "o": 2400000,
+            "b": 585000
+          }
+        ],
+        "keluar": []
+      },
+      "expected": {
+        "rows": [
+          {
+            "petikan": 1,
+            "kas": 300000,
+            "masuk": 210000,
+            "keluar": 0,
+            "saldo": 210000,
+            "pengembalian": 90000,
+            "laba_periode": 0,
+            "akumulasi": 90000
+          },
+          {
+            "petikan": 2,
+            "kas": 800000,
+            "masuk": 560000,
+            "keluar": 0,
+            "saldo": 770000,
+            "pengembalian": 240000,
+            "laba_periode": 0,
+            "akumulasi": 330000
+          },
+          {
+            "petikan": 3,
+            "kas": 1815000,
+            "masuk": 230000,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 1585000,
+            "laba_periode": 0,
+            "akumulasi": 1915000
+          }
+        ],
+        "sisa_modal_setelah_petikan": 10644000,
+        "cadangan_untuk_modal": 1000000,
+        "cadangan_sisa": 0,
+        "laba_bersih_dibagi": 0,
+        "bagian_pengelola_60": 0,
+        "bagian_pemilik_40": 0,
+        "modal_anda_kembali": 232104,
+        "porsi_anda": 0.0796
+      }
+    },
+    {
+      "id": "B-pengeluaran-cadangan-diisi-ulang",
+      "deskripsi": "Pengeluaran Rp300.000 setelah petik 2; petik 3 mengisi ulang sampai batas",
+      "input": {
+        "total": 12559000,
+        "aset": 2259000,
+        "pct": 0.7,
+        "target": 1000000,
+        "setor": 1000000,
+        "petik": [
+          {
+            "o": 600000,
+            "b": 300000
+          },
+          {
+            "o": 1200000,
+            "b": 400000
+          },
+          {
+            "o": 2400000,
+            "b": 585000
+          }
+        ],
+        "keluar": [
+          {
+            "s": 2,
+            "j": 300000
+          }
+        ]
+      },
+      "expected": {
+        "rows": [
+          {
+            "petikan": 1,
+            "kas": 300000,
+            "masuk": 210000,
+            "keluar": 0,
+            "saldo": 210000,
+            "pengembalian": 90000,
+            "laba_periode": 0,
+            "akumulasi": 90000
+          },
+          {
+            "petikan": 2,
+            "kas": 800000,
+            "masuk": 560000,
+            "keluar": 300000,
+            "saldo": 470000,
+            "pengembalian": 240000,
+            "laba_periode": 0,
+            "akumulasi": 330000
+          },
+          {
+            "petikan": 3,
+            "kas": 1815000,
+            "masuk": 530000,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 1285000,
+            "laba_periode": 0,
+            "akumulasi": 1615000
+          }
+        ],
+        "sisa_modal_setelah_petikan": 10944000,
+        "cadangan_untuk_modal": 1000000,
+        "cadangan_sisa": 0,
+        "laba_bersih_dibagi": 0,
+        "bagian_pengelola_60": 0,
+        "bagian_pemilik_40": 0,
+        "modal_anda_kembali": 208217,
+        "porsi_anda": 0.0796
+      }
+    },
+    {
+      "id": "C-sampai-modal-kembali-lalu-laba",
+      "deskripsi": "20 petikan bersih Rp3.200.000; pengeluaran cadangan Rp300.000 setelah petik 5",
+      "input": {
+        "total": 12559000,
+        "aset": 2259000,
+        "pct": 0.7,
+        "target": 1000000,
+        "setor": 1000000,
+        "petik": [
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          },
+          {
+            "o": 4000000,
+            "b": 800000
+          }
+        ],
+        "keluar": [
+          {
+            "s": 5,
+            "j": 300000
+          }
+        ]
+      },
+      "expected": {
+        "rows": [
+          {
+            "petikan": 1,
+            "kas": 3200000,
+            "masuk": 1000000,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 2200000,
+            "laba_periode": 0,
+            "akumulasi": 2200000
+          },
+          {
+            "petikan": 2,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 3200000,
+            "laba_periode": 0,
+            "akumulasi": 5400000
+          },
+          {
+            "petikan": 3,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 3200000,
+            "laba_periode": 0,
+            "akumulasi": 8600000
+          },
+          {
+            "petikan": 4,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 3200000,
+            "laba_periode": 0,
+            "akumulasi": 11800000
+          },
+          {
+            "petikan": 5,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 300000,
+            "saldo": 700000,
+            "pengembalian": 759000,
+            "laba_periode": 2441000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 6,
+            "kas": 3200000,
+            "masuk": 300000,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 2900000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 7,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 8,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 9,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 10,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 11,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 12,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 13,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 14,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 15,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 16,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 17,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 18,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 19,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          },
+          {
+            "petikan": 20,
+            "kas": 3200000,
+            "masuk": 0,
+            "keluar": 0,
+            "saldo": 1000000,
+            "pengembalian": 0,
+            "laba_periode": 3200000,
+            "akumulasi": 12559000
+          }
+        ],
+        "sisa_modal_setelah_petikan": 0,
+        "cadangan_untuk_modal": 0,
+        "cadangan_sisa": 1000000,
+        "laba_bersih_dibagi": 51141000,
+        "bagian_pengelola_60": 30684600,
+        "bagian_pemilik_40": 20456400,
+        "modal_anda_kembali": 1000000,
+        "porsi_anda": 0.0796
+      }
+    }
+  ]
+}

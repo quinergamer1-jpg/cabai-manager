@@ -1,0 +1,542 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import {
+  hitungKasTersedia,
+  hitungKeluarCadangan,
+  hitungMasukCadangan,
+} from "@cabai/core";
+import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import { getErrMsg, makeUuid, todayIso } from "../lib/utils";
+
+interface SiklusRow {
+  id: string;
+  kebutuhan_modal: number;
+  pct_cadangan: number;
+  batas_cadangan: number;
+}
+
+interface PeriodeRow {
+  id: string;
+  nomor: number;
+  tanggal: string;
+  kas_tersedia: number;
+  cadangan_masuk: number;
+  pengeluaran_cadangan: number;
+  pengembalian_modal: number;
+  laba_periode: number;
+  sisa_modal: number;
+  status: "draft" | "dikunci";
+  alasan_tunda: string | null;
+}
+
+interface CadanganRow {
+  id: string;
+  tanggal: string;
+  jenis: "masuk" | "keluar";
+  jumlah: number;
+  saldo_sesudah: number;
+  keterangan: string | null;
+}
+
+export default function PeriodeScreen() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [siklus, setSiklus] = useState<SiklusRow | null>(null);
+  const [periodeList, setPeriodeList] = useState<PeriodeRow[]>([]);
+  const [cadanganList, setCadanganList] = useState<CadanganRow[]>([]);
+  const [saldoCadangan, setSaldoCadangan] = useState(0);
+
+  // Modal buat rekap periode
+  const [showRekap, setShowRekap] = useState(false);
+  const [omzetStr, setOmzetStr] = useState("");
+  const [biayaStr, setBiayaStr] = useState("");
+  const [kewajibanStr, setKewajibanStr] = useState("");
+  const [ditunda, setDitunda] = useState(false);
+  const [alasanTunda, setAlasanTunda] = useState("");
+
+  // Modal catat keluar cadangan
+  const [showKeluar, setShowKeluar] = useState(false);
+  const [keluarStr, setKeluarStr] = useState("");
+  const [keluarKet, setKeluarKet] = useState("");
+
+  const muatData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data: siklusList, error: errS } = await supabase
+        .from("siklus")
+        .select("id, kebutuhan_modal, pct_cadangan, batas_cadangan")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (errS) throw errS;
+
+      const aktif = siklusList?.[0] ?? null;
+      setSiklus(aktif);
+      if (!aktif) return;
+
+      const [{ data: perData }, { data: cadData }] = await Promise.all([
+        supabase
+          .from("periode")
+          .select(
+            "id, nomor, tanggal, kas_tersedia, cadangan_masuk, pengeluaran_cadangan, pengembalian_modal, laba_periode, sisa_modal, status, alasan_tunda",
+          )
+          .eq("siklus_id", aktif.id)
+          .order("nomor", { ascending: false }),
+        supabase
+          .from("cadangan_mutasi")
+          .select("id, tanggal, jenis, jumlah, saldo_sesudah, keterangan")
+          .eq("siklus_id", aktif.id)
+          .order("created_at", { ascending: false })
+          .limit(20),
+      ]);
+
+      setPeriodeList(perData ?? []);
+      setCadanganList(cadData ?? []);
+      setSaldoCadangan(Number(cadData?.[0]?.saldo_sesudah ?? 0));
+    } catch (e) {
+      Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data periode."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    muatData();
+  }, [muatData]);
+
+  async function simpanRekap() {
+    if (!siklus) return;
+    const omzet = Number(omzetStr.replace(/\D/g, "") || "0");
+    const biaya = Number(biayaStr.replace(/\D/g, "") || "0");
+    const kewajiban = Number(kewajibanStr.replace(/\D/g, "") || "0");
+
+    if (ditunda && !alasanTunda.trim()) {
+      Alert.alert("Validasi", "Alasan penundaan wajib diisi (MoU Pasal 6 ayat 3).");
+      return;
+    }
+
+    const nomorBaru = (periodeList[0]?.nomor ?? 0) + 1;
+    const sisaModalSebelum =
+      periodeList.length > 0 ? Number(periodeList[0].sisa_modal) : Number(siklus.kebutuhan_modal);
+
+    const kasTersedia = hitungKasTersedia(omzet, biaya, kewajiban);
+    const cadanganMasuk = hitungMasukCadangan(
+      kasTersedia,
+      siklus.pct_cadangan,
+      siklus.batas_cadangan,
+      saldoCadangan,
+    );
+    const cicilan = kasTersedia - cadanganMasuk;
+    const pengembalian = ditunda ? 0 : Math.min(cicilan, Math.max(0, sisaModalSebelum));
+    const labaPeriode = ditunda ? 0 : cicilan - pengembalian;
+    const sisaModalSesudah = Math.max(0, sisaModalSebelum - pengembalian);
+
+    setSaving(true);
+    try {
+      const { data: perBaru, error: errP } = await supabase
+        .from("periode")
+        .insert({
+          siklus_id: siklus.id,
+          nomor: nomorBaru,
+          tanggal: todayIso(),
+          kas_tersedia: kasTersedia,
+          cadangan_masuk: cadanganMasuk,
+          pengeluaran_cadangan: 0,
+          pengembalian_modal: pengembalian,
+          laba_periode: labaPeriode,
+          sisa_modal: sisaModalSesudah,
+          status: "draft",
+          alasan_tunda: ditunda ? alasanTunda.trim() : null,
+        })
+        .select("id")
+        .single();
+      if (errP) throw errP;
+
+      if (cadanganMasuk > 0) {
+        const { error: errC } = await supabase.from("cadangan_mutasi").insert({
+          id: makeUuid(),
+          siklus_id: siklus.id,
+          periode_id: perBaru.id,
+          tanggal: todayIso(),
+          jenis: "masuk",
+          jumlah: cadanganMasuk,
+          saldo_sesudah: saldoCadangan + cadanganMasuk,
+          keterangan: `Masuk otomatis dari periode #${nomorBaru}`,
+        });
+        if (errC) throw errC;
+      }
+
+      setOmzetStr("");
+      setBiayaStr("");
+      setKewajibanStr("");
+      setDitunda(false);
+      setAlasanTunda("");
+      setShowRekap(false);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan rekap periode."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanKeluarCadangan() {
+    if (!siklus) return;
+    const jumlah = Number(keluarStr.replace(/\D/g, "") || "0");
+    if (jumlah <= 0) {
+      Alert.alert("Validasi", "Jumlah pengeluaran harus lebih dari 0.");
+      return;
+    }
+    const hasil = hitungKeluarCadangan(jumlah, saldoCadangan);
+    if (hasil.keluar === 0) {
+      Alert.alert("Saldo kosong", "Saldo dana pemeliharaan saat ini Rp0.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const ket =
+        hasil.kurang > 0
+          ? `${keluarKet.trim() || "Pengeluaran cadangan"} (kurang tertutup ${formatRupiah(hasil.kurang)})`
+          : keluarKet.trim() || "Pengeluaran cadangan";
+
+      const { error } = await supabase.from("cadangan_mutasi").insert({
+        id: makeUuid(),
+        siklus_id: siklus.id,
+        periode_id: periodeList[0]?.id ?? null,
+        tanggal: todayIso(),
+        jenis: "keluar",
+        jumlah: hasil.keluar,
+        saldo_sesudah: hasil.saldoSesudah,
+        keterangan: ket,
+      });
+      if (error) throw error;
+
+      setKeluarStr("");
+      setKeluarKet("");
+      setShowKeluar(false);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat keluar cadangan."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function kunciPeriode(id: string) {
+    Alert.alert("Kunci Periode", "Setelah dikunci, periode ini tidak bisa diubah.", [
+      { text: "Batal", style: "cancel" },
+      {
+        text: "Kunci",
+        onPress: async () => {
+          try {
+            const { error } = await supabase
+              .from("periode")
+              .update({ status: "dikunci" })
+              .eq("id", id);
+            if (error) throw error;
+            await muatData();
+          } catch (e) {
+            Alert.alert("Gagal", getErrMsg(e, "Gagal mengunci periode."));
+          }
+        },
+      },
+    ]);
+  }
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#1B5E20" />
+        <Text style={styles.muted}>Memuat data periode...</Text>
+      </View>
+    );
+  }
+
+  if (!siklus) {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.value}>Belum ada siklus aktif.</Text>
+        <Text style={styles.muted}>Buka tab Modal untuk membuat siklus awal.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.stack}>
+      <View style={styles.card}>
+        <Text style={styles.label}>
+          Saldo Dana Pemeliharaan ({formatPersenBps(siklus.pct_cadangan)} sampai{" "}
+          {formatRupiah(siklus.batas_cadangan)})
+        </Text>
+        <Text style={styles.valueBig}>{formatRupiah(saldoCadangan)}</Text>
+      </View>
+
+      <View style={styles.rowBtns}>
+        <TouchableOpacity
+          style={[styles.primaryBtn, styles.flexBtn]}
+          onPress={() => setShowRekap(true)}
+        >
+          <Text style={styles.primaryBtnText}>+ Buat Rekap</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.secondaryBtn, styles.flexBtn]}
+          onPress={() => setShowKeluar(true)}
+        >
+          <Text style={styles.secondaryBtnText}>Keluar Cadangan</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={styles.sectionTitle}>Riwayat Periode ({periodeList.length})</Text>
+      {periodeList.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.muted}>Belum ada periode rekap. Tekan + Buat Rekap.</Text>
+        </View>
+      ) : (
+        periodeList.map((p) => (
+          <View key={p.id} style={styles.card}>
+            <Text style={styles.value}>
+              Periode #{p.nomor} · {p.status === "dikunci" ? "Dikunci" : "Draft"}
+            </Text>
+            <Text style={styles.muted}>Tanggal: {p.tanggal}</Text>
+            <Text style={styles.muted}>Kas tersedia: {formatRupiah(Number(p.kas_tersedia))}</Text>
+            <Text style={styles.muted}>
+              Masuk cadangan: {formatRupiah(Number(p.cadangan_masuk))}
+            </Text>
+            <Text style={styles.muted}>
+              Pengembalian modal: {formatRupiah(Number(p.pengembalian_modal))}
+            </Text>
+            <Text style={styles.muted}>
+              Laba periode: {formatRupiah(Number(p.laba_periode))}
+            </Text>
+            <Text style={styles.muted}>Sisa modal: {formatRupiah(Number(p.sisa_modal))}</Text>
+            {p.alasan_tunda ? (
+              <Text style={[styles.muted, { color: "#E65100" }]}>
+                Ditunda: {p.alasan_tunda}
+              </Text>
+            ) : null}
+            {p.status === "draft" ? (
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { marginTop: 10 }]}
+                onPress={() => kunciPeriode(p.id)}
+              >
+                <Text style={styles.secondaryBtnText}>Kunci Periode</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ))
+      )}
+
+      {cadanganList.length > 0 && (
+        <>
+          <Text style={styles.sectionTitle}>Mutasi Cadangan ({cadanganList.length})</Text>
+          {cadanganList.map((c) => (
+            <View key={c.id} style={styles.card}>
+              <Text style={styles.value}>
+                {c.jenis === "masuk" ? "+" : "-"} {formatRupiah(Number(c.jumlah))}
+              </Text>
+              <Text style={styles.muted}>
+                {c.tanggal} · Saldo: {formatRupiah(Number(c.saldo_sesudah))}
+              </Text>
+              {c.keterangan ? <Text style={styles.muted}>{c.keterangan}</Text> : null}
+            </View>
+          ))}
+        </>
+      )}
+
+      {/* Modal Buat Rekap */}
+      <Modal visible={showRekap} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Buat Rekap Periode</Text>
+            <Text style={styles.label}>Omzet (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={omzetStr}
+              onChangeText={(t) => setOmzetStr(formatInputRibuan(t))}
+              placeholder="Contoh: 1.200.000"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Biaya panen & distribusi (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={biayaStr}
+              onChangeText={(t) => setBiayaStr(formatInputRibuan(t))}
+              placeholder="Contoh: 400.000"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Kewajiban jatuh tempo (Rp, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={kewajibanStr}
+              onChangeText={(t) => setKewajibanStr(formatInputRibuan(t))}
+              placeholder="0"
+              keyboardType="numeric"
+            />
+            <TouchableOpacity
+              style={[styles.chip, ditunda && styles.chipActive, { marginTop: 8 }]}
+              onPress={() => setDitunda((v) => !v)}
+            >
+              <Text style={[styles.chipText, ditunda && styles.chipTextActive]}>
+                {ditunda ? "Pengembalian modal DITUNDA" : "Pengembalian modal normal"}
+              </Text>
+            </TouchableOpacity>
+            {ditunda ? (
+              <TextInput
+                style={[styles.input, { marginTop: 6 }]}
+                value={alasanTunda}
+                onChangeText={setAlasanTunda}
+                placeholder="Alasan penundaan (wajib)"
+              />
+            ) : null}
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowRekap(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanRekap}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Keluar Cadangan */}
+      <Modal visible={showKeluar} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Catat Keluar Cadangan</Text>
+            <Text style={styles.label}>Saldo saat ini: {formatRupiah(saldoCadangan)}</Text>
+            <Text style={styles.label}>Jumlah pengeluaran (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={keluarStr}
+              onChangeText={(t) => setKeluarStr(formatInputRibuan(t))}
+              placeholder="Contoh: 300.000"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Keterangan</Text>
+            <TextInput
+              style={styles.input}
+              value={keluarKet}
+              onChangeText={setKeluarKet}
+              placeholder="Untuk pupuk / obat / upah"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowKeluar(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanKeluarCadangan}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12 },
+  center: { padding: 32, alignItems: "center", gap: 8 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
+  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
+  valueBig: { fontSize: 24, fontWeight: "700", color: "#212121" },
+  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
+  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  rowBtns: { flexDirection: "row", gap: 10, marginTop: 8 },
+  flexBtn: { flex: 1 },
+  primaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#2E7D32",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  secondaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#2E7D32",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  cancelBtn: {
+    minHeight: 48,
+    backgroundColor: "#EEEEEE",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    gap: 4,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    backgroundColor: "#FAFAFA",
+  },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    backgroundColor: "#FFFFFF",
+  },
+  chipActive: { backgroundColor: "#E65100", borderColor: "#E65100" },
+  chipText: { fontSize: 14, color: "#424242", fontWeight: "600" },
+  chipTextActive: { color: "#FFFFFF" },
+});

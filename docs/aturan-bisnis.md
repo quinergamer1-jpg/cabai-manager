@@ -1,0 +1,105 @@
+# Aturan bisnis
+
+Sumber: MoU Perjanjian Bagi Hasil dan Proposal Cabai. Setiap rumus diberi rujukan.
+
+## A. Modal dan porsi
+
+| Istilah | Rumus | Rujukan |
+|---|---|---|
+| Kebutuhan dana tunai | kebutuhan_modal − aset_nilai | MoU 3 |
+| Modal proyek | aset_nilai + total setoran diterima | MoU 15 ayat 3 |
+| Porsi pihak | setoran_pihak ÷ modal_dasar | MoU 15 ayat 3 |
+
+- `modal_dasar` = kebutuhan_modal sebelum 7 Feb 2027 (porsi sementara).
+- `modal_dasar` = modal proyek sesudah 7 Feb 2027 (porsi final).
+- Janji setor yang belum dibayar tidak memberi porsi (MoU 15 ayat 3).
+- Setoran tidak boleh melebihi kebutuhan dana tunai.
+
+## B. Status dana (MoU 4)
+- Target: 100% kebutuhan dana tunai paling lambat 7 Feb 2027.
+- Minimal 75%: Rp7.725.000 (jika kebutuhan tunai Rp10.300.000).
+- Jika dana minimal 75% pada tanggal tersebut: jumlah tanaman tetap 1.400 dan pupuk susulan dihemat terutama dengan mengurangi dosis per aplikasi, hasil bisa lebih rendah (MoU 4 ayat 1a). Ini jalur yang diotomatiskan aplikasi.
+- Jika dana di bawah 75%: jumlah tanaman dikurangi atau rencana dibahas ulang secara tertulis (MoU 4 ayat 1b). Aplikasi TIDAK memutuskan jalur ini. Aplikasi hanya menampilkan status "Dana di bawah 75%", dan keputusan dicatat manual oleh pengelola dengan bukti tertulis.
+- Perubahan jadwal, sumber dana, atau rencana wajib tertulis dan disetujui sebelum tanam (MoU 4 ayat 2).
+
+## C. Dana pemeliharaan (cadangan)
+
+Per petikan (periode):
+```
+kas_tersedia     = max(0, omzet − biaya_panen_distribusi − kewajiban_jatuh_tempo)
+masuk_cadangan   = min(pct × kas_tersedia, batas − saldo_sebelum)
+                   pct default 70% (7000 dalam basis 10.000), batas default Rp1.000.000
+                   berlaku sebelum dan sesudah modal kembali penuh (keputusan)
+keluar_cadangan  = min(jumlah_pengeluaran, saldo)
+                   sisa pengeluaran yang tidak tertutup dicatat sebagai kurang
+saldo            = saldo_sebelum + masuk − keluar
+```
+Rujukan: MoU 6 ayat 2.
+
+## D. Pengembalian modal per periode (MoU 6 ayat 1–3)
+```
+cicilan           = kas_tersedia − masuk_cadangan
+pengembalian      = min(cicilan, sisa_modal_sebelum)
+kelebihan_laba    = cicilan − pengembalian           (hanya setelah modal kembali penuh)
+pembayaran_pihak  = pengembalian × porsi_pihak
+```
+- Pengembalian bisa ditunda bila kebutuhan perawatan mendesak, dengan alasan dan bukti tertulis (MoU 6 ayat 3). Saat ditunda, `pengembalian` = 0 dan alasan tercatat.
+- Tidak ada kas surplus, tidak ada pembayaran.
+
+## E. Akhir siklus (tutup siklus)
+1. Sisa dana pemeliharaan dipakai dulu untuk pengembalian modal:
+   `cadangan_untuk_modal = min(saldo_cadangan, sisa_modal)`
+2. Sisa cadangan setelah itu menjadi laba:
+   `laba_bersih = Σ kelebihan_laba + (saldo_cadangan − cadangan_untuk_modal)`
+   Hanya dihitung bila sisa_modal = 0. Bila belum, laba = 0.
+3. Pembagian laba (MoU 6 ayat 4):
+   - Pengelola = 60% × laba_bersih
+   - Pemilik modal = 40% × laba_bersih, dibagi sesuai porsi
+   - Aset non-tunai ikut dalam 40% sesuai porsinya
+4. Sisa pupuk dan obat (MoU 11 ayat 2): dipakai siklus berikutnya bila disepakati. Bila tidak disepakati, dibeli Pengelola dengan harga 80% (segel utuh) atau 50% (terbuka) dari nota. Uangnya masuk kas sebelum pembagian. Syarat "jika Pengelola punya biaya" menunggu kesepakatan tertulis.
+
+## F. Penghentian panen (MoU 8)
+- Bila 2 petik berturut-turut nilai hasil (omzet) di bawah biaya panen dan perawatan, muncul status "perlu keputusan". Keputusan dicatat pengelola.
+- Buah tersisa tetap dipetik selama nilainya di atas biaya petik dan antar. Setelah itu siklus ditutup (MoU 8 ayat 2).
+
+## G. Gagal total dan pembatalan (MoU 7 ayat 3, 15 ayat 7)
+- Gagal total: sisa kas dan stok dibagi sesuai porsi. Belanja sah dan berbukti dikurangkan lebih dulu.
+- Pembatalan karena dana tidak cukup: sisa kas dan stok dikembalikan sesuai porsi.
+- Pengelola tidak mengganti belanja dari uang pribadi, kecuali terbukti kecurangan atau penyalahgunaan dana (MoU 15 ayat 7). Untuk kerugian umum, pemilik modal menanggung sesuai porsi (MoU 7 ayat 1), dan pengelola tidak wajib mengganti kecuali terbukti kecurangan, penyalahgunaan dana, atau kelalaian berat (MoU 7 ayat 2).
+
+## H. Talangan (MoU 14)
+- Hanya dapat diterima setelah persetujuan tertulis investor.
+- Dicatat sebagai utang usaha, tidak berbunga, tidak mengubah porsi.
+- Pelunasan: setelah biaya panen/distribusi dan kewajiban jatuh tempo, sebelum pengembalian modal.
+- Bila kas belum cukup, pembayaran ditunda dan tidak menjadi utang pribadi pengelola.
+
+## I. Investor tidak melunasi (MoU 15 ayat 4)
+- Setelah 7 Feb 2027, porsi = uang yang sudah disetor.
+- Uang itu tetap menjadi modal sampai penutupan siklus, ikut risiko, dan tidak bisa ditarik.
+
+## J. Kekurangan dan investor baru (MoU 15 ayat 5)
+- Kekurangan boleh diisi investor lain atau investor baru, dengan persetujuan tertulis pengelola.
+- Investor baru wajib menandatangani perjanjian.
+- Setoran setelah 7 Feb 2027 hanya diterima bila disetujui tertulis.
+
+## K. Bukti setoran (MoU 15 ayat 2)
+- Sah: kuitansi yang ditandatangani pengelola, atau transfer yang sudah masuk rekening usaha.
+- Tanda tangan perjanjian bukan bukti uang diterima.
+
+## L. Keterlambatan setoran (MoU 15 ayat 6)
+- Penundaan tanam, pengurangan tanaman, atau turunnya hasil akibat setoran terlambat bukan kelalaian pengelola. Catat sebagai alasan.
+
+## M. Berita Acara (MoU 15 ayat 8)
+- Dibuat paling lambat 10 Feb 2027, ditandatangani pengelola dan seluruh investor.
+- Bila ada yang tidak menandatangani, porsi tetap dihitung dari bukti setoran.
+
+## N. Upah tenaga kerja (Proposal)
+- Upah harian default Rp55.000 per hari kerja.
+- Pembayaran upah dicatat sebagai pengeluaran kategori tenaga kerja.
+
+## O. Pengeluaran di luar anggaran (MoU 5)
+- Pengeluaran di luar pagu RAB perlu persetujuan tertulis investor.
+- Tanpa persetujuan, pengeluaran tidak masuk pembagian sampai disetujui.
+
+## P. Contoh uji
+Lihat `tests/fixtures/contoh-uji.json`.

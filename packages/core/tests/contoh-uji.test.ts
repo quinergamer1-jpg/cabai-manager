@@ -1,0 +1,107 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  BASIS_PERSEN,
+  cekStatusDana,
+  hitungKebutuhanTunai,
+  hitungOmzetPetikan,
+  hitungPorsiPihak,
+  hitungStokProduk,
+  hitungTotalPembelian,
+  simulasiSiklus,
+  validasiPemakaianStok,
+  validasiSetoran,
+} from "../src/index.ts";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const fixturePath = resolve(__dirname, "../../../tests/fixtures/contoh-uji.json");
+const fixture = JSON.parse(readFileSync(fixturePath, "utf-8"));
+
+describe("Fixture contoh-uji.json (MoU Pasal 6 & Proposal Bab 9)", () => {
+  for (const kasus of fixture.kasus) {
+    it(`lulus kasus ${kasus.id}: ${kasus.deskripsi}`, () => {
+      const inp = kasus.input;
+      const hasil = simulasiSiklus({
+        kebutuhanModal: inp.total,
+        asetNilai: inp.aset,
+        pctCadanganBps: Math.round(inp.pct * BASIS_PERSEN),
+        batasCadangan: inp.target,
+        setoranInvestor: inp.setor,
+        petikan: inp.petik.map((p: { o: number; b: number }) => ({ omzet: p.o, biaya: p.b })),
+        keluarCadangan: inp.keluar.map((k: { s: number; j: number }) => ({
+          setelahPetikan: k.s,
+          jumlah: k.j,
+        })),
+      });
+
+      assert.deepEqual(hasil, kasus.expected);
+    });
+  }
+});
+
+describe("Rumus modal, porsi, dan status dana (MoU Pasal 3, 4, 15)", () => {
+  it("menghitung kebutuhan dana tunai dengan benar", () => {
+    assert.equal(hitungKebutuhanTunai(12_559_000, 2_259_000), 10_300_000);
+  });
+
+  it("menolak setoran yang melebihi sisa kebutuhan dana tunai", () => {
+    const ok = validasiSetoran(10_300_000, 9_000_000, 1_300_000);
+    assert.equal(ok.valid, true);
+    assert.equal(ok.sisaKebutuhan, 0);
+
+    const lebih = validasiSetoran(10_300_000, 9_000_000, 1_500_000);
+    assert.equal(lebih.valid, false);
+    assert.equal(lebih.sisaKebutuhan, 1_300_000);
+  });
+
+  it("menghitung porsi sementara sebelum 7 Feb 2027 dan final sesudahnya", () => {
+    const sebelum = hitungPorsiPihak({
+      kebutuhanModal: 12_559_000,
+      asetNilai: 2_259_000,
+      totalSetoranDiterima: 5_000_000,
+      setoranPihak: 1_000_000,
+      tanggal: "2027-01-20",
+    });
+    assert.equal(sebelum.sementara, true);
+    assert.equal(sebelum.modalDasar, 12_559_000);
+    assert.equal(sebelum.porsiDesimal, 0.0796);
+
+    const sesudah = hitungPorsiPihak({
+      kebutuhanModal: 12_559_000,
+      asetNilai: 2_259_000,
+      totalSetoranDiterima: 5_000_000,
+      setoranPihak: 1_000_000,
+      tanggal: "2027-02-07",
+    });
+    assert.equal(sesudah.sementara, false);
+    assert.equal(sesudah.modalDasar, 7_259_000);
+    assert.equal(sesudah.porsiBps, 1378);
+  });
+
+  it("mengecek status dana minimum 75%", () => {
+    assert.equal(cekStatusDana(10_300_000, 10_300_000).status, "penuh");
+    assert.equal(cekStatusDana(10_300_000, 7_725_000).status, "cukup_75");
+    assert.equal(cekStatusDana(10_300_000, 7_724_999).status, "di_bawah_75");
+  });
+});
+
+describe("Rumus operasional: pembelian, stok, dan petikan", () => {
+  it("menghitung total pembelian termasuk ongkir", () => {
+    assert.equal(hitungTotalPembelian(2.5, 40_000, 15_000), 115_000);
+  });
+
+  it("menghitung omzet petikan dibulatkan ke rupiah", () => {
+    assert.equal(hitungOmzetPetikan(12.5, 25_000), 312_500);
+  });
+
+  it("menghitung stok dan menolak pemakaian melebihi stok", () => {
+    const saldo = hitungStokProduk(500, 150);
+    assert.equal(saldo, 350);
+    assert.equal(validasiPemakaianStok(saldo, 350).valid, true);
+    assert.equal(validasiPemakaianStok(saldo, 400).valid, false);
+  });
+});

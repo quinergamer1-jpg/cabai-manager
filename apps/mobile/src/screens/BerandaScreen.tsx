@@ -1,0 +1,180 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
+import { formatPersenBps, formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+
+interface RingkasanBeranda {
+  siklusNama: string;
+  kebutuhanTunai: number;
+  terkumpul: number;
+  saldoCadangan: number;
+  modalKembali: number;
+  petikanTerakhir: { tanggal: string; kg: number; omzet: number } | null;
+}
+
+export default function BerandaScreen({ onCatat }: { onCatat: () => void }) {
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<RingkasanBeranda | null>(null);
+
+  const muat = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data: siklusList } = await supabase
+        .from("siklus")
+        .select("id, nama, kebutuhan_modal, aset_nilai")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1);
+
+      const s = siklusList?.[0];
+      if (!s) {
+        setData(null);
+        return;
+      }
+
+      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }] =
+        await Promise.all([
+          supabase.from("investor").select("id").eq("siklus_id", s.id).is("deleted_at", null),
+          supabase
+            .from("cadangan_mutasi")
+            .select("saldo_sesudah")
+            .eq("siklus_id", s.id)
+            .order("created_at", { ascending: false })
+            .limit(1),
+          supabase
+            .from("periode")
+            .select("pengembalian_modal")
+            .eq("siklus_id", s.id),
+          supabase
+            .from("petikan")
+            .select("tanggal, kg, omzet")
+            .eq("siklus_id", s.id)
+            .order("tanggal", { ascending: false })
+            .limit(1),
+        ]);
+
+      let terkumpul = 0;
+      const invIds = (invList ?? []).map((i) => i.id);
+      if (invIds.length > 0) {
+        const { data: setList } = await supabase
+          .from("setoran")
+          .select("jumlah")
+          .in("investor_id", invIds);
+        terkumpul = (setList ?? []).reduce((acc, r) => acc + Number(r.jumlah), 0);
+      }
+
+      const modalKembali = (perList ?? []).reduce(
+        (acc, r) => acc + Number(r.pengembalian_modal),
+        0,
+      );
+
+      setData({
+        siklusNama: s.nama,
+        kebutuhanTunai: hitungKebutuhanTunai(s.kebutuhan_modal, s.aset_nilai),
+        terkumpul,
+        saldoCadangan: Number(cadList?.[0]?.saldo_sesudah ?? 0),
+        modalKembali,
+        petikanTerakhir: petList?.[0]
+          ? {
+              tanggal: petList[0].tanggal,
+              kg: Number(petList[0].kg),
+              omzet: Number(petList[0].omzet),
+            }
+          : null,
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    muat();
+  }, [muat]);
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#1B5E20" />
+        <Text style={styles.muted}>Memuat ringkasan...</Text>
+      </View>
+    );
+  }
+
+  if (!data) {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.value}>Belum ada siklus aktif.</Text>
+        <Text style={styles.muted}>Buka tab Modal untuk membuat siklus awal.</Text>
+      </View>
+    );
+  }
+
+  const statusDana = cekStatusDana(data.kebutuhanTunai, data.terkumpul);
+
+  return (
+    <View style={styles.stack}>
+      <View style={styles.card}>
+        <Text style={styles.label}>Siklus aktif</Text>
+        <Text style={styles.value}>{data.siklusNama}</Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.label}>
+          Dana pemeliharaan (maks. {formatRupiah(DEFAULT_BATAS_CADANGAN)})
+        </Text>
+        <Text style={styles.valueBig}>{formatRupiah(data.saldoCadangan)}</Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.label}>Modal kembali</Text>
+        <Text style={styles.valueBig}>{formatRupiah(data.modalKembali)}</Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.label}>Setoran dana tunai terkumpul</Text>
+        <Text style={styles.valueBig}>{formatRupiah(data.terkumpul)}</Text>
+        <Text style={styles.muted}>
+          {formatPersenBps(statusDana.persenTerkumpulBps)} dari target{" "}
+          {formatRupiah(data.kebutuhanTunai)}
+        </Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.label}>Petikan terakhir</Text>
+        {data.petikanTerakhir ? (
+          <Text style={styles.value}>
+            {data.petikanTerakhir.kg} kg · {formatRupiah(data.petikanTerakhir.omzet)} (
+            {data.petikanTerakhir.tanggal})
+          </Text>
+        ) : (
+          <Text style={styles.muted}>Belum ada petikan tercatat.</Text>
+        )}
+      </View>
+      <TouchableOpacity style={styles.primaryBtn} onPress={onCatat}>
+        <Text style={styles.primaryBtnText}>Catat Aktivitas</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12 },
+  center: { padding: 32, alignItems: "center", gap: 8 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  label: { fontSize: 14, color: "#616161", marginBottom: 4 },
+  valueBig: { fontSize: 24, fontWeight: "700", color: "#212121" },
+  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
+  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  primaryBtn: {
+    minHeight: 52,
+    backgroundColor: "#2E7D32",
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
+  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+});

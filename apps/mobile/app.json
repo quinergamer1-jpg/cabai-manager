@@ -1,0 +1,19 @@
+{
+  "expo": {
+    "name": "Cabai Manager",
+    "slug": "cabai-manager",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "id.cabaimanager.app"
+    },
+    "plugins": [
+      "expo-asset"
+    ]
+  }
+}

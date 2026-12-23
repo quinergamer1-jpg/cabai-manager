@@ -1,0 +1,1255 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import {
+  hitungOmzetPetikan,
+  hitungStokProduk,
+  hitungTotalPembelian,
+  validasiPemakaianStok,
+} from "@cabai/core";
+import { formatInputRibuan, formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+
+type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail";
+type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
+type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
+
+const PILIHAN_SATUAN = ["ml", "liter", "gr", "kg", "botol", "pcs"] as const;
+
+interface ProdukRow {
+  id: string;
+  nama: string;
+  satuan_default: string;
+  jenis: "pupuk" | "kocor" | "semprot" | "lain";
+}
+
+interface PetakRow {
+  id: string;
+  nama: string;
+}
+
+interface PetikanRow {
+  id: string;
+  tanggal: string;
+  kg: number;
+  grade: string | null;
+  harga_per_kg: number;
+  omzet: number;
+  pembeli: string | null;
+}
+
+interface PiutangRow {
+  id: string;
+  pembeli: string;
+  jumlah: number;
+  status: "belum" | "lunas";
+}
+
+export default function CatatScreen() {
+  const [loading, setLoading] = useState(true);
+  const [siklusId, setSiklusId] = useState<string | null>(null);
+  const [produkList, setProdukList] = useState<ProdukRow[]>([]);
+  const [petakList, setPetakList] = useState<PetakRow[]>([]);
+  const [stokMap, setStokMap] = useState<Record<string, number>>({});
+  const [petikanList, setPetikanList] = useState<PetikanRow[]>([]);
+  const [piutangList, setPiutangList] = useState<PiutangRow[]>([]);
+
+  const [mode, setMode] = useState<ModeForm>(null);
+  const [saving, setSaving] = useState(false);
+  const [cariProduk, setCariProduk] = useState("");
+
+  // Form Beli
+  const [beliProdukId, setBeliProdukId] = useState("");
+  const [produkBaruNama, setProdukBaruNama] = useState("");
+  const [produkBaruSatuan, setProdukBaruSatuan] = useState("ml");
+  const [produkBaruJenis, setProdukBaruJenis] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
+  const [showTambahProduk, setShowTambahProduk] = useState(false);
+  const [supplier, setSupplier] = useState("");
+  const [beliJumlah, setBeliJumlah] = useState("");
+  const [beliHargaStr, setBeliHargaStr] = useState("");
+  const [beliOngkirStr, setBeliOngkirStr] = useState("");
+  const [beliSumber, setBeliSumber] = useState<"kas" | "aset" | "cadangan">("kas");
+  const [beliBukti, setBeliBukti] = useState("");
+
+  // Form Aplikasi (Semprot / Kocor / Pupuk)
+  const [jenisAplikasi, setJenisAplikasi] = useState<JenisAplikasi>("semprot");
+  const [appProdukId, setAppProdukId] = useState("");
+  const [appPetakId, setAppPetakId] = useState<string | null>(null);
+  const [appDosis, setAppDosis] = useState("");
+  const [appSatuanDosis, setAppSatuanDosis] = useState("ml/l");
+  const [appVolumeAir, setAppVolumeAir] = useState("");
+  const [appJumlahHabis, setAppJumlahHabis] = useState("");
+  const [appCuaca, setAppCuaca] = useState<Cuaca>("cerah");
+  const [appCatatan, setAppCatatan] = useState("");
+
+  // Form Petik
+  const [petikKg, setPetikKg] = useState("");
+  const [petikGrade, setPetikGrade] = useState("A");
+  const [petikHargaStr, setPetikHargaStr] = useState("");
+  const [petikPembeli, setPetikPembeli] = useState("");
+  const [petikPiutang, setPetikPiutang] = useState(false);
+
+  // Form Pengamatan
+  const [obsJenis, setObsJenis] = useState<"pertumbuhan" | "hama" | "penyakit">("hama");
+  const [obsTingkat, setObsTingkat] = useState<"ringan" | "sedang" | "berat">("ringan");
+  const [obsTindakan, setObsTindakan] = useState("");
+  const [obsBukti, setObsBukti] = useState("");
+
+  // Detail / Edit Produk & Koreksi Stok
+  const [selectedProduk, setSelectedProduk] = useState<ProdukRow | null>(null);
+  const [editProdNama, setEditProdNama] = useState("");
+  const [editProdSatuan, setEditProdSatuan] = useState("");
+  const [editProdJenis, setEditProdJenis] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
+  const [koreksiArah, setKoreksiArah] = useState<"tambah" | "kurangi">("kurangi");
+  const [koreksiJumlah, setKoreksiJumlah] = useState("");
+  const [koreksiAlasan, setKoreksiAlasan] = useState("");
+  const [koreksiError, setKoreksiError] = useState<string | null>(null);
+
+  const muatData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data: siklusData, error: errS } = await supabase
+        .from("siklus")
+        .select("id")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (errS) throw errS;
+
+      const aktifId = siklusData?.[0]?.id ?? null;
+      setSiklusId(aktifId);
+
+      const { data: prodData, error: errP } = await supabase
+        .from("produk")
+        .select("id, nama, satuan_default, jenis")
+        .is("deleted_at", null)
+        .order("nama", { ascending: true });
+      if (errP) throw errP;
+      setProdukList(prodData ?? []);
+
+      if (!aktifId) return;
+
+      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: ptkData }] =
+        await Promise.all([
+          supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", aktifId),
+          supabase.from("aplikasi").select("produk_id, jumlah_habis").eq("siklus_id", aktifId),
+          supabase
+            .from("petikan")
+            .select("id, tanggal, kg, grade, harga_per_kg, omzet, pembeli")
+            .eq("siklus_id", aktifId)
+            .order("tanggal", { ascending: false })
+            .limit(10),
+          supabase
+            .from("penjualan_piutang")
+            .select("id, pembeli, jumlah, status")
+            .eq("status", "belum")
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("petak")
+            .select("id, nama")
+            .eq("siklus_id", aktifId)
+            .order("nama", { ascending: true }),
+        ]);
+
+      const masukMap: Record<string, number> = {};
+      for (const b of beliData ?? []) {
+        masukMap[b.produk_id] = (masukMap[b.produk_id] ?? 0) + Number(b.jumlah);
+      }
+      const keluarMap: Record<string, number> = {};
+      for (const a of appData ?? []) {
+        keluarMap[a.produk_id] = (keluarMap[a.produk_id] ?? 0) + Number(a.jumlah_habis);
+      }
+      const nextStok: Record<string, number> = {};
+      for (const p of prodData ?? []) {
+        nextStok[p.id] = hitungStokProduk(masukMap[p.id] ?? 0, keluarMap[p.id] ?? 0);
+      }
+
+      setStokMap(nextStok);
+      setPetikanList(petData ?? []);
+      setPiutangList(piuData ?? []);
+      setPetakList(ptkData ?? []);
+    } catch (e) {
+      Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data operasional."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    muatData();
+  }, [muatData]);
+
+  async function simpanProdukBaru() {
+    const nama = produkBaruNama.trim();
+    if (!nama) {
+      Alert.alert("Validasi", "Nama produk wajib diisi.");
+      return;
+    }
+    try {
+      const { data, error } = await supabase
+        .from("produk")
+        .insert({
+          nama,
+          satuan_default: produkBaruSatuan.trim() || "pcs",
+          jenis: produkBaruJenis,
+        })
+        .select("id, nama, satuan_default, jenis")
+        .single();
+      if (error) throw error;
+      setProdukBaruNama("");
+      setShowTambahProduk(false);
+      await muatData();
+      if (data) setBeliProdukId(data.id);
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menambah produk."));
+    }
+  }
+
+  async function simpanPembelian() {
+    if (!siklusId) return;
+    const jumlah = Number(beliJumlah.replace(",", "."));
+    const hargaSatuan = Number(beliHargaStr.replace(/\D/g, "") || "0");
+    const ongkir = Number(beliOngkirStr.replace(/\D/g, "") || "0");
+    const produk = produkList.find((p) => p.id === beliProdukId);
+
+    if (!produk) {
+      Alert.alert("Validasi", "Pilih produk terlebih dahulu.");
+      return;
+    }
+    if (!Number.isFinite(jumlah) || jumlah <= 0) {
+      Alert.alert("Validasi", "Jumlah pembelian harus lebih dari 0.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const { error } = await supabase.from("pembelian").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        supplier: supplier.trim() || null,
+        produk_id: produk.id,
+        jumlah,
+        satuan: produk.satuan_default,
+        harga_satuan: hargaSatuan,
+        ongkir,
+        sumber_dana: beliSumber,
+        bukti_ref: beliBukti.trim() || null,
+        created_by: penggunaId,
+      });
+      if (error) throw error;
+      setBeliJumlah("");
+      setBeliHargaStr("");
+      setBeliOngkirStr("");
+      setSupplier("");
+      setBeliBukti("");
+      setMode(null);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pembelian."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanAplikasi() {
+    if (!siklusId) return;
+    const produk = produkList.find((p) => p.id === appProdukId);
+    if (!produk) {
+      Alert.alert("Validasi", "Pilih produk dari stok terlebih dahulu.");
+      return;
+    }
+    const jumlahHabis = Number(appJumlahHabis.replace(",", ".") || "0");
+    const stokSaatIni = stokMap[produk.id] ?? 0;
+    const cek = validasiPemakaianStok(stokSaatIni, jumlahHabis);
+    if (!cek.valid) {
+      Alert.alert("Stok kurang", cek.alasan ?? "Jumlah melebihi stok.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const dosisNum = appDosis ? Number(appDosis.replace(",", ".")) : null;
+      const volNum = appVolumeAir ? Number(appVolumeAir.replace(",", ".")) : null;
+
+      const { error } = await supabase.from("aplikasi").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        jenis: jenisAplikasi,
+        petak_id: appPetakId,
+        produk_id: produk.id,
+        dosis: dosisNum,
+        satuan_dosis: appSatuanDosis.trim() || null,
+        volume_air_liter: volNum,
+        jumlah_habis: jumlahHabis,
+        cuaca: appCuaca,
+        catatan: appCatatan.trim() || null,
+        created_by: penggunaId,
+      });
+      if (error) throw error;
+      setAppJumlahHabis("");
+      setAppCatatan("");
+      setMode(null);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan aktivitas."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanPetikan() {
+    if (!siklusId) return;
+    const kg = Number(petikKg.replace(",", "."));
+    const hargaPerKg = Number(petikHargaStr.replace(/\D/g, "") || "0");
+    if (!Number.isFinite(kg) || kg <= 0) {
+      Alert.alert("Validasi", "Berat panen (kg) harus lebih dari 0.");
+      return;
+    }
+    const omzet = hitungOmzetPetikan(kg, hargaPerKg);
+    const petikanId = makeUuid();
+
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const { error } = await supabase.from("petikan").insert({
+        id: petikanId,
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        kg,
+        grade: petikGrade.trim() || null,
+        harga_per_kg: hargaPerKg,
+        pembeli: petikPembeli.trim() || null,
+        created_by: penggunaId,
+      });
+      if (error) throw error;
+
+      if (petikPiutang && omzet > 0) {
+        const { error: errPiu } = await supabase.from("penjualan_piutang").insert({
+          id: makeUuid(),
+          petikan_id: petikanId,
+          pembeli: petikPembeli.trim() || "Pembeli",
+          jumlah: omzet,
+          status: "belum",
+        });
+        if (errPiu) throw errPiu;
+      }
+
+      setPetikKg("");
+      setPetikHargaStr("");
+      setPetikPembeli("");
+      setPetikPiutang(false);
+      setMode(null);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan petikan."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function tandaiPiutangLunas(id: string) {
+    try {
+      const { error } = await supabase
+        .from("penjualan_piutang")
+        .update({ status: "lunas", tanggal_bayar: todayIso() })
+        .eq("id", id);
+      if (error) throw error;
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi piutang."));
+    }
+  }
+
+  async function simpanPengamatan() {
+    if (!siklusId) return;
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const { error } = await supabase.from("pengamatan").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        jenis: obsJenis,
+        tingkat: obsTingkat,
+        tindakan: obsTindakan.trim() || null,
+        bukti_ref: obsBukti.trim() || null,
+        created_by: penggunaId,
+      });
+      if (error) throw error;
+      if (obsTingkat === "berat") {
+        Alert.alert("Pengingat", "Serangan tingkat berat tercatat. Segera lakukan tindakan pengendalian.");
+      }
+      setObsTindakan("");
+      setObsBukti("");
+      setMode(null);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengamatan."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanEditProduk() {
+    if (!selectedProduk) return;
+    const nama = editProdNama.trim();
+    if (!nama) {
+      Alert.alert("Validasi", "Nama produk wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from("produk")
+        .update({
+          nama,
+          satuan_default: editProdSatuan.trim() || "pcs",
+          jenis: editProdJenis,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", selectedProduk.id);
+      if (error) throw error;
+      setMode(null);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mengubah produk."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanKoreksiStok() {
+    if (!siklusId || !selectedProduk) return;
+    setKoreksiError(null);
+    const stokBaru = Number(koreksiJumlah.replace(",", "."));
+    const alasan = koreksiAlasan.trim();
+    if (!Number.isFinite(stokBaru) || stokBaru < 0) {
+      setKoreksiError("Stok baru tidak boleh negatif.");
+      return;
+    }
+    if (!alasan) {
+      setKoreksiError("Alasan koreksi wajib diisi.");
+      return;
+    }
+
+    const stokSaatIni = stokMap[selectedProduk.id] ?? 0;
+    const selisih = Number((stokBaru - stokSaatIni).toFixed(3));
+    if (selisih === 0) {
+      setKoreksiError("Stok baru sama dengan stok saat ini.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (selisih > 0) {
+        const { error } = await supabase.from("pembelian").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal: todayIso(),
+          supplier: `Koreksi stok: ${alasan}`,
+          produk_id: selectedProduk.id,
+          jumlah: selisih,
+          satuan: selectedProduk.satuan_default,
+          harga_satuan: 0,
+          ongkir: 0,
+          sumber_dana: "aset",
+        });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("aplikasi").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal: todayIso(),
+          jenis: "semprot",
+          produk_id: selectedProduk.id,
+          jumlah_habis: Math.abs(selisih),
+          cuaca: "cerah",
+          catatan: `Koreksi stok: ${alasan}`,
+        });
+        if (error) throw error;
+      }
+      setKoreksiJumlah("");
+      setKoreksiAlasan("");
+      setMode(null);
+      await muatData();
+    } catch (e) {
+      setKoreksiError(getErrMsg(e, "Gagal menyimpan koreksi stok."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#1B5E20" />
+        <Text style={styles.muted}>Memuat data operasional...</Text>
+      </View>
+    );
+  }
+
+  if (!siklusId) {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.value}>Belum ada siklus aktif.</Text>
+        <Text style={styles.muted}>Buka tab Modal untuk membuat siklus awal terlebih dahulu.</Text>
+      </View>
+    );
+  }
+
+  const totalBeliPreview = (() => {
+    const j = Number(beliJumlah.replace(",", "."));
+    const h = Number(beliHargaStr.replace(/\D/g, "") || "0");
+    const o = Number(beliOngkirStr.replace(/\D/g, "") || "0");
+    return Number.isFinite(j) && j > 0 ? hitungTotalPembelian(j, h, o) : 0;
+  })();
+
+  const omzetPreview = (() => {
+    const kg = Number(petikKg.replace(",", "."));
+    const h = Number(petikHargaStr.replace(/\D/g, "") || "0");
+    return Number.isFinite(kg) && kg > 0 ? hitungOmzetPetikan(kg, h) : 0;
+  })();
+
+  return (
+    <View style={styles.stack}>
+      <Text style={styles.sectionTitle}>Menu Catat Cepat</Text>
+      <View style={styles.grid}>
+        <TouchableOpacity
+          style={styles.menuCard}
+          onPress={() => {
+            setJenisAplikasi("semprot");
+            if (produkList[0]) setAppProdukId(produkList[0].id);
+            setMode("aplikasi");
+          }}
+        >
+          <Text style={styles.menuCardText}>Semprot</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.menuCard}
+          onPress={() => {
+            setJenisAplikasi("kocor");
+            if (produkList[0]) setAppProdukId(produkList[0].id);
+            setMode("aplikasi");
+          }}
+        >
+          <Text style={styles.menuCardText}>Kocor</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.menuCard}
+          onPress={() => {
+            setJenisAplikasi("pupuk_susulan");
+            if (produkList[0]) setAppProdukId(produkList[0].id);
+            setMode("aplikasi");
+          }}
+        >
+          <Text style={styles.menuCardText}>Pupuk</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.menuCard}
+          onPress={() => {
+            if (produkList[0]) setBeliProdukId(produkList[0].id);
+            setMode("beli");
+          }}
+        >
+          <Text style={styles.menuCardText}>Beli Produk</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.menuCard} onPress={() => setMode("petik")}>
+          <Text style={styles.menuCardText}>Petik / Panen</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.menuCard} onPress={() => setMode("pengamatan")}>
+          <Text style={styles.menuCardText}>Pengamatan</Text>
+        </TouchableOpacity>
+      </View>
+
+      <Text style={styles.sectionTitle}>Stok Pupuk & Obat ({produkList.length})</Text>
+      {produkList.length > 3 ? (
+        <TextInput
+          style={styles.input}
+          value={cariProduk}
+          onChangeText={setCariProduk}
+          placeholder="Cari nama produk..."
+        />
+      ) : null}
+      {produkList.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.muted}>Belum ada produk. Catat lewat Beli Produk.</Text>
+        </View>
+      ) : (
+        produkList
+          .filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase()))
+          .map((p) => (
+          <TouchableOpacity
+            key={p.id}
+            style={styles.card}
+            onPress={() => {
+              setSelectedProduk(p);
+              setEditProdNama(p.nama);
+              setEditProdSatuan(p.satuan_default);
+              setEditProdJenis(p.jenis);
+              setKoreksiJumlah("");
+              setKoreksiAlasan("");
+              setKoreksiError(null);
+              setMode("produk_detail");
+            }}
+          >
+            <Text style={styles.value}>{p.nama}</Text>
+            <Text style={styles.muted}>
+              Sisa stok: {stokMap[p.id] ?? 0} {p.satuan_default} ({p.jenis})
+            </Text>
+            <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
+              Ketuk untuk edit produk / koreksi stok →
+            </Text>
+          </TouchableOpacity>
+          ))
+      )}
+
+      {piutangList.length > 0 && (
+        <>
+          <Text style={styles.sectionTitle}>Piutang Belum Lunas ({piutangList.length})</Text>
+          {piutangList.map((piu) => (
+            <View key={piu.id} style={styles.card}>
+              <Text style={styles.value}>{piu.pembeli}</Text>
+              <Text style={styles.muted}>{formatRupiah(Number(piu.jumlah))}</Text>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { marginTop: 8 }]}
+                onPress={() => tandaiPiutangLunas(piu.id)}
+              >
+                <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
+              </TouchableOpacity>
+            </View>
+          ))}
+        </>
+      )}
+
+      <Text style={styles.sectionTitle}>Petikan Terakhir ({petikanList.length})</Text>
+      {petikanList.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.muted}>Belum ada petikan tercatat.</Text>
+        </View>
+      ) : (
+        petikanList.map((pt, idx) => (
+          <View key={pt.id} style={styles.card}>
+            <Text style={styles.value}>
+              Petikan #{petikanList.length - idx} · {pt.kg} kg
+            </Text>
+            <Text style={styles.muted}>
+              {pt.tanggal} · Omzet {formatRupiah(Number(pt.omzet))}
+              {pt.pembeli ? ` · ${pt.pembeli}` : ""}
+            </Text>
+          </View>
+        ))
+      )}
+
+      {/* Modal Beli */}
+      <Modal visible={mode === "beli"} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Catat Pembelian</Text>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>Produk</Text>
+              <TouchableOpacity onPress={() => setShowTambahProduk((v) => !v)}>
+                <Text style={styles.linkText}>
+                  {showTambahProduk ? "Batal tambah produk" : "+ Produk baru"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {showTambahProduk ? (
+              <View style={styles.subBox}>
+                <TextInput
+                  style={styles.input}
+                  value={produkBaruNama}
+                  onChangeText={setProdukBaruNama}
+                  placeholder="Nama produk (mis. Abacel)"
+                />
+                <Text style={styles.label}>Satuan</Text>
+                <View style={styles.chipRow}>
+                  {PILIHAN_SATUAN.map((sat) => (
+                    <TouchableOpacity
+                      key={sat}
+                      style={[styles.chip, produkBaruSatuan === sat && styles.chipActive]}
+                      onPress={() => setProdukBaruSatuan(sat)}
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          produkBaruSatuan === sat && styles.chipTextActive,
+                        ]}
+                      >
+                        {sat}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <View style={styles.chipRow}>
+                  {(["semprot", "kocor", "pupuk", "lain"] as const).map((j) => (
+                    <TouchableOpacity
+                      key={j}
+                      style={[styles.chip, produkBaruJenis === j && styles.chipActive]}
+                      onPress={() => setProdukBaruJenis(j)}
+                    >
+                      <Text style={[styles.chipText, produkBaruJenis === j && styles.chipTextActive]}>
+                        {j}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TouchableOpacity style={styles.secondaryBtn} onPress={simpanProdukBaru}>
+                  <Text style={styles.secondaryBtnText}>Simpan Produk Baru</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <ScrollView style={{ maxHeight: 110 }} nestedScrollEnabled>
+                <View style={styles.chipRow}>
+                  {produkList.map((p) => (
+                    <TouchableOpacity
+                      key={p.id}
+                      style={[styles.chip, beliProdukId === p.id && styles.chipActive]}
+                      onPress={() => setBeliProdukId(p.id)}
+                    >
+                      <Text style={[styles.chipText, beliProdukId === p.id && styles.chipTextActive]}>
+                        {p.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </ScrollView>
+            )}
+
+            <Text style={styles.label}>Jumlah</Text>
+            <TextInput
+              style={styles.input}
+              value={beliJumlah}
+              onChangeText={setBeliJumlah}
+              placeholder="Contoh: 2"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Harga satuan (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={beliHargaStr}
+              onChangeText={(t) => setBeliHargaStr(formatInputRibuan(t))}
+              placeholder="Contoh: 45.000"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Ongkir (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={beliOngkirStr}
+              onChangeText={(t) => setBeliOngkirStr(formatInputRibuan(t))}
+              placeholder="0"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Sumber dana</Text>
+            <View style={styles.chipRow}>
+              {(["kas", "aset", "cadangan"] as const).map((s) => (
+                <TouchableOpacity
+                  key={s}
+                  style={[styles.chip, beliSumber === s && styles.chipActive]}
+                  onPress={() => setBeliSumber(s)}
+                >
+                  <Text style={[styles.chipText, beliSumber === s && styles.chipTextActive]}>
+                    {s}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Supplier / Bukti Telegram (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={supplier}
+              onChangeText={setSupplier}
+              placeholder="Nama toko"
+            />
+            <Text style={styles.muted}>Total otomatis: {formatRupiah(totalBeliPreview)}</Text>
+
+            <View style={styles.rowBtns}>
+              <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanPembelian}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Aplikasi */}
+      <Modal visible={mode === "aplikasi"} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Catat Aktivitas ({jenisAplikasi})</Text>
+            <Text style={styles.label}>Produk (dari stok)</Text>
+            {petakList.length > 0 ? (
+              <>
+                <Text style={styles.label}>Petak / Lahan (opsional)</Text>
+                <View style={styles.chipRow}>
+                  <TouchableOpacity
+                    style={[styles.chip, appPetakId === null && styles.chipActive]}
+                    onPress={() => setAppPetakId(null)}
+                  >
+                    <Text style={[styles.chipText, appPetakId === null && styles.chipTextActive]}>
+                      Semua / Umum
+                    </Text>
+                  </TouchableOpacity>
+                  {petakList.map((pt) => (
+                    <TouchableOpacity
+                      key={pt.id}
+                      style={[styles.chip, appPetakId === pt.id && styles.chipActive]}
+                      onPress={() => setAppPetakId(pt.id)}
+                    >
+                      <Text style={[styles.chipText, appPetakId === pt.id && styles.chipTextActive]}>
+                        {pt.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            ) : null}
+            {produkList.length > 3 ? (
+              <TextInput
+                style={styles.input}
+                value={cariProduk}
+                onChangeText={setCariProduk}
+                placeholder="Cari produk..."
+              />
+            ) : null}
+            <ScrollView style={{ maxHeight: 110 }} nestedScrollEnabled>
+              <View style={styles.chipRow}>
+                {produkList
+                  .filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase()))
+                  .map((p) => (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={[styles.chip, appProdukId === p.id && styles.chipActive]}
+                    onPress={() => setAppProdukId(p.id)}
+                  >
+                    <Text style={[styles.chipText, appProdukId === p.id && styles.chipTextActive]}>
+                      {p.nama} ({stokMap[p.id] ?? 0} {p.satuan_default})
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </ScrollView>
+
+            {jenisAplikasi === "semprot" || jenisAplikasi === "kocor" ? (
+              <>
+                <Text style={styles.label}>
+                  Dosis ({produkList.find((p) => p.id === appProdukId)?.satuan_default ?? "ml"}/liter) & Volume air
+                </Text>
+                <View style={styles.rowBtns}>
+                  <TextInput
+                    style={[styles.input, styles.flexBtn]}
+                    value={appDosis}
+                    onChangeText={(val) => {
+                      setAppDosis(val);
+                      const d = Number(val.replace(",", "."));
+                      const v = Number(appVolumeAir.replace(",", "."));
+                      if (Number.isFinite(d) && d > 0 && Number.isFinite(v) && v > 0) {
+                        setAppJumlahHabis(String(Number((d * v).toFixed(3))));
+                      }
+                    }}
+                    placeholder="Dosis/liter (mis. 2)"
+                    keyboardType="numeric"
+                  />
+                  <TextInput
+                    style={[styles.input, styles.flexBtn]}
+                    value={appVolumeAir}
+                    onChangeText={(val) => {
+                      setAppVolumeAir(val);
+                      const d = Number(appDosis.replace(",", "."));
+                      const v = Number(val.replace(",", "."));
+                      if (Number.isFinite(d) && d > 0 && Number.isFinite(v) && v > 0) {
+                        setAppJumlahHabis(String(Number((d * v).toFixed(3))));
+                      }
+                    }}
+                    placeholder="Air liter (mis. 16)"
+                    keyboardType="numeric"
+                  />
+                </View>
+                <Text style={styles.label}>
+                  Total habis dipakai ({produkList.find((p) => p.id === appProdukId)?.satuan_default ?? ""})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={appJumlahHabis}
+                  onChangeText={setAppJumlahHabis}
+                  placeholder="Otomatis: dosis × air"
+                  keyboardType="numeric"
+                />
+              </>
+            ) : (
+              <>
+                <Text style={styles.label}>
+                  Jumlah pupuk habis dipakai ({produkList.find((p) => p.id === appProdukId)?.satuan_default ?? ""})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={appJumlahHabis}
+                  onChangeText={setAppJumlahHabis}
+                  placeholder="Contoh: 5"
+                  keyboardType="numeric"
+                />
+              </>
+            )}
+            <Text style={styles.label}>Cuaca (wajib)</Text>
+            <View style={styles.chipRow}>
+              {(["cerah", "mendung", "hujan", "angin_kencang"] as const).map((c) => (
+                <TouchableOpacity
+                  key={c}
+                  style={[styles.chip, appCuaca === c && styles.chipActive]}
+                  onPress={() => setAppCuaca(c)}
+                >
+                  <Text style={[styles.chipText, appCuaca === c && styles.chipTextActive]}>
+                    {c.replace("_", " ")}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Catatan (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={appCatatan}
+              onChangeText={setAppCatatan}
+              placeholder="Petak / catatan tambahan"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanAplikasi}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Petik */}
+      <Modal visible={mode === "petik"} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Catat Petikan / Panen</Text>
+            <Text style={styles.label}>Berat (kg)</Text>
+            <TextInput
+              style={styles.input}
+              value={petikKg}
+              onChangeText={setPetikKg}
+              placeholder="Contoh: 15.5"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Harga per kg (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={petikHargaStr}
+              onChangeText={(t) => setPetikHargaStr(formatInputRibuan(t))}
+              placeholder="Contoh: 30.000"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Grade & Pembeli</Text>
+            <View style={styles.rowBtns}>
+              <TextInput
+                style={[styles.input, { width: 80 }]}
+                value={petikGrade}
+                onChangeText={setPetikGrade}
+                placeholder="Grade"
+              />
+              <TextInput
+                style={[styles.input, styles.flexBtn]}
+                value={petikPembeli}
+                onChangeText={setPetikPembeli}
+                placeholder="Nama pembeli"
+              />
+            </View>
+            <TouchableOpacity
+              style={[styles.chip, petikPiutang && styles.chipActive, { marginTop: 8 }]}
+              onPress={() => setPetikPiutang((v) => !v)}
+            >
+              <Text style={[styles.chipText, petikPiutang && styles.chipTextActive]}>
+                {petikPiutang ? "Dibayar nanti (masuk piutang)" : "Dibayar tunai / lunas"}
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.muted}>Omzet otomatis: {formatRupiah(omzetPreview)}</Text>
+            <View style={styles.rowBtns}>
+              <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanPetikan}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Pengamatan */}
+      <Modal visible={mode === "pengamatan"} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Catat Pengamatan Tanaman</Text>
+            <Text style={styles.label}>Jenis</Text>
+            <View style={styles.chipRow}>
+              {(["pertumbuhan", "hama", "penyakit"] as const).map((j) => (
+                <TouchableOpacity
+                  key={j}
+                  style={[styles.chip, obsJenis === j && styles.chipActive]}
+                  onPress={() => setObsJenis(j)}
+                >
+                  <Text style={[styles.chipText, obsJenis === j && styles.chipTextActive]}>{j}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Tingkat</Text>
+            <View style={styles.chipRow}>
+              {(["ringan", "sedang", "berat"] as const).map((t) => (
+                <TouchableOpacity
+                  key={t}
+                  style={[styles.chip, obsTingkat === t && styles.chipActive]}
+                  onPress={() => setObsTingkat(t)}
+                >
+                  <Text style={[styles.chipText, obsTingkat === t && styles.chipTextActive]}>{t}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Tindakan</Text>
+            <TextInput
+              style={styles.input}
+              value={obsTindakan}
+              onChangeText={setObsTindakan}
+              placeholder="Tindakan yang dilakukan"
+            />
+            <Text style={styles.label}>ID Foto Telegram (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={obsBukti}
+              onChangeText={setObsBukti}
+              placeholder="ID pesan Telegram"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanPengamatan}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Detail Produk & Koreksi Stok */}
+      <Modal visible={mode === "produk_detail"} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>
+              {selectedProduk?.nama ?? "Produk"} (Stok: {selectedProduk ? stokMap[selectedProduk.id] ?? 0 : 0})
+            </Text>
+
+            <Text style={styles.label}>Edit Nama & Satuan Produk</Text>
+            <TextInput
+              style={styles.input}
+              value={editProdNama}
+              onChangeText={setEditProdNama}
+              placeholder="Nama produk"
+            />
+            <View style={styles.chipRow}>
+              {PILIHAN_SATUAN.map((sat) => (
+                <TouchableOpacity
+                  key={sat}
+                  style={[styles.chip, editProdSatuan === sat && styles.chipActive]}
+                  onPress={() => setEditProdSatuan(sat)}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      editProdSatuan === sat && styles.chipTextActive,
+                    ]}
+                  >
+                    {sat}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TouchableOpacity
+              style={styles.secondaryBtn}
+              onPress={simpanEditProduk}
+              disabled={saving}
+            >
+              <Text style={styles.secondaryBtnText}>Simpan Produk</Text>
+            </TouchableOpacity>
+
+            <Text style={[styles.label, { marginTop: 14 }]}>
+              Koreksi Stok (Stok saat ini: {selectedProduk ? stokMap[selectedProduk.id] ?? 0 : 0}{" "}
+              {selectedProduk?.satuan_default ?? ""})
+            </Text>
+            <Text style={styles.label}>
+              Stok baru yang benar ({selectedProduk?.satuan_default ?? ""})
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={koreksiJumlah}
+              onChangeText={setKoreksiJumlah}
+              placeholder={`Contoh: 500 (${selectedProduk?.satuan_default ?? ""})`}
+              keyboardType="numeric"
+            />
+            <TextInput
+              style={styles.input}
+              value={koreksiAlasan}
+              onChangeText={setKoreksiAlasan}
+              placeholder="Alasan koreksi (wajib)"
+            />
+            {koreksiError ? (
+              <Text style={{ color: "#C62828", fontSize: 14, marginTop: 4 }}>{koreksiError}</Text>
+            ) : null}
+
+            <View style={styles.rowBtns}>
+              <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
+                <Text style={styles.cancelBtnText}>Tutup</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanKoreksiStok}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {saving ? "Menyimpan..." : "Simpan Koreksi"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12 },
+  center: { padding: 32, alignItems: "center", gap: 8 },
+  grid: { gap: 10 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  subBox: {
+    backgroundColor: "#F5F7F5",
+    borderRadius: 10,
+    padding: 10,
+    gap: 6,
+    marginBottom: 6,
+  },
+  menuCard: {
+    minHeight: 52,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  menuCardText: { fontSize: 16, fontWeight: "600", color: "#212121" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
+  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
+  linkText: { fontSize: 14, color: "#1B5E20", fontWeight: "600" },
+  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
+  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  rowBtns: { flexDirection: "row", gap: 10, marginTop: 8 },
+  flexBtn: { flex: 1 },
+  primaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#2E7D32",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  secondaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#2E7D32",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  cancelBtn: {
+    minHeight: 48,
+    backgroundColor: "#EEEEEE",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    gap: 4,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    backgroundColor: "#FAFAFA",
+  },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    backgroundColor: "#FFFFFF",
+  },
+  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
+  chipText: { fontSize: 14, color: "#424242" },
+  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+});

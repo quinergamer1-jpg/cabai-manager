@@ -1,0 +1,15 @@
+name: Laporan Mingguan Telegram
+
+on:
+  schedule:
+    # Setiap Senin pukul 19.00 WIB (12.00 UTC)
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
+
+jobs:
+  kirim-laporan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Panggil Edge Function laporan-mingguan
+        run: |
+          curl -f -X POST "https://fzvmnirvhbudoscvairo.supabase.co/functions/v1/laporan-mingguan"

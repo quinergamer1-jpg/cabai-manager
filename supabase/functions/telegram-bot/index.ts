@@ -1,0 +1,418 @@
+// supabase/functions/telegram-bot/index.ts
+// Bot Telegram Cabai Manager (docs/bot.md)
+// Dijalankan sebagai Supabase Edge Function (webhook).
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const TELEGRAM_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "";
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+function formatRp(n: number): string {
+  return "Rp" + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+function parseAngka(s: string): number {
+  return Number(s.replace(/\./g, "").replace(",", "."));
+}
+
+async function getStokMap(siklusId: string) {
+  const [{ data: prodList }, { data: beliList }, { data: appList }] = await Promise.all([
+    supabase.from("produk").select("id, nama, satuan_default").is("deleted_at", null).order("nama"),
+    supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", siklusId),
+    supabase.from("aplikasi").select("produk_id, jumlah_habis").eq("siklus_id", siklusId),
+  ]);
+  const masuk: Record<string, number> = {};
+  for (const b of beliList ?? []) masuk[b.produk_id] = (masuk[b.produk_id] ?? 0) + Number(b.jumlah);
+  const keluar: Record<string, number> = {};
+  for (const a of appList ?? []) keluar[a.produk_id] = (keluar[a.produk_id] ?? 0) + Number(a.jumlah_habis);
+
+  return (prodList ?? []).map((p) => ({
+    ...p,
+    stok: Number(((masuk[p.id] ?? 0) - (keluar[p.id] ?? 0)).toFixed(3)),
+  }));
+}
+
+async function kirimPesan(chatId: number, text: string): Promise<void> {
+  if (!TELEGRAM_BOT_TOKEN) {
+    console.error("TELEGRAM_BOT_TOKEN kosong");
+    return;
+  }
+  const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text }),
+  });
+  if (!res.ok) {
+    console.error("Telegram sendMessage gagal:", res.status, await res.text());
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") {
+    return new Response("OK", { status: 200 });
+  }
+
+  try {
+    const update = await req.json();
+    const message = update?.message;
+    if (!message?.chat?.id || !message?.text) {
+      return new Response("OK", { status: 200 });
+    }
+
+    const chatId: number = message.chat.id;
+    const text: string = String(message.text).trim();
+    const [cmd] = text.split(/\s+/);
+
+    // Otorisasi: hanya chat_id yang terdaftar dan aktif di chat_telegram
+    const { data: terdaftar, error: errTerdaftar } = await supabase
+      .from("chat_telegram")
+      .select("id, nama, peran, investor_id, aktif")
+      .eq("chat_id", chatId)
+      .eq("aktif", true)
+      .maybeSingle();
+
+    if (errTerdaftar) {
+      console.error("Query chat_telegram error:", errTerdaftar.message);
+    }
+
+    if (!terdaftar) {
+      console.log("Chat tidak terdaftar atau nonaktif:", chatId);
+      // Sesuai docs/bot.md: chat tidak terdaftar tidak dibalas
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/start" || cmd === "/bantuan") {
+      const isi =
+        terdaftar.peran === "investor"
+          ? "Perintah investor:\n/status — lihat porsi sendiri\n/bantuan — daftar perintah"
+          : "Perintah Cabai Manager:\n/siklus — info siklus & dana\n/stok — cek sisa stok produk\n/hpp — estimasi HPP per kg\n/topproduk — produk terbanyak\n/biaya [kategori/produk] — rincian biaya\n/kendala — rekap pengamatan lahan\n/saldo — saldo cadangan\n/status — modal kembali & sisa\n/laporan — ringkasan terbaru\n/semprot <produk> <jumlah>\n/kocor <produk> <jumlah>\n/pupuk <produk> <jumlah>\n/beli <produk> <jumlah> <harga>\n/panen <kg> <harga>";
+      await kirimPesan(chatId, isi);
+      return new Response("OK", { status: 200 });
+    }
+
+    const { data: siklus } = await supabase
+      .from("siklus")
+      .select("id, nama, kebutuhan_modal, aset_nilai")
+      .is("ditutup_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!siklus) {
+      await kirimPesan(chatId, "Belum ada siklus aktif.");
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/saldo" && terdaftar.peran === "pengelola") {
+      const { data: cad } = await supabase
+        .from("cadangan_mutasi")
+        .select("saldo_sesudah")
+        .eq("siklus_id", siklus.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      await kirimPesan(chatId, `Saldo dana pemeliharaan: ${formatRp(Number(cad?.saldo_sesudah ?? 0))}`);
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/status") {
+      const { data: perList } = await supabase
+        .from("periode")
+        .select("pengembalian_modal, sisa_modal")
+        .eq("siklus_id", siklus.id)
+        .order("nomor", { ascending: false });
+
+      const modalKembali = (perList ?? []).reduce((a, r) => a + Number(r.pengembalian_modal), 0);
+      const sisaModal = perList?.[0] ? Number(perList[0].sisa_modal) : Number(siklus.kebutuhan_modal);
+
+      await kirimPesan(
+        chatId,
+        `Siklus: ${siklus.nama}\nModal kembali: ${formatRp(modalKembali)}\nSisa modal: ${formatRp(sisaModal)}`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/laporan" && terdaftar.peran === "pengelola") {
+      const { data: pet } = await supabase
+        .from("petikan")
+        .select("tanggal, kg, omzet")
+        .eq("siklus_id", siklus.id)
+        .order("tanggal", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const infoPetik = pet
+        ? `Petikan terakhir: ${pet.kg} kg (${formatRp(Number(pet.omzet))}) pada ${pet.tanggal}`
+        : "Petikan terakhir: belum ada data";
+      await kirimPesan(chatId, `${siklus.nama}\n${infoPetik}`);
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/hpp" && terdaftar.peran !== "investor") {
+      const [{ data: beli }, { data: keluar }, { data: petik }, { data: pekerjas }] = await Promise.all([
+        supabase.from("pembelian").select("total").eq("siklus_id", siklus.id),
+        supabase.from("pengeluaran").select("total").eq("siklus_id", siklus.id),
+        supabase.from("petikan").select("kg").eq("siklus_id", siklus.id),
+        supabase.from("pekerja").select("id").eq("siklus_id", siklus.id).is("deleted_at", null),
+      ]);
+      const pIds = (pekerjas ?? []).map((p) => p.id);
+      let totalUpah = 0;
+      if (pIds.length > 0) {
+        const { data: abs } = await supabase.from("absensi").select("upah").in("pekerja_id", pIds);
+        totalUpah = (abs ?? []).reduce((a, r) => a + Number(r.upah), 0);
+      }
+      const totalBiaya =
+        (beli ?? []).reduce((a, r) => a + Number(r.total), 0) +
+        (keluar ?? []).reduce((a, r) => a + Number(r.total), 0) +
+        totalUpah;
+      const totalKg = (petik ?? []).reduce((a, r) => a + Number(r.kg), 0);
+      const hppPerKg = totalKg > 0 ? Math.round(totalBiaya / totalKg) : 0;
+      await kirimPesan(
+        chatId,
+        `HPP (${siklus.nama}):\nTotal biaya (termasuk upah): ${formatRp(totalBiaya)}\nTotal panen: ${totalKg} kg\nHPP/kg: ${totalKg > 0 ? formatRp(hppPerKg) : "belum ada panen"}`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/topproduk" && terdaftar.peran !== "investor") {
+      const [{ data: prodList }, { data: beliList }, { data: appList }] = await Promise.all([
+        supabase.from("produk").select("id, nama, satuan_default").is("deleted_at", null),
+        supabase.from("pembelian").select("produk_id, total").eq("siklus_id", siklus.id),
+        supabase.from("aplikasi").select("produk_id, jumlah_habis").eq("siklus_id", siklus.id),
+      ]);
+      const nilaiMap: Record<string, number> = {};
+      for (const b of beliList ?? []) nilaiMap[b.produk_id] = (nilaiMap[b.produk_id] ?? 0) + Number(b.total);
+      const pakaiMap: Record<string, number> = {};
+      for (const a of appList ?? []) pakaiMap[a.produk_id] = (pakaiMap[a.produk_id] ?? 0) + Number(a.jumlah_habis);
+
+      const ranking = (prodList ?? [])
+        .map((p) => ({
+          nama: p.nama,
+          satuan: p.satuan_default,
+          pakai: pakaiMap[p.id] ?? 0,
+          nilai: nilaiMap[p.id] ?? 0,
+        }))
+        .filter((r) => r.pakai > 0 || r.nilai > 0)
+        .sort((a, b) => b.nilai - a.nilai)
+        .slice(0, 5);
+
+      if (ranking.length === 0) {
+        await kirimPesan(chatId, "Belum ada pemakaian atau pembelian produk.");
+      } else {
+        const baris = ranking.map(
+          (r, i) => `${i + 1}. ${r.nama}: ${r.pakai} ${r.satuan} (${formatRp(r.nilai)})`,
+        );
+        await kirimPesan(chatId, `Top Produk (berdasarkan nilai):\n${baris.join("\n")}`);
+      }
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/stok" && terdaftar.peran !== "investor") {
+      const daftar = await getStokMap(siklus.id);
+      if (daftar.length === 0) {
+        await kirimPesan(chatId, "Belum ada produk terdaftar.");
+      } else {
+        const baris = daftar.map((p) => `- ${p.nama}: ${p.stok} ${p.satuan_default}`);
+        await kirimPesan(chatId, `Stok (${siklus.nama}):\n${baris.join("\n")}`);
+      }
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/siklus" && terdaftar.peran !== "investor") {
+      const tunai = Number(siklus.kebutuhan_modal) - Number(siklus.aset_nilai);
+      const { data: invs } = await supabase
+        .from("investor")
+        .select("id")
+        .eq("siklus_id", siklus.id)
+        .is("deleted_at", null);
+      const ids = (invs ?? []).map((i) => i.id);
+      let terkumpul = 0;
+      if (ids.length > 0) {
+        const { data: sets } = await supabase.from("setoran").select("jumlah").in("investor_id", ids);
+        terkumpul = (sets ?? []).reduce((a, s) => a + Number(s.jumlah), 0);
+      }
+      await kirimPesan(
+        chatId,
+        `Siklus: ${siklus.nama}\nKebutuhan tunai: ${formatRp(tunai)}\nTerkumpul: ${formatRp(terkumpul)}`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    const parts = text.split(/\s+/);
+
+    if (cmd === "/biaya" && terdaftar.peran !== "investor") {
+      const filter = parts.slice(1).join(" ").trim().toLowerCase();
+      const [{ data: prodList }, { data: beliList }, { data: keluarList }, { data: pekerjas }] =
+        await Promise.all([
+          supabase.from("produk").select("id, nama, jenis").is("deleted_at", null),
+          supabase.from("pembelian").select("produk_id, total").eq("siklus_id", siklus.id),
+          supabase.from("pengeluaran").select("kategori, barang_jasa, total").eq("siklus_id", siklus.id),
+          supabase.from("pekerja").select("id").eq("siklus_id", siklus.id).is("deleted_at", null),
+        ]);
+
+      const prodMap = new Map((prodList ?? []).map((p) => [p.id, p]));
+      let totalUpah = 0;
+      const pIds = (pekerjas ?? []).map((p) => p.id);
+      if (pIds.length > 0) {
+        const { data: abs } = await supabase.from("absensi").select("upah").in("pekerja_id", pIds);
+        totalUpah = (abs ?? []).reduce((a, r) => a + Number(r.upah), 0);
+      }
+
+      if (!filter) {
+        let beliPupuk = 0;
+        let beliObat = 0;
+        let beliLain = 0;
+        for (const b of beliList ?? []) {
+          const p = prodMap.get(b.produk_id);
+          const t = Number(b.total);
+          if (p?.jenis === "pupuk" || p?.jenis === "kocor") beliPupuk += t;
+          else if (p?.jenis === "semprot") beliObat += t;
+          else beliLain += t;
+        }
+        const keluarOp = (keluarList ?? []).reduce((a, r) => a + Number(r.total), 0);
+        await kirimPesan(
+          chatId,
+          `Ringkasan Biaya (${siklus.nama}):\n- Pupuk/Kocor: ${formatRp(beliPupuk)}\n- Obat/Semprot: ${formatRp(beliObat)}\n- Pembelian lain: ${formatRp(beliLain)}\n- Pengeluaran ops: ${formatRp(keluarOp)}\n- Upah pekerja: ${formatRp(totalUpah)}`,
+        );
+        return new Response("OK", { status: 200 });
+      }
+
+      let cocok = 0;
+      if ("pekerja".includes(filter) || "upah".includes(filter) || "tenaga".includes(filter)) {
+        cocok += totalUpah;
+      }
+      for (const b of beliList ?? []) {
+        const p = prodMap.get(b.produk_id);
+        if (p && (p.nama.toLowerCase().includes(filter) || p.jenis.toLowerCase().includes(filter))) {
+          cocok += Number(b.total);
+        }
+      }
+      for (const k of keluarList ?? []) {
+        if (
+          k.kategori.toLowerCase().includes(filter) ||
+          k.barang_jasa.toLowerCase().includes(filter)
+        ) {
+          cocok += Number(k.total);
+        }
+      }
+      await kirimPesan(chatId, `Biaya filter "${filter}" (${siklus.nama}): ${formatRp(cocok)}`);
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/kendala" && terdaftar.peran !== "investor") {
+      const { data: obs } = await supabase
+        .from("pengamatan")
+        .select("tanggal, jenis, tingkat, tindakan")
+        .eq("siklus_id", siklus.id)
+        .order("tanggal", { ascending: false })
+        .limit(5);
+
+      if (!obs || obs.length === 0) {
+        await kirimPesan(chatId, "Belum ada catatan kendala/pengamatan di lahan.");
+      } else {
+        const baris = obs.map(
+          (o) =>
+            `- ${o.tanggal} [${o.jenis}/${o.tingkat ?? "-"}]${o.tindakan ? `: ${o.tindakan}` : ""}`,
+        );
+        await kirimPesan(chatId, `Kendala Lahan Terbaru (${siklus.nama}):\n${baris.join("\n")}`);
+      }
+      return new Response("OK", { status: 200 });
+    }
+    if ((cmd === "/semprot" || cmd === "/kocor" || cmd === "/pupuk") && terdaftar.peran !== "investor") {
+      const namaCari = parts[1];
+      const jumlah = parseAngka(parts[2] ?? "");
+      if (!namaCari || !Number.isFinite(jumlah) || jumlah <= 0) {
+        await kirimPesan(chatId, `Format: ${cmd} <produk> <jumlah_habis>`);
+        return new Response("OK", { status: 200 });
+      }
+      const daftar = await getStokMap(siklus.id);
+      const prod = daftar.find((p) => p.nama.toLowerCase().includes(namaCari.toLowerCase()));
+      if (!prod) {
+        await kirimPesan(chatId, `Produk "${namaCari}" tidak ditemukan. Cek /stok.`);
+        return new Response("OK", { status: 200 });
+      }
+      if (jumlah > prod.stok) {
+        await kirimPesan(chatId, `Ditolak: stok ${prod.nama} hanya ${prod.stok} ${prod.satuan_default}.`);
+        return new Response("OK", { status: 200 });
+      }
+      const jenis = cmd === "/semprot" ? "semprot" : cmd === "/kocor" ? "kocor" : "pupuk_susulan";
+      await supabase.from("aplikasi").insert({
+        id: crypto.randomUUID(),
+        siklus_id: siklus.id,
+        tanggal: new Date().toISOString().slice(0, 10),
+        jenis,
+        produk_id: prod.id,
+        jumlah_habis: jumlah,
+        cuaca: "cerah",
+        catatan: `Via Telegram (${terdaftar.nama})`,
+      });
+      await kirimPesan(
+        chatId,
+        `Tercatat: ${jenis} ${prod.nama} ${jumlah} ${prod.satuan_default}. Sisa stok ${Number((prod.stok - jumlah).toFixed(3))} ${prod.satuan_default}.`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/beli" && terdaftar.peran === "pengelola") {
+      const namaCari = parts[1];
+      const jumlah = parseAngka(parts[2] ?? "");
+      const harga = Math.round(parseAngka(parts[3] ?? ""));
+      if (!namaCari || !Number.isFinite(jumlah) || jumlah <= 0 || !Number.isFinite(harga) || harga < 0) {
+        await kirimPesan(chatId, "Format: /beli <produk> <jumlah> <harga_satuan>");
+        return new Response("OK", { status: 200 });
+      }
+      const daftar = await getStokMap(siklus.id);
+      const prod = daftar.find((p) => p.nama.toLowerCase().includes(namaCari.toLowerCase()));
+      if (!prod) {
+        await kirimPesan(chatId, `Produk "${namaCari}" tidak ditemukan. Tambah dulu di aplikasi.`);
+        return new Response("OK", { status: 200 });
+      }
+      await supabase.from("pembelian").insert({
+        id: crypto.randomUUID(),
+        siklus_id: siklus.id,
+        tanggal: new Date().toISOString().slice(0, 10),
+        produk_id: prod.id,
+        jumlah,
+        satuan: prod.satuan_default,
+        harga_satuan: harga,
+        ongkir: 0,
+        sumber_dana: "kas",
+      });
+      await kirimPesan(
+        chatId,
+        `Tercatat: beli ${prod.nama} ${jumlah} ${prod.satuan_default} (${formatRp(Math.round(jumlah * harga))}).`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/panen" && terdaftar.peran === "pengelola") {
+      const kg = parseAngka(parts[1] ?? "");
+      const harga = Math.round(parseAngka(parts[2] ?? ""));
+      if (!Number.isFinite(kg) || kg <= 0 || !Number.isFinite(harga) || harga < 0) {
+        await kirimPesan(chatId, "Format: /panen <kg> <harga_per_kg>");
+        return new Response("OK", { status: 200 });
+      }
+      await supabase.from("petikan").insert({
+        id: crypto.randomUUID(),
+        siklus_id: siklus.id,
+        tanggal: new Date().toISOString().slice(0, 10),
+        kg,
+        harga_per_kg: harga,
+      });
+      await kirimPesan(
+        chatId,
+        `Tercatat: panen ${kg} kg × ${formatRp(harga)} = ${formatRp(Math.round(kg * harga))}.`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    return new Response("OK", { status: 200 });
+  } catch (err) {
+    console.error("telegram-bot error:", err);
+    return new Response("OK", { status: 200 });
+  }
+});

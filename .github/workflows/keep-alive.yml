@@ -1,0 +1,15 @@
+name: Keep-Alive Supabase
+
+on:
+  schedule:
+    # Setiap 3 hari pukul 08.00 WIB (01.00 UTC)
+    - cron: "0 1 */3 * *"
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping endpoint Telegram bot (ringan)
+        run: |
+          curl -f "https://fzvmnirvhbudoscvairo.supabase.co/functions/v1/telegram-bot"

@@ -1,0 +1,28 @@
+# Catatan keputusan
+
+Format: tanggal · topik · keputusan · rujukan.
+
+| No | Topik | Keputusan | Rujukan |
+|---|---|---|---|
+| 1 | Periode | Satu rekap = satu periode, sekitar 14 hari atau saat kas surplus | MoU 6 ayat 1 |
+| 2 | Dasar porsi | Sementara dari kebutuhan modal sebelum 7 Feb 2027, final dari uang diterima sesudahnya | MoU 15 ayat 3 |
+| 3 | Sisa pupuk dan obat | Dibeli pengelola (80% segel utuh, 50% terbuka) bila pengelola punya biaya. Perlu kesepakatan tertulis. | MoU 11 ayat 2 |
+| 4 | Talangan | Wajib persetujuan tertulis investor | MoU 14 ayat 1 |
+| 5 | Penghentian panen | Peringatan otomatis, keputusan di pengelola | MoU 8 |
+| 6 | Gagal total dan pembatalan | Status khusus, sisa dibagi sesuai porsi | MoU 7 ayat 3, 15 ayat 7 |
+| 7 | Dokumen resmi | Kuitansi dan Berita Acara dibuat otomatis, ditandatangani manual | MoU 13, 15 ayat 8 |
+| 8 | Pengganti pengelola | Aktif manual oleh pengelola, tercatat di log | MoU 10 |
+| 9 | Fase kedua | Pengalihan porsi dan ahli waris | MoU 9 ayat 3–4 |
+| 10 | Penundaan pengembalian | Boleh, dengan alasan dan bukti tertulis | MoU 6 ayat 3 |
+| 11 | Sisa dana pemeliharaan saat tutup siklus | Dipakai dulu untuk modal, sisa menjadi laba | Proposal Bab 9 |
+| 12 | Dana pemeliharaan setelah modal kembali | Isi sampai Rp1.000.000 per periode, sesuai pemakaian | MoU 6 ayat 2 |
+| 13 | Laporan investor | Mingguan Senin 19.00 WIB, dan per kejadian | Keputusan pengelola |
+| 14 | Privasi investor | Hanya porsi sendiri, lainnya total | Keputusan pengelola |
+| 15 | Infrastruktur | Supabase, bot di Edge Function, keep-alive tiap 3 hari | Keputusan pengelola |
+| 16 | Opsi 100% ke investor | Dihapus, tidak ada di proposal maupun MoU | — |
+| 17 | Validasi IRAC/FRAC otomatis | Tidak dibuat di MVP | Keputusan pengelola |
+| 18 | Katalog produk lengkap | Tidak dibuat di MVP | Keputusan pengelola |
+| 19 | Foto | Hanya di Telegram, tidak di Supabase | Keputusan pengelola |
+| 20 | Dana pemeliharaan saat cadangan dipakai | Diisi lagi sampai batas, sesuai pemakaian | Keputusan pengelola |
+| 21 | Status dana di bawah 75% (MoU 4 ayat 1b) | Aplikasi hanya menampilkan status. Keputusan manual dengan bukti tertulis. Jalur 75% (MoU 4 ayat 1a) otomatis. | Keputusan pengelola |
+| 22 | Tanggal selesai siklus | Estimasi saja, tidak dikunci. Bisa diubah dengan alasan (misalnya cuaca). Tanggal tanam dan panen aktual dicatat. | Proposal Bab 5 |

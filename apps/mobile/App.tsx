@@ -1,0 +1,231 @@
+import React, { useEffect, useState } from "react";
+import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { StatusBar } from "expo-status-bar";
+import type { Session } from "@supabase/supabase-js";
+import {
+  DEFAULT_BATAS_CADANGAN,
+  cekStatusDana,
+  hitungKebutuhanTunai,
+} from "@cabai/core";
+import { formatRupiah } from "./src/lib/format";
+import { supabase } from "./src/lib/supabase";
+import LoginScreen from "./src/screens/LoginScreen";
+import ModalScreen from "./src/screens/ModalScreen";
+import CatatScreen from "./src/screens/CatatScreen";
+import BerandaScreen from "./src/screens/BerandaScreen";
+import PeriodeScreen from "./src/screens/PeriodeScreen";
+import PetakScreen from "./src/screens/PetakScreen";
+import InvestorViewScreen from "./src/screens/InvestorViewScreen";
+import PekerjaScreen from "./src/screens/PekerjaScreen";
+import TutupSiklusScreen from "./src/screens/TutupSiklusScreen";
+
+type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
+
+const KE_MODAL = 12_559_000;
+const ASET_PENGELOLA = 2_259_000;
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [memuatSesi, setMemuatSesi] = useState(true);
+  const [tab, setTab] = useState<TabKey>("beranda");
+  const [subLainnya, setSubLainnya] = useState<null | "petak" | "pekerja" | "tutup_siklus">(null);
+
+  const investorToken =
+    Platform.OS === "web" && typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("investor_token")
+      : null;
+
+  if (investorToken) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
+          <InvestorViewScreen token={investorToken} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      setMemuatSesi(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  if (memuatSesi) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView
+          style={[styles.root, { justifyContent: "center", alignItems: "center" }]}
+          edges={["top", "bottom"]}
+        >
+          <Text style={styles.value}>Memuat...</Text>
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (!session) {
+    return (
+      <SafeAreaProvider>
+        <LoginScreen />
+      </SafeAreaProvider>
+    );
+  }
+
+  const kebutuhanTunai = hitungKebutuhanTunai(KE_MODAL, ASET_PENGELOLA);
+  const statusDana = cekStatusDana(kebutuhanTunai, 0);
+
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
+        <StatusBar style="dark" />
+
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Cabai Manager</Text>
+        <Text style={styles.headerSub}>Siklus Aktif · Siap Sinkron</Text>
+      </View>
+
+      <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+        {tab === "beranda" && <BerandaScreen onCatat={() => setTab("catat")} />}
+
+        {tab === "catat" && <CatatScreen />}
+
+        {tab === "modal" && <ModalScreen />}
+
+        {tab === "periode" && <PeriodeScreen />}
+
+        {tab === "lainnya" && subLainnya === "petak" && (
+          <PetakScreen onBack={() => setSubLainnya(null)} />
+        )}
+
+        {tab === "lainnya" && subLainnya === "pekerja" && (
+          <PekerjaScreen onBack={() => setSubLainnya(null)} />
+        )}
+
+        {tab === "lainnya" && subLainnya === "tutup_siklus" && (
+          <TutupSiklusScreen onBack={() => setSubLainnya(null)} />
+        )}
+
+        {tab === "lainnya" && subLainnya === null && (
+          <View style={styles.stack}>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("petak")}>
+              <Text style={styles.menuCardText}>Petak / Lahan</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("pekerja")}>
+              <Text style={styles.menuCardText}>Pekerja & Absensi</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("tutup_siklus")}>
+              <Text style={styles.menuCardText}>Tutup siklus</Text>
+            </TouchableOpacity>
+            {["Cadangan", "Laporan", "Produk", "Pengaturan", "Log"].map(
+              (item) => (
+                <TouchableOpacity key={item} style={styles.menuCard}>
+                  <Text style={styles.menuCardText}>{item}</Text>
+                </TouchableOpacity>
+              ),
+            )}
+            <TouchableOpacity
+              style={[styles.menuCard, { borderColor: "#C62828" }]}
+              onPress={() => supabase.auth.signOut()}
+            >
+              <Text style={[styles.menuCardText, { color: "#C62828" }]}>Keluar</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </ScrollView>
+
+      <View style={styles.tabBar}>
+        {(
+          [
+            ["beranda", "Beranda"],
+            ["catat", "Catat"],
+            ["modal", "Modal"],
+            ["periode", "Periode"],
+            ["lainnya", "Lainnya"],
+          ] as [TabKey, string][]
+        ).map(([key, label]) => (
+          <TouchableOpacity
+            key={key}
+            style={[styles.tabItem, tab === key && styles.tabItemActive]}
+            onPress={() => setTab(key)}
+          >
+            <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: "#F5F7F5" },
+  header: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 12,
+    backgroundColor: "#1B5E20",
+  },
+  headerTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "700" },
+  headerSub: { color: "#C8E6C9", fontSize: 14, marginTop: 2 },
+  body: { flex: 1 },
+  bodyContent: { padding: 16 },
+  stack: { gap: 12 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  readonlyCard: { backgroundColor: "#EEEEEE" },
+  label: { fontSize: 14, color: "#616161", marginBottom: 4 },
+  valueBig: { fontSize: 24, fontWeight: "700", color: "#212121" },
+  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
+  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  primaryBtn: {
+    minHeight: 52,
+    backgroundColor: "#2E7D32",
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
+  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  menuCard: {
+    minHeight: 52,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  menuCardText: { fontSize: 16, fontWeight: "600", color: "#212121" },
+  tabBar: {
+    flexDirection: "row",
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1,
+    borderTopColor: "#E0E0E0",
+    paddingVertical: 6,
+  },
+  tabItem: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabItemActive: { borderTopWidth: 3, borderTopColor: "#1B5E20" },
+  tabText: { fontSize: 13, color: "#616161", fontWeight: "500" },
+  tabTextActive: { color: "#1B5E20", fontWeight: "700" },
+});
