@@ -48,11 +48,11 @@ export default function App() {
       .then(({ data }) => {
         const list = data ?? [];
         setSiklusList(list);
-        if (list.length > 0 && !selectedSiklusId) {
+        if (list.length > 0 && (!selectedSiklusId || !list.some((s) => s.id === selectedSiklusId))) {
           setSelectedSiklusId(list[0].id);
         }
       });
-  }, [session]);
+  }, [session, tab]);
 
   const investorToken =
     Platform.OS === "web" && typeof window !== "undefined"
