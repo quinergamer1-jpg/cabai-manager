@@ -55,7 +55,7 @@ interface PiutangRow {
   status: "belum" | "lunas";
 }
 
-export default function CatatScreen() {
+export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void }) {
   const [loading, setLoading] = useState(true);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [produkList, setProdukList] = useState<ProdukRow[]>([]);
@@ -599,8 +599,16 @@ export default function CatatScreen() {
       {petakList.length === 0 ? (
         <View style={[styles.card, { borderColor: "#E65100", backgroundColor: "#FFF3E0" }]}>
           <Text style={[styles.muted, { color: "#E65100", fontWeight: "700", marginTop: 0 }]}>
-            Belum ada petak/lahan. Hanya Beli Produk yang aktif — tambahkan lahan di Lainnya → Petak / Lahan.
+            Belum ada petak/lahan. Hanya Beli Produk yang aktif.
           </Text>
+          {onBukaPetak ? (
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 10, minHeight: 44 }]}
+              onPress={onBukaPetak}
+            >
+              <Text style={styles.primaryBtnText}>+ Tambah Petak / Lahan</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       ) : null}
       <Text style={styles.sectionTitle}>Menu Catat Cepat</Text>

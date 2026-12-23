@@ -23,9 +23,11 @@ interface RingkasanBeranda {
 
 export default function BerandaScreen({
   onCatat,
+  onBukaPetak,
   siklusId,
 }: {
   onCatat: () => void;
+  onBukaPetak: () => void;
   siklusId: string | null;
 }) {
   const [loading, setLoading] = useState(true);
@@ -149,8 +151,16 @@ export default function BerandaScreen({
         <Text style={[styles.muted, data.jumlahPetak === 0 ? { color: "#C62828", fontWeight: "600" } : {}]}>
           {data.jumlahPetak > 0
             ? `Lahan/Petak terdaftar: ${data.jumlahPetak} petak`
-            : "Belum ada lahan/petak. Tambahkan dulu di Lainnya → Petak / Lahan."}
+            : "Belum ada lahan/petak."}
         </Text>
+        {data.jumlahPetak === 0 ? (
+          <TouchableOpacity
+            style={[styles.primaryBtn, { marginTop: 10, minHeight: 44 }]}
+            onPress={onBukaPetak}
+          >
+            <Text style={styles.primaryBtnText}>+ Tambah Petak / Lahan</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
       <View style={styles.card}>
         <Text style={styles.label}>

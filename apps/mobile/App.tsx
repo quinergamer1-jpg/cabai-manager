@@ -146,10 +146,24 @@ export default function App() {
           ) : null}
         </View>
         {tab === "beranda" && (
-          <BerandaScreen onCatat={() => setTab("catat")} siklusId={selectedSiklusId} />
+          <BerandaScreen
+            onCatat={() => setTab("catat")}
+            onBukaPetak={() => {
+              setTab("lainnya");
+              setSubLainnya("petak");
+            }}
+            siklusId={selectedSiklusId}
+          />
         )}
 
-        {tab === "catat" && <CatatScreen />}
+        {tab === "catat" && (
+          <CatatScreen
+            onBukaPetak={() => {
+              setTab("lainnya");
+              setSubLainnya("petak");
+            }}
+          />
+        )}
 
         {tab === "modal" && <ModalScreen />}
 

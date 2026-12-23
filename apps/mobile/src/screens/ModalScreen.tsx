@@ -82,6 +82,7 @@ export default function ModalScreen() {
 
   // Form buat siklus baru (fleksibel untuk lahan/siklus mana pun)
   const [showSiklusModal, setShowSiklusModal] = useState(false);
+  const [editingSiklus, setEditingSiklus] = useState(false);
   const [siklusNamaBaru, setSiklusNamaBaru] = useState("");
   const [siklusModalStr, setSiklusModalStr] = useState("12.559.000");
   const [siklusAsetStr, setSiklusAsetStr] = useState("0");
@@ -174,7 +175,7 @@ export default function ModalScreen() {
     setLoading(true);
     setError(null);
     try {
-      if (siklus) {
+      if (siklus && editingSiklus) {
         const { error: err } = await supabase
           .from("siklus")
           .update({ nama, kebutuhan_modal: kebutuhanModal, aset_nilai: asetNilai })
@@ -400,7 +401,20 @@ export default function ModalScreen() {
   return (
     <View style={styles.stack}>
       <View style={styles.card}>
-        <Text style={styles.label}>Siklus aktif</Text>
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+          <Text style={styles.label}>Siklus aktif</Text>
+          <TouchableOpacity
+            onPress={() => {
+              setEditingSiklus(false);
+              setSiklusNamaBaru("");
+              setSiklusModalStr("12.559.000");
+              setSiklusAsetStr("0");
+              setShowSiklusModal(true);
+            }}
+          >
+            <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 14 }}>+ Siklus Baru</Text>
+          </TouchableOpacity>
+        </View>
         <Text style={styles.value}>{siklus.nama}</Text>
       </View>
 
@@ -409,6 +423,7 @@ export default function ModalScreen() {
           <Text style={styles.label}>Kebutuhan modal proyek (estimasi)</Text>
           <TouchableOpacity
             onPress={() => {
+              setEditingSiklus(true);
               setSiklusNamaBaru(siklus.nama);
               setSiklusModalStr(formatInputRibuan(String(siklus.kebutuhan_modal)));
               setSiklusAsetStr(formatInputRibuan(String(siklus.aset_nilai)));
