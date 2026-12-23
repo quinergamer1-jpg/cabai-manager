@@ -60,6 +60,7 @@ export default function LoginScreen() {
           placeholder="contoh@email.com"
           autoCapitalize="none"
           keyboardType="email-address"
+          returnKeyType="next"
           editable={!loading}
         />
 
@@ -71,6 +72,8 @@ export default function LoginScreen() {
             onChangeText={setPassword}
             placeholder="Masukkan kata sandi"
             secureTextEntry={!lihatSandi}
+            returnKeyType="done"
+            onSubmitEditing={handleLogin}
             editable={!loading}
           />
           <TouchableOpacity
@@ -121,6 +124,9 @@ const styles = StyleSheet.create({
     padding: 24,
     borderWidth: 1,
     borderColor: "#E0E0E0",
+    width: "100%",
+    maxWidth: 440,
+    alignSelf: "center",
   },
   title: {
     fontSize: 24,

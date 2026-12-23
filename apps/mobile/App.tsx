@@ -95,12 +95,11 @@ export default function App() {
       <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
         <StatusBar style="dark" />
 
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Cabai Manager</Text>
-        <Text style={styles.headerSub}>Siklus Aktif · Siap Sinkron</Text>
-      </View>
-
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Cabai Manager</Text>
+          <Text style={styles.headerSub}>Siklus Aktif · Siap Sinkron</Text>
+        </View>
         {tab === "beranda" && <BerandaScreen onCatat={() => setTab("catat")} />}
 
         {tab === "catat" && <CatatScreen />}
@@ -194,11 +193,13 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     paddingBottom: 12,
     backgroundColor: "#1B5E20",
+    borderRadius: 12,
+    marginBottom: 12,
   },
   headerTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "700" },
   headerSub: { color: "#C8E6C9", fontSize: 14, marginTop: 2 },
   body: { flex: 1 },
-  bodyContent: { padding: 16 },
+  bodyContent: { padding: 16, width: "100%", maxWidth: 640, alignSelf: "center" },
   stack: { gap: 12 },
   card: {
     backgroundColor: "#FFFFFF",
