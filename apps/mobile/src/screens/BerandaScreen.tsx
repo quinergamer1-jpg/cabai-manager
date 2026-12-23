@@ -4,13 +4,20 @@ import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungKebutuhanTunai } from "@ca
 import { formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 
+interface PetikanSingkat {
+  tanggal: string;
+  kg: number;
+  omzet: number;
+}
+
 interface RingkasanBeranda {
   siklusNama: string;
   kebutuhanTunai: number;
   terkumpul: number;
   saldoCadangan: number;
   modalKembali: number;
-  petikanTerakhir: { tanggal: string; kg: number; omzet: number } | null;
+  petikanTerakhir: PetikanSingkat | null;
+  grafikPetikan: PetikanSingkat[];
 }
 
 export default function BerandaScreen({ onCatat }: { onCatat: () => void }) {
@@ -51,7 +58,7 @@ export default function BerandaScreen({ onCatat }: { onCatat: () => void }) {
             .select("tanggal, kg, omzet")
             .eq("siklus_id", s.id)
             .order("tanggal", { ascending: false })
-            .limit(1),
+            .limit(7),
         ]);
 
       let terkumpul = 0;
@@ -69,6 +76,14 @@ export default function BerandaScreen({ onCatat }: { onCatat: () => void }) {
         0,
       );
 
+      const grafikPetikan = (petList ?? [])
+        .map((p) => ({
+          tanggal: p.tanggal,
+          kg: Number(p.kg),
+          omzet: Number(p.omzet),
+        }))
+        .reverse();
+
       setData({
         siklusNama: s.nama,
         kebutuhanTunai: hitungKebutuhanTunai(s.kebutuhan_modal, s.aset_nilai),
@@ -82,6 +97,7 @@ export default function BerandaScreen({ onCatat }: { onCatat: () => void }) {
               omzet: Number(petList[0].omzet),
             }
           : null,
+        grafikPetikan,
       });
     } finally {
       setLoading(false);
@@ -147,6 +163,29 @@ export default function BerandaScreen({ onCatat }: { onCatat: () => void }) {
           <Text style={styles.muted}>Belum ada petikan tercatat.</Text>
         )}
       </View>
+      {data.grafikPetikan.length > 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Grafik {data.grafikPetikan.length} Petikan Terakhir (kg)</Text>
+          <View style={{ gap: 8, marginTop: 6 }}>
+            {(() => {
+              const maxKg = Math.max(...data.grafikPetikan.map((g) => g.kg), 1);
+              return data.grafikPetikan.map((g, idx) => {
+                const lebarPct = Math.max(8, Math.round((g.kg / maxKg) * 100));
+                return (
+                  <View key={idx} style={{ gap: 2 }}>
+                    <Text style={styles.barLabel}>
+                      {g.tanggal.slice(5)} · {g.kg} kg ({formatRupiah(g.omzet)})
+                    </Text>
+                    <View style={styles.barTrack}>
+                      <View style={[styles.barFill, { width: `${lebarPct}%` }]} />
+                    </View>
+                  </View>
+                );
+              });
+            })()}
+          </View>
+        </View>
+      ) : null}
       <TouchableOpacity style={styles.primaryBtn} onPress={onCatat}>
         <Text style={styles.primaryBtnText}>Catat Aktivitas</Text>
       </TouchableOpacity>
@@ -168,6 +207,18 @@ const styles = StyleSheet.create({
   valueBig: { fontSize: 24, fontWeight: "700", color: "#212121" },
   value: { fontSize: 18, fontWeight: "600", color: "#212121" },
   muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  barLabel: { fontSize: 13, color: "#424242", fontWeight: "500" },
+  barTrack: {
+    height: 12,
+    backgroundColor: "#E8F5E9",
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  barFill: {
+    height: 12,
+    backgroundColor: "#2E7D32",
+    borderRadius: 6,
+  },
   primaryBtn: {
     minHeight: 52,
     backgroundColor: "#2E7D32",
