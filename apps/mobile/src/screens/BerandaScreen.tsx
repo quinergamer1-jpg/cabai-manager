@@ -20,19 +20,29 @@ interface RingkasanBeranda {
   grafikPetikan: PetikanSingkat[];
 }
 
-export default function BerandaScreen({ onCatat }: { onCatat: () => void }) {
+export default function BerandaScreen({
+  onCatat,
+  siklusId,
+}: {
+  onCatat: () => void;
+  siklusId: string | null;
+}) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<RingkasanBeranda | null>(null);
 
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: siklusList } = await supabase
+      let query = supabase
         .from("siklus")
         .select("id, nama, kebutuhan_modal, aset_nilai")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
+        .is("ditutup_at", null);
+      if (siklusId) {
+        query = query.eq("id", siklusId);
+      } else {
+        query = query.order("created_at", { ascending: false }).limit(1);
+      }
+      const { data: siklusList } = await query;
 
       const s = siklusList?.[0];
       if (!s) {
@@ -102,7 +112,7 @@ export default function BerandaScreen({ onCatat }: { onCatat: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusId]);
 
   useEffect(() => {
     muat();
