@@ -13,6 +13,19 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
+const PILIHAN_UPAH = [30_000, 40_000, 50_000, 55_000] as const;
+const DAFTAR_KEGIATAN = [
+  "Pengolahan",
+  "Pemasangan",
+  "Tanam",
+  "Kocor",
+  "Tabur",
+  "Semprot",
+  "Petik",
+  "Sortir",
+  "Lainnya",
+] as const;
+
 interface PekerjaRow {
   id: string;
   nama: string | null;
@@ -40,15 +53,19 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
   // Modal tambah pekerja
   const [showPekerjaModal, setShowPekerjaModal] = useState(false);
   const [namaPekerja, setNamaPekerja] = useState("");
-  const [statusPekerja, setStatusPekerja] = useState<"harian" | "borongan">("harian");
   const [upahDefaultStr, setUpahDefaultStr] = useState("55.000");
 
-  // Modal catat absensi
-  const [showAbsensiModal, setShowAbsensiModal] = useState(false);
-  const [selectedPekerja, setSelectedPekerja] = useState<PekerjaRow | null>(null);
-  const [kegiatan, setKegiatan] = useState("");
-  const [jumlahHari, setJumlahHari] = useState("1");
-  const [upahStr, setUpahStr] = useState("55.000");
+  // Modal konsumsi / biaya lainnya (kopi, rokok, makan)
+  const [showKonsumsiModal, setShowKonsumsiModal] = useState(false);
+  const [konsumsiKet, setKonsumsiKet] = useState("");
+  const [konsumsiJumlahStr, setKonsumsiJumlahStr] = useState("");
+
+  // Modal input cepat hadir massal
+  const [showMassalModal, setShowMassalModal] = useState(false);
+  const [kegiatanMassal, setKegiatanMassal] = useState<string>("Petik");
+  const [jumlahHariMassal, setJumlahHariMassal] = useState("1");
+  const [terpilih, setTerpilih] = useState<Record<string, boolean>>({});
+  const [upahKhusus, setUpahKhusus] = useState<Record<string, string>>({});
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -81,7 +98,7 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
           .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar")
           .in("pekerja_id", ids)
           .order("tanggal", { ascending: false })
-          .limit(20);
+          .limit(30);
         if (errA) throw errA;
         setAbsensiList(absData ?? []);
       } else {
@@ -106,7 +123,7 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
       const { error } = await supabase.from("pekerja").insert({
         siklus_id: siklusId,
         nama: namaPekerja.trim() || `Pekerja ${pekerjaList.length + 1}`,
-        status: statusPekerja,
+        status: "harian",
         upah_default: upahDefault,
       });
       if (error) throw error;
@@ -120,34 +137,83 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
     }
   }
 
-  async function simpanAbsensi() {
-    if (!selectedPekerja) return;
-    const hari = Number(jumlahHari.replace(",", "."));
-    const upah = Number(upahStr.replace(/\D/g, "") || "0");
+  function bukaInputMassal() {
+    const hari = Number(jumlahHariMassal.replace(",", ".")) || 1;
+    const initPilih: Record<string, boolean> = {};
+    const initUpah: Record<string, string> = {};
+    for (const p of pekerjaList) {
+      initPilih[p.id] = true;
+      initUpah[p.id] = formatInputRibuan(String(Math.round(hari * Number(p.upah_default))));
+    }
+    setTerpilih(initPilih);
+    setUpahKhusus(initUpah);
+    setShowMassalModal(true);
+  }
+
+  async function simpanMassal() {
+    const hari = Number(jumlahHariMassal.replace(",", "."));
     if (!Number.isFinite(hari) || hari <= 0) {
       Alert.alert("Validasi", "Jumlah hari harus lebih dari 0.");
+      return;
+    }
+    const daftarHadir = pekerjaList.filter((p) => terpilih[p.id]);
+    if (daftarHadir.length === 0) {
+      Alert.alert("Validasi", "Pilih minimal 1 pekerja yang hadir.");
       return;
     }
 
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const { error } = await supabase.from("absensi").insert({
+      const rows = daftarHadir.map((p) => ({
         id: makeUuid(),
-        pekerja_id: selectedPekerja.id,
+        pekerja_id: p.id,
         tanggal: todayIso(),
-        kegiatan: kegiatan.trim() || null,
+        kegiatan: kegiatanMassal,
         jumlah_hari: hari,
-        upah,
+        upah: Number((upahKhusus[p.id] ?? "").replace(/\D/g, "") || "0"),
         status_bayar: "belum",
         created_by: penggunaId,
-      });
+      }));
+      const { error } = await supabase.from("absensi").insert(rows);
       if (error) throw error;
-      setKegiatan("");
-      setShowAbsensiModal(false);
+      setShowMassalModal(false);
       await muatData();
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat absensi."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanKonsumsi() {
+    if (!siklusId) return;
+    const total = Number(konsumsiJumlahStr.replace(/\D/g, "") || "0");
+    if (!konsumsiKet.trim() || total <= 0) {
+      Alert.alert("Validasi", "Keterangan dan jumlah biaya wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const { error } = await supabase.from("pengeluaran").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        kategori: "lain",
+        barang_jasa: konsumsiKet.trim(),
+        total,
+        sumber_dana: "kas",
+        status_anggaran: "dalam_pagu",
+        created_by: penggunaId,
+      });
+      if (error) throw error;
+      setKonsumsiKet("");
+      setKonsumsiJumlahStr("");
+      setShowKonsumsiModal(false);
+      Alert.alert("Tercatat", "Biaya konsumsi/lainnya telah dicatat.");
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat biaya konsumsi."));
     } finally {
       setSaving(false);
     }
@@ -174,7 +240,7 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
         <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
       </TouchableOpacity>
 
-      <Text style={styles.sectionTitle}>Pekerja & Absensi</Text>
+      <Text style={styles.sectionTitle}>Pekerja & Absensi Harian</Text>
 
       {loading ? (
         <View style={styles.center}>
@@ -187,35 +253,46 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
         </View>
       ) : (
         <>
-          <TouchableOpacity style={styles.primaryBtn} onPress={() => setShowPekerjaModal(true)}>
-            <Text style={styles.primaryBtnText}>+ Tambah Pekerja</Text>
+          <View style={styles.rowBtns}>
+            <TouchableOpacity
+              style={[styles.primaryBtn, styles.flexBtn]}
+              onPress={() => {
+                if (pekerjaList.length === 0) {
+                  Alert.alert("Info", "Daftarkan pekerja terlebih dahulu.");
+                  return;
+                }
+                bukaInputMassal();
+              }}
+            >
+              <Text style={styles.primaryBtnText}>Catat Hadir Cepat</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.secondaryBtn, styles.flexBtn]}
+              onPress={() => setShowPekerjaModal(true)}
+            >
+              <Text style={styles.secondaryBtnText}>+ Pekerja</Text>
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity
+            style={styles.secondaryBtn}
+            onPress={() => setShowKonsumsiModal(true)}
+          >
+            <Text style={styles.secondaryBtnText}>+ Biaya Lainnya (Kopi / Rokok / Makan)</Text>
           </TouchableOpacity>
 
-          <Text style={styles.sectionTitle}>Daftar Pekerja ({pekerjaList.length})</Text>
+          <Text style={styles.sectionTitle}>Pekerja Terdaftar ({pekerjaList.length})</Text>
           {pekerjaList.length === 0 ? (
             <View style={styles.card}>
-              <Text style={styles.muted}>Belum ada pekerja. Tekan + Tambah Pekerja.</Text>
+              <Text style={styles.muted}>Belum ada pekerja. Tekan + Pekerja untuk mendaftar.</Text>
             </View>
           ) : (
             pekerjaList.map((p) => (
-              <TouchableOpacity
-                key={p.id}
-                style={styles.card}
-                onPress={() => {
-                  setSelectedPekerja(p);
-                  setJumlahHari("1");
-                  setUpahStr(formatInputRibuan(String(p.upah_default)));
-                  setShowAbsensiModal(true);
-                }}
-              >
+              <View key={p.id} style={styles.card}>
                 <Text style={styles.value}>{p.nama ?? "Pekerja"}</Text>
                 <Text style={styles.muted}>
-                  {p.status} · Upah default {formatRupiah(Number(p.upah_default))}/hari
+                  Harian · Upah default {formatRupiah(Number(p.upah_default))}/hari
                 </Text>
-                <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
-                  Ketuk untuk catat hadir →
-                </Text>
-              </TouchableOpacity>
+              </View>
             ))
           )}
 
@@ -231,10 +308,9 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
                   {pekerjaMap.get(a.pekerja_id) ?? "Pekerja"} · {a.jumlah_hari} hari
                 </Text>
                 <Text style={styles.muted}>
-                  {a.tanggal} · {formatRupiah(Number(a.upah))} ·{" "}
+                  {a.tanggal} · {a.kegiatan ?? "-"} · {formatRupiah(Number(a.upah))} ·{" "}
                   {a.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
                 </Text>
-                {a.kegiatan ? <Text style={styles.muted}>{a.kegiatan}</Text> : null}
                 {a.status_bayar === "belum" ? (
                   <TouchableOpacity
                     style={[styles.secondaryBtn, { marginTop: 8 }]}
@@ -253,29 +329,36 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
       <Modal visible={showPekerjaModal} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.sectionTitle}>Tambah Pekerja</Text>
-            <Text style={styles.label}>Nama (opsional)</Text>
+            <Text style={styles.sectionTitle}>Daftarkan Pekerja (Harian)</Text>
+            <Text style={styles.label}>Nama pekerja</Text>
             <TextInput
               style={styles.input}
               value={namaPekerja}
               onChangeText={setNamaPekerja}
               placeholder="Contoh: Pak Ahmad"
             />
-            <Text style={styles.label}>Status</Text>
+            <Text style={styles.label}>Upah harian default (Rp)</Text>
             <View style={styles.chipRow}>
-              {(["harian", "borongan"] as const).map((st) => (
+              {PILIHAN_UPAH.map((u) => (
                 <TouchableOpacity
-                  key={st}
-                  style={[styles.chip, statusPekerja === st && styles.chipActive]}
-                  onPress={() => setStatusPekerja(st)}
+                  key={u}
+                  style={[
+                    styles.chip,
+                    upahDefaultStr === formatInputRibuan(String(u)) && styles.chipActive,
+                  ]}
+                  onPress={() => setUpahDefaultStr(formatInputRibuan(String(u)))}
                 >
-                  <Text style={[styles.chipText, statusPekerja === st && styles.chipTextActive]}>
-                    {st}
+                  <Text
+                    style={[
+                      styles.chipText,
+                      upahDefaultStr === formatInputRibuan(String(u)) && styles.chipTextActive,
+                    ]}
+                  >
+                    {u / 1000} rb
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={styles.label}>Upah default (Rp/hari)</Text>
             <TextInput
               style={styles.input}
               value={upahDefaultStr}
@@ -301,50 +384,120 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
         </View>
       </Modal>
 
-      {/* Modal Catat Absensi */}
-      <Modal visible={showAbsensiModal} animationType="slide" transparent>
+      {/* Modal Catat Hadir Cepat (Massal + Pengecualian) */}
+      <Modal visible={showMassalModal} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.sectionTitle}>
-              Catat Hadir: {selectedPekerja?.nama ?? "Pekerja"}
-            </Text>
-            <Text style={styles.label}>Kegiatan (opsional)</Text>
-            <TextInput
-              style={styles.input}
-              value={kegiatan}
-              onChangeText={setKegiatan}
-              placeholder="Contoh: Pasang ajir / panen"
-            />
+            <Text style={styles.sectionTitle}>Catat Hadir Cepat</Text>
+            <Text style={styles.label}>Pekerjaan / Kegiatan</Text>
+            <View style={styles.chipRow}>
+              {DAFTAR_KEGIATAN.map((k) => (
+                <TouchableOpacity
+                  key={k}
+                  style={[styles.chip, kegiatanMassal === k && styles.chipActive]}
+                  onPress={() => setKegiatanMassal(k)}
+                >
+                  <Text style={[styles.chipText, kegiatanMassal === k && styles.chipTextActive]}>
+                    {k}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
             <Text style={styles.label}>Jumlah hari (boleh 0.5)</Text>
             <TextInput
               style={styles.input}
-              value={jumlahHari}
+              value={jumlahHariMassal}
               onChangeText={(val) => {
-                setJumlahHari(val);
+                setJumlahHariMassal(val);
                 const h = Number(val.replace(",", "."));
-                if (selectedPekerja && Number.isFinite(h) && h > 0) {
-                  setUpahStr(formatInputRibuan(String(Math.round(h * selectedPekerja.upah_default))));
+                if (Number.isFinite(h) && h > 0) {
+                  const next: Record<string, string> = {};
+                  for (const p of pekerjaList) {
+                    next[p.id] = formatInputRibuan(String(Math.round(h * Number(p.upah_default))));
+                  }
+                  setUpahKhusus(next);
                 }
               }}
               keyboardType="numeric"
             />
-            <Text style={styles.label}>Upah (Rp)</Text>
-            <TextInput
-              style={styles.input}
-              value={upahStr}
-              onChangeText={(t) => setUpahStr(formatInputRibuan(t))}
-              keyboardType="numeric"
-            />
+
+            <Text style={styles.label}>Pilih pekerja & upah (ketuk nama untuk kecualikan)</Text>
+            {pekerjaList.map((p) => {
+              const aktif = !!terpilih[p.id];
+              return (
+                <View key={p.id} style={styles.rowPekerja}>
+                  <TouchableOpacity
+                    style={[styles.chip, aktif && styles.chipActive, { flex: 1 }]}
+                    onPress={() => setTerpilih((prev) => ({ ...prev, [p.id]: !aktif }))}
+                  >
+                    <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                      {aktif ? "✓ " : "✗ "}
+                      {p.nama ?? "Pekerja"}
+                    </Text>
+                  </TouchableOpacity>
+                  {aktif ? (
+                    <TextInput
+                      style={[styles.input, { width: 120, minHeight: 40 }]}
+                      value={upahKhusus[p.id] ?? ""}
+                      onChangeText={(t) =>
+                        setUpahKhusus((prev) => ({ ...prev, [p.id]: formatInputRibuan(t) }))
+                      }
+                      keyboardType="numeric"
+                    />
+                  ) : null}
+                </View>
+              );
+            })}
+
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}
-                onPress={() => setShowAbsensiModal(false)}
+                onPress={() => setShowMassalModal(false)}
               >
                 <Text style={styles.cancelBtnText}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
-                onPress={simpanAbsensi}
+                onPress={simpanMassal}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan Semua"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      {/* Modal Biaya Lainnya / Konsumsi */}
+      <Modal visible={showKonsumsiModal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Biaya Lainnya / Konsumsi Pekerja</Text>
+            <Text style={styles.label}>Keterangan (kopi, rokok, makan, dll.)</Text>
+            <TextInput
+              style={styles.input}
+              value={konsumsiKet}
+              onChangeText={setKonsumsiKet}
+              placeholder="Contoh: Kopi & makan siang pekerja"
+            />
+            <Text style={styles.label}>Total biaya (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={konsumsiJumlahStr}
+              onChangeText={(t) => setKonsumsiJumlahStr(formatInputRibuan(t))}
+              placeholder="Contoh: 50.000"
+              keyboardType="numeric"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowKonsumsiModal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanKonsumsi}
                 disabled={saving}
               >
                 <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
@@ -380,6 +533,7 @@ const styles = StyleSheet.create({
   value: { fontSize: 18, fontWeight: "600", color: "#212121" },
   muted: { fontSize: 14, color: "#757575", marginTop: 4 },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 12 },
+  rowPekerja: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
@@ -431,9 +585,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     backgroundColor: "#FAFAFA",
   },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 4 },
   chip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
@@ -441,6 +595,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
-  chipText: { fontSize: 14, color: "#424242" },
+  chipText: { fontSize: 13, color: "#424242" },
   chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
 });

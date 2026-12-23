@@ -1,0 +1,473 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { formatInputRibuan, formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+
+interface TalanganRow {
+  id: string;
+  pemberi: string;
+  tanggal: string;
+  jumlah: number;
+  tujuan: string;
+  persetujuan_ref: string;
+  status: "belum_lunas" | "lunas";
+}
+
+export default function KhususScreen({ onBack }: { onBack: () => void }) {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [siklusId, setSiklusId] = useState<string | null>(null);
+  const [talanganList, setTalanganList] = useState<TalanganRow[]>([]);
+
+  // Modal Talangan
+  const [showTalangan, setShowTalangan] = useState(false);
+  const [pemberi, setPemberi] = useState("Pengelola");
+  const [jumlahStr, setJumlahStr] = useState("");
+  const [tujuan, setTujuan] = useState("");
+  const [persetujuanRef, setPersetujuanRef] = useState("");
+
+  // Modal Penghentian Panen
+  const [showHenti, setShowHenti] = useState(false);
+  const [keputusan, setKeputusan] = useState<"lanjut" | "hentikan">("lanjut");
+  const [alasanHenti, setAlasanHenti] = useState("");
+
+  // Modal Gagal Total / Pembatalan
+  const [showGagal, setShowGagal] = useState(false);
+  const [jenisStatus, setJenisStatus] = useState<"gagal_total" | "dibatalkan">("gagal_total");
+  const [alasanGagal, setAlasanGagal] = useState("");
+
+  const muatData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data: siklusList, error: errS } = await supabase
+        .from("siklus")
+        .select("id")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (errS) throw errS;
+
+      const aktifId = siklusList?.[0]?.id ?? null;
+      setSiklusId(aktifId);
+      if (!aktifId) return;
+
+      const { data: talData, error: errT } = await supabase
+        .from("talangan")
+        .select("id, pemberi, tanggal, jumlah, tujuan, persetujuan_ref, status")
+        .eq("siklus_id", aktifId)
+        .order("tanggal", { ascending: false });
+      if (errT) throw errT;
+      setTalanganList(talData ?? []);
+    } catch (e) {
+      Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    muatData();
+  }, [muatData]);
+
+  async function simpanTalangan() {
+    if (!siklusId) return;
+    const jumlah = Number(jumlahStr.replace(/\D/g, "") || "0");
+    if (!pemberi.trim() || jumlah <= 0 || !tujuan.trim()) {
+      Alert.alert("Validasi", "Pemberi, jumlah, dan tujuan wajib diisi.");
+      return;
+    }
+    if (!persetujuanRef.trim()) {
+      Alert.alert("Wajib", "Persetujuan tertulis investor (ID pesan Telegram) wajib diisi.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const { error } = await supabase.from("talangan").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        pemberi: pemberi.trim(),
+        tanggal: todayIso(),
+        jumlah,
+        tujuan: tujuan.trim(),
+        persetujuan_ref: persetujuanRef.trim(),
+        status: "belum_lunas",
+      });
+      if (error) throw error;
+      setJumlahStr("");
+      setTujuan("");
+      setPersetujuanRef("");
+      setShowTalangan(false);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan talangan."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanPenghentian() {
+    if (!siklusId) return;
+    if (!alasanHenti.trim()) {
+      Alert.alert("Validasi", "Alasan keputusan wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const { error } = await supabase.from("penghentian").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        keputusan,
+        alasan: alasanHenti.trim(),
+        dibuat_oleh: penggunaId,
+      });
+      if (error) throw error;
+      setAlasanHenti("");
+      setShowHenti(false);
+      Alert.alert("Tercatat", "Keputusan penghentian panen telah dicatat.");
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat keputusan."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanGagalTotal() {
+    if (!siklusId) return;
+    if (!alasanGagal.trim()) {
+      Alert.alert("Validasi", "Alasan wajib diisi.");
+      return;
+    }
+    Alert.alert(
+      "Konfirmasi",
+      `Ubah status siklus menjadi ${jenisStatus === "gagal_total" ? "Gagal Total" : "Dibatalkan"}?`,
+      [
+        { text: "Batal", style: "cancel" },
+        {
+          text: "Ya, Simpan",
+          style: "destructive",
+          onPress: async () => {
+            setSaving(true);
+            try {
+              const { error: errC } = await supabase.from("gagal_total_catatan").insert({
+                id: makeUuid(),
+                siklus_id: siklusId,
+                tanggal: todayIso(),
+                alasan: alasanGagal.trim(),
+                sisa_kas: 0,
+                sisa_stok_nilai: 0,
+              });
+              if (errC) throw errC;
+
+              const { error: errS } = await supabase
+                .from("siklus")
+                .update({ status: jenisStatus })
+                .eq("id", siklusId);
+              if (errS) throw errS;
+
+              setAlasanGagal("");
+              setShowGagal(false);
+              Alert.alert("Berhasil", "Status siklus telah diperbarui.");
+              onBack();
+            } catch (e) {
+              Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan status."));
+            } finally {
+              setSaving(false);
+            }
+          },
+        },
+      ],
+    );
+  }
+
+  return (
+    <View style={styles.stack}>
+      <TouchableOpacity style={styles.backBtn} onPress={onBack}>
+        <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
+      </TouchableOpacity>
+
+      <Text style={styles.sectionTitle}>Talangan & Kondisi Khusus</Text>
+
+      {loading ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color="#1B5E20" />
+        </View>
+      ) : !siklusId ? (
+        <View style={styles.card}>
+          <Text style={styles.value}>Belum ada siklus aktif.</Text>
+        </View>
+      ) : (
+        <>
+          <TouchableOpacity style={styles.primaryBtn} onPress={() => setShowTalangan(true)}>
+            <Text style={styles.primaryBtnText}>+ Catat Talangan (MoU 14)</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.secondaryBtn} onPress={() => setShowHenti(true)}>
+            <Text style={styles.secondaryBtnText}>Keputusan Penghentian Panen (MoU 8)</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.secondaryBtn, { borderColor: "#C62828" }]}
+            onPress={() => setShowGagal(true)}
+          >
+            <Text style={[styles.secondaryBtnText, { color: "#C62828" }]}>
+              Tandai Gagal Total / Pembatalan
+            </Text>
+          </TouchableOpacity>
+
+          <Text style={styles.sectionTitle}>Daftar Talangan ({talanganList.length})</Text>
+          {talanganList.length === 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.muted}>Belum ada talangan tercatat.</Text>
+            </View>
+          ) : (
+            talanganList.map((t) => (
+              <View key={t.id} style={styles.card}>
+                <Text style={styles.value}>
+                  {t.pemberi} · {formatRupiah(Number(t.jumlah))}
+                </Text>
+                <Text style={styles.muted}>
+                  {t.tanggal} · {t.tujuan} · {t.status === "lunas" ? "Lunas" : "Belum lunas"}
+                </Text>
+                <Text style={styles.muted}>Persetujuan: {t.persetujuan_ref}</Text>
+              </View>
+            ))
+          )}
+        </>
+      )}
+
+      {/* Modal Talangan */}
+      <Modal visible={showTalangan} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Catat Talangan</Text>
+            <Text style={styles.label}>Pemberi talangan</Text>
+            <TextInput style={styles.input} value={pemberi} onChangeText={setPemberi} />
+            <Text style={styles.label}>Jumlah (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={jumlahStr}
+              onChangeText={(t) => setJumlahStr(formatInputRibuan(t))}
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Tujuan</Text>
+            <TextInput
+              style={styles.input}
+              value={tujuan}
+              onChangeText={setTujuan}
+              placeholder="Contoh: Beli pupuk susulan"
+            />
+            <Text style={styles.label}>Bukti persetujuan investor (wajib)</Text>
+            <TextInput
+              style={styles.input}
+              value={persetujuanRef}
+              onChangeText={setPersetujuanRef}
+              placeholder="ID pesan Telegram persetujuan"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowTalangan(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanTalangan}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Penghentian Panen */}
+      <Modal visible={showHenti} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Penghentian Panen (MoU 8)</Text>
+            <View style={styles.chipRow}>
+              {(["lanjut", "hentikan"] as const).map((k) => (
+                <TouchableOpacity
+                  key={k}
+                  style={[styles.chip, keputusan === k && styles.chipActive]}
+                  onPress={() => setKeputusan(k)}
+                >
+                  <Text style={[styles.chipText, keputusan === k && styles.chipTextActive]}>
+                    {k === "lanjut" ? "Lanjut panen" : "Hentikan pupuk & semprot"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Alasan keputusan</Text>
+            <TextInput
+              style={styles.input}
+              value={alasanHenti}
+              onChangeText={setAlasanHenti}
+              placeholder="Catatan hasil 2 petikan terakhir"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowHenti(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanPenghentian}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>Simpan</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Gagal Total / Pembatalan */}
+      <Modal visible={showGagal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Gagal Total / Pembatalan</Text>
+            <View style={styles.chipRow}>
+              {(["gagal_total", "dibatalkan"] as const).map((j) => (
+                <TouchableOpacity
+                  key={j}
+                  style={[styles.chip, jenisStatus === j && styles.chipActive]}
+                  onPress={() => setJenisStatus(j)}
+                >
+                  <Text style={[styles.chipText, jenisStatus === j && styles.chipTextActive]}>
+                    {j === "gagal_total" ? "Gagal Total (MoU 7)" : "Dibatalkan (MoU 15)"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Alasan</Text>
+            <TextInput
+              style={styles.input}
+              value={alasanGagal}
+              onChangeText={setAlasanGagal}
+              placeholder="Alasan resmi"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowGagal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn, { backgroundColor: "#C62828" }]}
+                onPress={simpanGagalTotal}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>Simpan</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12 },
+  center: { padding: 32, alignItems: "center" },
+  backBtn: {
+    alignSelf: "flex-start",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: "#E8F5E9",
+  },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
+  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
+  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
+  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  rowBtns: { flexDirection: "row", gap: 10, marginTop: 12 },
+  flexBtn: { flex: 1 },
+  primaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#2E7D32",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  secondaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#2E7D32",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  cancelBtn: {
+    minHeight: 48,
+    backgroundColor: "#EEEEEE",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 14,
+  },
+  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    gap: 4,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    backgroundColor: "#FAFAFA",
+  },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    backgroundColor: "#FFFFFF",
+  },
+  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
+  chipText: { fontSize: 14, color: "#424242" },
+  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+});

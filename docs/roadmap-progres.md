@@ -25,8 +25,8 @@ Daftar urutan pekerjaan MVP berdasarkan `PRD_Aplikasi_Cabai.md` dan `docs/fitur/
 ## Tahap 4: Penutupan, Dokumen & Investor
 - [x] Tautan Read-Only Investor (`investor-view` Edge Function + `InvestorViewScreen.tsx` + Buat/Cabut Tautan di `ModalScreen.tsx`)
 - [x] Tutup Siklus (`docs/fitur/09-tutup-siklus-dokumen.md`) — wizard tutup siklus 5 langkah, sisa cadangan untuk modal, bagi hasil 40:60, kunci siklus (`TutupSiklusScreen.tsx`)
-- [ ] Penghentian Panen, Talangan & Gagal Total (`docs/fitur/08-penghentian-talangan-gagal.md`)
-- [ ] Pengaturan, Log Audit & Ekspor CSV/PDF (`docs/fitur/11-pengaturan-akses.md`)
+- [x] Penghentian Panen, Talangan & Gagal Total (`docs/fitur/08-penghentian-talangan-gagal.md`) — `KhususScreen.tsx`
+- [x] Pengaturan, Log Audit & Ekspor CSV (`docs/fitur/11-pengaturan-akses.md`) — `PengaturanScreen.tsx`, `LogAuditScreen.tsx`
 
 ## Tahap 5: Uji & Rilis
 - [ ] Uji lapangan data nyata satu siklus

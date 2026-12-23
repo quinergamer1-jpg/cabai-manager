@@ -1,0 +1,155 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { formatInputRibuan } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import { getErrMsg } from "../lib/utils";
+
+export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [siklusId, setSiklusId] = useState<string | null>(null);
+  const [pctCadangan, setPctCadangan] = useState("70");
+  const [batasCadanganStr, setBatasCadanganStr] = useState("1.000.000");
+
+  const muat = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase
+        .from("siklus")
+        .select("id, pct_cadangan, batas_cadangan")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1);
+      if (error) throw error;
+      const s = data?.[0];
+      if (s) {
+        setSiklusId(s.id);
+        setPctCadangan(String(Math.round(Number(s.pct_cadangan) / 100)));
+        setBatasCadanganStr(formatInputRibuan(String(s.batas_cadangan)));
+      }
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal memuat pengaturan."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    muat();
+  }, [muat]);
+
+  async function simpan() {
+    if (!siklusId) return;
+    const pct = Number(pctCadangan.replace(/\D/g, ""));
+    const batas = Number(batasCadanganStr.replace(/\D/g, ""));
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
+      Alert.alert("Validasi", "Persentase cadangan harus 0–100%.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from("siklus")
+        .update({ pct_cadangan: pct * 100, batas_cadangan: batas })
+        .eq("id", siklusId);
+      if (error) throw error;
+      Alert.alert("Berhasil", "Pengaturan siklus diperbarui.");
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengaturan."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <View style={styles.stack}>
+      <TouchableOpacity style={styles.backBtn} onPress={onBack}>
+        <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
+      </TouchableOpacity>
+      <Text style={styles.sectionTitle}>Pengaturan Siklus</Text>
+
+      {loading ? (
+        <ActivityIndicator size="large" color="#1B5E20" />
+      ) : !siklusId ? (
+        <View style={styles.card}>
+          <Text style={styles.muted}>Belum ada siklus aktif.</Text>
+        </View>
+      ) : (
+        <View style={styles.card}>
+          <Text style={styles.label}>Persentase dana pemeliharaan (%)</Text>
+          <TextInput
+            style={styles.input}
+            value={pctCadangan}
+            onChangeText={setPctCadangan}
+            keyboardType="numeric"
+          />
+          <Text style={styles.label}>Batas maksimal dana pemeliharaan (Rp)</Text>
+          <TextInput
+            style={styles.input}
+            value={batasCadanganStr}
+            onChangeText={(t) => setBatasCadanganStr(formatInputRibuan(t))}
+            keyboardType="numeric"
+          />
+          <Text style={styles.muted}>
+            Pembagian laba tetap 40% pemilik modal : 60% pengelola (sesuai MoU).
+          </Text>
+          <TouchableOpacity
+            style={[styles.primaryBtn, { marginTop: 14 }]}
+            onPress={simpan}
+            disabled={saving}
+          >
+            <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12 },
+  backBtn: {
+    alignSelf: "flex-start",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: "#E8F5E9",
+  },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+    gap: 6,
+  },
+  label: { fontSize: 14, color: "#616161", marginTop: 6 },
+  muted: { fontSize: 13, color: "#757575", marginTop: 4 },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    backgroundColor: "#FAFAFA",
+  },
+  primaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#2E7D32",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+});

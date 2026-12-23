@@ -19,6 +19,9 @@ import PetakScreen from "./src/screens/PetakScreen";
 import InvestorViewScreen from "./src/screens/InvestorViewScreen";
 import PekerjaScreen from "./src/screens/PekerjaScreen";
 import TutupSiklusScreen from "./src/screens/TutupSiklusScreen";
+import KhususScreen from "./src/screens/KhususScreen";
+import PengaturanScreen from "./src/screens/PengaturanScreen";
+import LogAuditScreen from "./src/screens/LogAuditScreen";
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
 
@@ -29,7 +32,9 @@ export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [memuatSesi, setMemuatSesi] = useState(true);
   const [tab, setTab] = useState<TabKey>("beranda");
-  const [subLainnya, setSubLainnya] = useState<null | "petak" | "pekerja" | "tutup_siklus">(null);
+  const [subLainnya, setSubLainnya] = useState<
+    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log"
+  >(null);
 
   const investorToken =
     Platform.OS === "web" && typeof window !== "undefined"
@@ -116,6 +121,18 @@ export default function App() {
           <TutupSiklusScreen onBack={() => setSubLainnya(null)} />
         )}
 
+        {tab === "lainnya" && subLainnya === "khusus" && (
+          <KhususScreen onBack={() => setSubLainnya(null)} />
+        )}
+
+        {tab === "lainnya" && subLainnya === "pengaturan" && (
+          <PengaturanScreen onBack={() => setSubLainnya(null)} />
+        )}
+
+        {tab === "lainnya" && subLainnya === "log" && (
+          <LogAuditScreen onBack={() => setSubLainnya(null)} />
+        )}
+
         {tab === "lainnya" && subLainnya === null && (
           <View style={styles.stack}>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("petak")}>
@@ -127,13 +144,15 @@ export default function App() {
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("tutup_siklus")}>
               <Text style={styles.menuCardText}>Tutup siklus</Text>
             </TouchableOpacity>
-            {["Cadangan", "Laporan", "Produk", "Pengaturan", "Log"].map(
-              (item) => (
-                <TouchableOpacity key={item} style={styles.menuCard}>
-                  <Text style={styles.menuCardText}>{item}</Text>
-                </TouchableOpacity>
-              ),
-            )}
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("khusus")}>
+              <Text style={styles.menuCardText}>Talangan & Kondisi Khusus</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("pengaturan")}>
+              <Text style={styles.menuCardText}>Pengaturan</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("log")}>
+              <Text style={styles.menuCardText}>Log Audit & Ekspor CSV</Text>
+            </TouchableOpacity>
             <TouchableOpacity
               style={[styles.menuCard, { borderColor: "#C62828" }]}
               onPress={() => supabase.auth.signOut()}

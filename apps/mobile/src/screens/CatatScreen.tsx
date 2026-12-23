@@ -20,7 +20,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
-type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail";
+type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran";
 type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
 
@@ -60,6 +60,7 @@ export default function CatatScreen() {
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [produkList, setProdukList] = useState<ProdukRow[]>([]);
   const [petakList, setPetakList] = useState<PetakRow[]>([]);
+  const [pekerjaList, setPekerjaList] = useState<PetakRow[]>([]);
   const [stokMap, setStokMap] = useState<Record<string, number>>({});
   const [petikanList, setPetikanList] = useState<PetikanRow[]>([]);
   const [piutangList, setPiutangList] = useState<PiutangRow[]>([]);
@@ -85,6 +86,7 @@ export default function CatatScreen() {
   const [jenisAplikasi, setJenisAplikasi] = useState<JenisAplikasi>("semprot");
   const [appProdukId, setAppProdukId] = useState("");
   const [appPetakId, setAppPetakId] = useState<string | null>(null);
+  const [appPekerjaNama, setAppPekerjaNama] = useState<string | null>(null);
   const [appDosis, setAppDosis] = useState("");
   const [appSatuanDosis, setAppSatuanDosis] = useState("ml/l");
   const [appVolumeAir, setAppVolumeAir] = useState("");
@@ -104,6 +106,14 @@ export default function CatatScreen() {
   const [obsTingkat, setObsTingkat] = useState<"ringan" | "sedang" | "berat">("ringan");
   const [obsTindakan, setObsTindakan] = useState("");
   const [obsBukti, setObsBukti] = useState("");
+
+  // Form Pengeluaran Operasional (olah lahan, sewa mesin, dll.)
+  const [keluarKategori, setKeluarKategori] = useState<
+    "bibit" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun" | "obat" | "tenaga_kerja" | "lain"
+  >("lain");
+  const [keluarBarang, setKeluarBarang] = useState("");
+  const [keluarTotalStr, setKeluarTotalStr] = useState("");
+  const [keluarSumber, setKeluarSumber] = useState<"kas" | "aset" | "cadangan">("kas");
 
   // Detail / Edit Produk & Koreksi Stok
   const [selectedProduk, setSelectedProduk] = useState<ProdukRow | null>(null);
@@ -139,7 +149,7 @@ export default function CatatScreen() {
 
       if (!aktifId) return;
 
-      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: ptkData }] =
+      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: ptkData }, { data: pekData }] =
         await Promise.all([
           supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", aktifId),
           supabase.from("aplikasi").select("produk_id, jumlah_habis").eq("siklus_id", aktifId),
@@ -158,6 +168,12 @@ export default function CatatScreen() {
             .from("petak")
             .select("id, nama")
             .eq("siklus_id", aktifId)
+            .order("nama", { ascending: true }),
+          supabase
+            .from("pekerja")
+            .select("id, nama")
+            .eq("siklus_id", aktifId)
+            .is("deleted_at", null)
             .order("nama", { ascending: true }),
         ]);
 
@@ -178,6 +194,7 @@ export default function CatatScreen() {
       setPetikanList(petData ?? []);
       setPiutangList(piuData ?? []);
       setPetakList(ptkData ?? []);
+      setPekerjaList((pekData ?? []).map((p) => ({ id: p.id, nama: p.nama ?? "Pekerja" })));
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data operasional."));
     } finally {
@@ -296,7 +313,9 @@ export default function CatatScreen() {
         volume_air_liter: volNum,
         jumlah_habis: jumlahHabis,
         cuaca: appCuaca,
-        catatan: appCatatan.trim() || null,
+        catatan: [appPekerjaNama ? `Pekerja: ${appPekerjaNama}` : "", appCatatan.trim()]
+          .filter(Boolean)
+          .join(" · ") || null,
         created_by: penggunaId,
       });
       if (error) throw error;
@@ -399,6 +418,39 @@ export default function CatatScreen() {
       await muatData();
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengamatan."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanPengeluaranOps() {
+    if (!siklusId) return;
+    const total = Number(keluarTotalStr.replace(/\D/g, "") || "0");
+    if (!keluarBarang.trim() || total <= 0) {
+      Alert.alert("Validasi", "Nama barang/jasa dan total biaya wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const { error } = await supabase.from("pengeluaran").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        kategori: keluarKategori,
+        barang_jasa: keluarBarang.trim(),
+        total,
+        sumber_dana: keluarSumber,
+        status_anggaran: "dalam_pagu",
+        created_by: penggunaId,
+      });
+      if (error) throw error;
+      setKeluarBarang("");
+      setKeluarTotalStr("");
+      setMode(null);
+      Alert.alert("Tercatat", "Pengeluaran operasional telah dicatat.");
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengeluaran."));
     } finally {
       setSaving(false);
     }
@@ -572,6 +624,9 @@ export default function CatatScreen() {
         </TouchableOpacity>
         <TouchableOpacity style={styles.menuCard} onPress={() => setMode("pengamatan")}>
           <Text style={styles.menuCardText}>Pengamatan</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.menuCard} onPress={() => setMode("pengeluaran")}>
+          <Text style={styles.menuCardText}>Pengeluaran Ops (Olah Lahan / Sewa)</Text>
         </TouchableOpacity>
       </View>
 
@@ -911,6 +966,31 @@ export default function CatatScreen() {
                 />
               </>
             )}
+            {pekerjaList.length > 0 ? (
+              <>
+                <Text style={styles.label}>Pekerja yang mengerjakan (opsional)</Text>
+                <View style={styles.chipRow}>
+                  {pekerjaList.map((pk) => (
+                    <TouchableOpacity
+                      key={pk.id}
+                      style={[styles.chip, appPekerjaNama === pk.nama && styles.chipActive]}
+                      onPress={() =>
+                        setAppPekerjaNama((prev) => (prev === pk.nama ? null : pk.nama))
+                      }
+                    >
+                      <Text
+                        style={[
+                          styles.chipText,
+                          appPekerjaNama === pk.nama && styles.chipTextActive,
+                        ]}
+                      >
+                        {pk.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            ) : null}
             <Text style={styles.label}>Cuaca (wajib)</Text>
             <View style={styles.chipRow}>
               {(["cerah", "mendung", "hujan", "angin_kencang"] as const).map((c) => (
@@ -1145,6 +1225,69 @@ export default function CatatScreen() {
                 <Text style={styles.primaryBtnText}>
                   {saving ? "Menyimpan..." : "Simpan Koreksi"}
                 </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+      {/* Modal Pengeluaran Operasional */}
+      <Modal visible={mode === "pengeluaran"} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Catat Pengeluaran Operasional</Text>
+            <Text style={styles.label}>Kategori</Text>
+            <View style={styles.chipRow}>
+              {(["lain", "bibit", "pupuk_dasar", "tenaga_kerja"] as const).map((kat) => (
+                <TouchableOpacity
+                  key={kat}
+                  style={[styles.chip, keluarKategori === kat && styles.chipActive]}
+                  onPress={() => setKeluarKategori(kat)}
+                >
+                  <Text style={[styles.chipText, keluarKategori === kat && styles.chipTextActive]}>
+                    {kat.replace("_", " ")}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Barang / Jasa</Text>
+            <TextInput
+              style={styles.input}
+              value={keluarBarang}
+              onChangeText={setKeluarBarang}
+              placeholder="Contoh: Sewa mesin sedot air / olah lahan"
+            />
+            <Text style={styles.label}>Total biaya (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={keluarTotalStr}
+              onChangeText={(t) => setKeluarTotalStr(formatInputRibuan(t))}
+              placeholder="Contoh: 150.000"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Sumber dana</Text>
+            <View style={styles.chipRow}>
+              {(["kas", "aset", "cadangan"] as const).map((s) => (
+                <TouchableOpacity
+                  key={s}
+                  style={[styles.chip, keluarSumber === s && styles.chipActive]}
+                  onPress={() => setKeluarSumber(s)}
+                >
+                  <Text style={[styles.chipText, keluarSumber === s && styles.chipTextActive]}>
+                    {s}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <View style={styles.rowBtns}>
+              <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanPengeluaranOps}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
               </TouchableOpacity>
             </View>
           </View>

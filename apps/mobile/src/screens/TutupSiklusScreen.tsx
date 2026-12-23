@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -241,6 +242,14 @@ export default function TutupSiklusScreen({ onBack }: { onBack: () => void }) {
           <Text style={styles.muted}>
             Bagian Pemilik Modal (40%): {formatRupiah(bagianPemilik40)}
           </Text>
+          {Platform.OS === "web" && typeof window !== "undefined" ? (
+            <TouchableOpacity
+              style={[styles.cancelBtn, { marginTop: 8 }]}
+              onPress={() => window.print()}
+            >
+              <Text style={styles.cancelBtnText}>Cetak / Simpan PDF Laporan</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
       )}
 
