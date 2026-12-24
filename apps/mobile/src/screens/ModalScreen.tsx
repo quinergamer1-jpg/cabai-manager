@@ -16,6 +16,7 @@ import {
   validasiSetoran,
 } from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
+import { cetakBeritaAcaraPorsi, cetakKuitansiSetoran } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 
 interface SiklusRow {
@@ -528,6 +529,37 @@ export default function ModalScreen() {
       </View>
 
       <Text style={styles.sectionTitle}>Daftar Investor ({investors.length})</Text>
+      {investors.length > 0 ? (
+        <TouchableOpacity
+          style={styles.secondaryBtn}
+          onPress={() => {
+            const modalProyek = siklus.aset_nilai + totalSetoranDiterima;
+            const daftar = investors.map((inv) => {
+              const totalInv = setoran
+                .filter((s) => s.investor_id === inv.id)
+                .reduce((acc, s) => acc + Number(s.jumlah), 0);
+              const porsi = hitungPorsiPihak({
+                kebutuhanModal: siklus.kebutuhan_modal,
+                asetNilai: siklus.aset_nilai,
+                totalSetoranDiterima,
+                setoranPihak: totalInv,
+                tanggal: hariIni,
+                tanggalBatasSetoran: siklus.batas_status_dana,
+              });
+              return { nama: inv.nama, setoran: totalInv, porsiBps: porsi.porsiBps };
+            });
+            cetakBeritaAcaraPorsi({
+              siklusNama: siklus.nama,
+              tanggal: hariIni,
+              asetNilai: siklus.aset_nilai,
+              modalProyek,
+              daftar,
+            });
+          }}
+        >
+          <Text style={styles.secondaryBtnText}>Cetak PDF Berita Acara Porsi</Text>
+        </TouchableOpacity>
+      ) : null}
       {investors.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.muted}>Belum ada investor. Tekan + Investor untuk menambah.</Text>
@@ -746,6 +778,23 @@ export default function ModalScreen() {
                             Belum ada bukti Telegram
                           </Text>
                         )}
+                        <TouchableOpacity
+                          onPress={() =>
+                            cetakKuitansiSetoran({
+                              nomor: `KUI-${s.tanggal.replace(/-/g, "")}-T${s.tahap}`,
+                              namaInvestor: detailInvestor.nama,
+                              siklusNama: siklus.nama,
+                              tahap: s.tahap,
+                              tanggal: s.tanggal,
+                              jumlah: Number(s.jumlah),
+                              caraBayar: s.cara_bayar,
+                            })
+                          }
+                        >
+                          <Text style={{ color: "#1B5E20", fontWeight: "700", marginTop: 4 }}>
+                            Cetak PDF Kuitansi →
+                          </Text>
+                        </TouchableOpacity>
                       </View>
                     ))
                 )}
