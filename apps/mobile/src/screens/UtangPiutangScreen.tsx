@@ -1,0 +1,358 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Linking,
+  Modal,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import { getErrMsg, todayIso } from "../lib/utils";
+
+interface PiutangItem {
+  id: string;
+  pembeli: string;
+  jumlah: number;
+  status: "belum" | "lunas";
+  tanggal_bayar: string | null;
+}
+
+interface UpahItem {
+  id: string;
+  pekerjaNama: string;
+  tanggal: string;
+  kegiatan: string | null;
+  jumlah_hari: number;
+  upah: number;
+  status_bayar: "belum" | "lunas";
+  ttd_pekerja: string | null;
+}
+
+interface TalanganItem {
+  id: string;
+  pemberi: string;
+  tanggal: string;
+  jumlah: number;
+  tujuan: string;
+  status: "belum_lunas" | "lunas";
+  tanggal_lunas: string | null;
+}
+
+export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
+  const [loading, setLoading] = useState(true);
+  const [piutang, setPiutang] = useState<PiutangItem[]>([]);
+  const [upah, setUpah] = useState<UpahItem[]>([]);
+  const [talangan, setTalangan] = useState<TalanganItem[]>([]);
+  const [ttdTarget, setTtdTarget] = useState<UpahItem | null>(null);
+  const [ttdInput, setTtdInput] = useState("");
+
+  const muatData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [{ data: piuData }, { data: pekData }, { data: absData }, { data: talData }] =
+        await Promise.all([
+          supabase
+            .from("penjualan_piutang")
+            .select("id, pembeli, jumlah, status, tanggal_bayar")
+            .order("status", { ascending: true })
+            .order("created_at", { ascending: false })
+            .limit(30),
+          supabase.from("pekerja").select("id, nama").is("deleted_at", null),
+          supabase
+            .from("absensi")
+            .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar, ttd_pekerja")
+            .order("status_bayar", { ascending: true })
+            .order("tanggal", { ascending: false })
+            .limit(30),
+          supabase
+            .from("talangan")
+            .select("id, pemberi, tanggal, jumlah, tujuan, status, tanggal_lunas")
+            .order("status", { ascending: true })
+            .order("tanggal", { ascending: false })
+            .limit(30),
+        ]);
+
+      const pekMap = new Map((pekData ?? []).map((p) => [p.id, p.nama ?? "Pekerja"]));
+      setPiutang(piuData ?? []);
+      setUpah(
+        (absData ?? []).map((a) => ({
+          id: a.id,
+          pekerjaNama: pekMap.get(a.pekerja_id) ?? "Pekerja",
+          tanggal: a.tanggal,
+          kegiatan: a.kegiatan,
+          jumlah_hari: Number(a.jumlah_hari),
+          upah: Number(a.upah),
+          status_bayar: a.status_bayar,
+          ttd_pekerja: a.ttd_pekerja ?? null,
+        })),
+      );
+      setTalangan(talData ?? []);
+    } catch (e) {
+      Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data utang & piutang."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    muatData();
+  }, [muatData]);
+
+  async function lunasiPiutang(id: string) {
+    try {
+      const { error } = await supabase
+        .from("penjualan_piutang")
+        .update({ status: "lunas", tanggal_bayar: todayIso() })
+        .eq("id", id);
+      if (error) throw error;
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi piutang."));
+    }
+  }
+
+  async function lunasiUpahDenganTtd() {
+    if (!ttdTarget) return;
+    if (!ttdInput.trim()) {
+      Alert.alert("Wajib", "Isi paraf nama pekerja atau ID pesan Telegram bukti penerimaan.");
+      return;
+    }
+    try {
+      const { error } = await supabase
+        .from("absensi")
+        .update({ status_bayar: "lunas", ttd_pekerja: ttdInput.trim() })
+        .eq("id", ttdTarget.id);
+      if (error) throw error;
+      setTtdTarget(null);
+      setTtdInput("");
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi upah."));
+    }
+  }
+
+  async function lunasiTalangan(id: string) {
+    try {
+      const { error } = await supabase
+        .from("talangan")
+        .update({ status: "lunas", tanggal_lunas: todayIso() })
+        .eq("id", id);
+      if (error) throw error;
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi talangan."));
+    }
+  }
+
+  const totalPiutangBelum = piutang
+    .filter((p) => p.status === "belum")
+    .reduce((a, b) => a + Number(b.jumlah), 0);
+  const totalUpahBelum = upah
+    .filter((u) => u.status_bayar === "belum")
+    .reduce((a, b) => a + Number(b.upah), 0);
+  const totalTalanganBelum = talangan
+    .filter((t) => t.status === "belum_lunas")
+    .reduce((a, b) => a + Number(b.jumlah), 0);
+
+  return (
+    <View style={styles.stack}>
+      <TouchableOpacity style={styles.backBtn} onPress={onBack}>
+        <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
+      </TouchableOpacity>
+
+      <Text style={styles.sectionTitle}>Rekap Utang & Piutang</Text>
+
+      <View style={styles.card}>
+        <Text style={styles.muted}>Piutang penjualan belum dibayar: {formatRupiah(totalPiutangBelum)}</Text>
+        <Text style={styles.muted}>Utang upah pekerja belum dibayar: {formatRupiah(totalUpahBelum)}</Text>
+        <Text style={styles.muted}>Utang talangan belum lunas: {formatRupiah(totalTalanganBelum)}</Text>
+      </View>
+
+      {loading ? (
+        <ActivityIndicator size="large" color="#1B5E20" />
+      ) : (
+        <>
+          <Text style={styles.sectionTitle}>Piutang Penjualan ({piutang.length})</Text>
+          {piutang.length === 0 ? (
+            <View style={styles.card}><Text style={styles.muted}>Belum ada piutang.</Text></View>
+          ) : (
+            piutang.map((p) => (
+              <View key={p.id} style={styles.card}>
+                <Text style={styles.value}>
+                  {p.pembeli} · {formatRupiah(Number(p.jumlah))}
+                </Text>
+                <Text style={styles.muted}>
+                  Status: {p.status === "lunas" ? `Lunas (${p.tanggal_bayar ?? "-"})` : "Belum dibayar"}
+                </Text>
+                {p.status === "belum" ? (
+                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 8 }]} onPress={() => lunasiPiutang(p.id)}>
+                    <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ))
+          )}
+
+          <Text style={styles.sectionTitle}>Utang Upah Pekerja ({upah.length})</Text>
+          {upah.length === 0 ? (
+            <View style={styles.card}><Text style={styles.muted}>Belum ada data upah.</Text></View>
+          ) : (
+            upah.map((u) => (
+              <View key={u.id} style={styles.card}>
+                <Text style={styles.value}>
+                  {u.pekerjaNama} · {formatRupiah(u.upah)}
+                </Text>
+                <Text style={styles.muted}>
+                  {u.tanggal} · {u.kegiatan ?? "-"} ({u.jumlah_hari} hari) ·{" "}
+                  {u.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
+                </Text>
+                {u.ttd_pekerja ? (
+                  <Text style={[styles.muted, { color: "#1B5E20" }]}>
+                    TTD/Bukti: {u.ttd_pekerja}
+                  </Text>
+                ) : null}
+                {u.status_bayar === "belum" ? (
+                  <TouchableOpacity
+                    style={[styles.secondaryBtn, { marginTop: 8 }]}
+                    onPress={() => {
+                      setTtdInput(u.pekerjaNama);
+                      setTtdTarget(u);
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>Bayar & Konfirmasi TTD</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ))
+          )}
+
+          <Text style={styles.sectionTitle}>Utang Talangan ({talangan.length})</Text>
+          {talangan.length === 0 ? (
+            <View style={styles.card}><Text style={styles.muted}>Belum ada data talangan.</Text></View>
+          ) : (
+            talangan.map((t) => (
+              <View key={t.id} style={styles.card}>
+                <Text style={styles.value}>
+                  {t.pemberi} · {formatRupiah(Number(t.jumlah))}
+                </Text>
+                <Text style={styles.muted}>
+                  {t.tanggal} · {t.tujuan} ·{" "}
+                  {t.status === "lunas" ? `Lunas (${t.tanggal_lunas ?? "-"})` : "Belum lunas"}
+                </Text>
+                {t.status === "belum_lunas" ? (
+                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 8 }]} onPress={() => lunasiTalangan(t.id)}>
+                    <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ))
+          )}
+        </>
+      )}
+      <Modal visible={ttdTarget !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Konfirmasi Bayar Upah</Text>
+            <Text style={styles.muted}>
+              {ttdTarget?.pekerjaNama} · {formatRupiah(ttdTarget?.upah ?? 0)}
+            </Text>
+            <Text style={[styles.muted, { marginTop: 8 }]}>
+              Paraf / Nama Pekerja atau ID Pesan Telegram Grup Upah:
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={ttdInput}
+              onChangeText={setTtdInput}
+              placeholder="Contoh: Ahmad / TG-1234"
+            />
+            <TouchableOpacity
+              style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#0088CC" }]}
+              onPress={() => {
+                const teks = `Konfirmasi Bayar Upah: ${ttdTarget?.pekerjaNama ?? ""} (${formatRupiah(ttdTarget?.upah ?? 0)}) - ${ttdTarget?.kegiatan ?? ""} | TTD/Bukti: ${ttdInput.trim() || "-"}`;
+                void Linking.openURL(
+                  `https://t.me/share/url?url=${encodeURIComponent("https://quinergamer1-jpg.github.io/cabai-manager/")}&text=${encodeURIComponent(teks)}`,
+                );
+              }}
+            >
+              <Text style={[styles.secondaryBtnText, { color: "#0088CC" }]}>
+                Bagikan ke Telegram
+              </Text>
+            </TouchableOpacity>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
+                onPress={() => setTtdTarget(null)}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32" }]}
+                onPress={lunasiUpahDenganTtd}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>Simpan Lunas</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12 },
+  backBtn: {
+    alignSelf: "flex-start",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: "#E8F5E9",
+  },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  value: { fontSize: 17, fontWeight: "600", color: "#212121" },
+  muted: { fontSize: 14, color: "#616161", marginTop: 4 },
+  secondaryBtn: {
+    minHeight: 44,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#2E7D32",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  secondaryBtnText: { color: "#2E7D32", fontSize: 15, fontWeight: "700" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    gap: 6,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    backgroundColor: "#FAFAFA",
+  },
+});
