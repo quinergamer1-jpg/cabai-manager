@@ -63,9 +63,18 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
   // Modal input cepat hadir massal
   const [showMassalModal, setShowMassalModal] = useState(false);
   const [kegiatanMassal, setKegiatanMassal] = useState<string>("Petik");
-  const [jumlahHariMassal, setJumlahHariMassal] = useState("1");
+  const [jumlahHariMassal, setJumlahHariMassal] = useState("0.5");
   const [terpilih, setTerpilih] = useState<Record<string, boolean>>({});
   const [upahKhusus, setUpahKhusus] = useState<Record<string, string>>({});
+
+  // Filter riwayat absensi
+  const [filterRiwayat, setFilterRiwayat] = useState<"hari" | "minggu" | "bulan" | "siklus">("minggu");
+
+  // Modal edit pekerja
+  const [editPekerjaTarget, setEditPekerjaTarget] = useState<PekerjaRow | null>(null);
+  const [editNama, setEditNama] = useState("");
+  const [editStatus, setEditStatus] = useState<"harian" | "borongan">("harian");
+  const [editUpahStr, setEditUpahStr] = useState("");
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -137,8 +146,28 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
     }
   }
 
+  async function simpanEditPekerja() {
+    if (!editPekerjaTarget) return;
+    const upah = Number(editUpahStr.replace(/\D/g, "") || "55000");
+    try {
+      const { error } = await supabase
+        .from("pekerja")
+        .update({
+          nama: editNama.trim() || null,
+          status: editStatus,
+          upah_default: upah,
+        })
+        .eq("id", editPekerjaTarget.id);
+      if (error) throw error;
+      setEditPekerjaTarget(null);
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mengedit data pekerja."));
+    }
+  }
+
   function bukaInputMassal() {
-    const hari = Number(jumlahHariMassal.replace(",", ".")) || 1;
+    const hari = Number(jumlahHariMassal.replace(",", ".")) || 0.5;
     const initPilih: Record<string, boolean> = {};
     const initUpah: Record<string, string> = {};
     for (const p of pekerjaList) {
@@ -288,21 +317,77 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
           ) : (
             pekerjaList.map((p) => (
               <View key={p.id} style={styles.card}>
-                <Text style={styles.value}>{p.nama ?? "Pekerja"}</Text>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={styles.value}>{p.nama ?? "Pekerja"}</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setEditPekerjaTarget(p);
+                      setEditNama(p.nama ?? "");
+                      setEditStatus(p.status);
+                      setEditUpahStr(formatInputRibuan(String(p.upah_default)));
+                    }}
+                  >
+                    <Text style={{ color: "#1B5E20", fontWeight: "700" }}>Edit</Text>
+                  </TouchableOpacity>
+                </View>
                 <Text style={styles.muted}>
-                  Harian · Upah default {formatRupiah(Number(p.upah_default))}/hari
+                  {p.status === "borongan" ? "Borongan" : "Harian"} · Upah Pagi–Siang (0.5 hari):{" "}
+                  {formatRupiah(Number(p.upah_default))}
                 </Text>
               </View>
             ))
           )}
 
           <Text style={styles.sectionTitle}>Riwayat Absensi ({absensiList.length})</Text>
-          {absensiList.length === 0 ? (
-            <View style={styles.card}>
-              <Text style={styles.muted}>Belum ada absensi tercatat.</Text>
-            </View>
-          ) : (
-            absensiList.map((a) => (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 6 }}>
+            {(
+              [
+                { key: "hari", label: "Hari Ini" },
+                { key: "minggu", label: "Minggu Ini" },
+                { key: "bulan", label: "Bulan Ini" },
+                { key: "siklus", label: "Semua Siklus" },
+              ] as const
+            ).map((f) => (
+              <TouchableOpacity
+                key={f.key}
+                style={[
+                  styles.secondaryBtn,
+                  { paddingVertical: 5, paddingHorizontal: 10 },
+                  filterRiwayat === f.key && { backgroundColor: "#1B5E20", borderColor: "#1B5E20" },
+                ]}
+                onPress={() => setFilterRiwayat(f.key)}
+              >
+                <Text
+                  style={[
+                    styles.secondaryBtnText,
+                    { fontSize: 12 },
+                    filterRiwayat === f.key && { color: "#FFFFFF" },
+                  ]}
+                >
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          {(() => {
+            const now = new Date();
+            const todayStr = now.toISOString().slice(0, 10);
+            const weekAgoStr = new Date(now.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+            const monthPrefix = todayStr.slice(0, 7);
+            const filteredAbs = absensiList.filter((a) => {
+              if (filterRiwayat === "hari") return a.tanggal === todayStr;
+              if (filterRiwayat === "minggu") return a.tanggal >= weekAgoStr;
+              if (filterRiwayat === "bulan") return a.tanggal.startsWith(monthPrefix);
+              return true;
+            });
+            if (filteredAbs.length === 0) {
+              return (
+                <View style={styles.card}>
+                  <Text style={styles.muted}>Tidak ada absensi pada rentang waktu ini.</Text>
+                </View>
+              );
+            }
+            return filteredAbs.map((a) => (
               <View key={a.id} style={styles.card}>
                 <Text style={styles.value}>
                   {pekerjaMap.get(a.pekerja_id) ?? "Pekerja"} · {a.jumlah_hari} hari
@@ -320,8 +405,8 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
                   </TouchableOpacity>
                 ) : null}
               </View>
-            ))
-          )}
+            ));
+          })()}
         </>
       )}
 
@@ -501,6 +586,61 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
                 disabled={saving}
               >
                 <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Edit Pekerja */}
+      <Modal visible={editPekerjaTarget !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Edit Data Pekerja</Text>
+            <Text style={styles.label}>Nama Pekerja</Text>
+            <TextInput
+              style={styles.input}
+              value={editNama}
+              onChangeText={setEditNama}
+              placeholder="Nama pekerja"
+            />
+            <Text style={styles.label}>Status</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 6 }}>
+              {(["harian", "borongan"] as const).map((st) => (
+                <TouchableOpacity
+                  key={st}
+                  style={[
+                    styles.secondaryBtn,
+                    { flex: 1 },
+                    editStatus === st && { backgroundColor: "#1B5E20", borderColor: "#1B5E20" },
+                  ]}
+                  onPress={() => setEditStatus(st)}
+                >
+                  <Text style={[styles.secondaryBtnText, editStatus === st && { color: "#FFFFFF" }]}>
+                    {st === "harian" ? "Harian" : "Borongan"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Upah Pagi–Siang / Setengah Hari (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={editUpahStr}
+              onChangeText={(t) => setEditUpahStr(formatInputRibuan(t))}
+              keyboardType="numeric"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setEditPekerjaTarget(null)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanEditPekerja}
+              >
+                <Text style={styles.primaryBtnText}>Simpan</Text>
               </TouchableOpacity>
             </View>
           </View>

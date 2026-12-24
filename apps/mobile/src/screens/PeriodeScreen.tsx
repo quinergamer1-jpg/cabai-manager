@@ -68,6 +68,7 @@ export default function PeriodeScreen() {
   const [saving, setSaving] = useState(false);
   const [siklus, setSiklus] = useState<SiklusRow | null>(null);
   const [periodeList, setPeriodeList] = useState<PeriodeRow[]>([]);
+  const [infoModal, setInfoModal] = useState<null | "periode" | "cadangan">(null);
   const [bagianList, setBagianList] = useState<BagianRow[]>([]);
   const [cadanganList, setCadanganList] = useState<CadanganRow[]>([]);
   const [talanganBelumList, setTalanganBelumList] = useState<TalanganBelumRow[]>([]);
@@ -389,7 +390,49 @@ export default function PeriodeScreen() {
         </TouchableOpacity>
       </View>
 
-      <Text style={styles.sectionTitle}>Riwayat Periode ({periodeList.length})</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <Text style={styles.sectionTitle}>Riwayat Periode ({periodeList.length})</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <TouchableOpacity
+            onPress={async () => {
+              try {
+                const { data, error } = await supabase.functions.invoke("laporan-mingguan");
+                if (error) throw error;
+                Alert.alert("Terkirim", `Laporan dikirim ke ${data?.terkirim ?? 0} chat Telegram.`);
+              } catch (e) {
+                Alert.alert("Gagal", getErrMsg(e, "Gagal mengirim laporan ke Telegram."));
+              }
+            }}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 8,
+              backgroundColor: "#E3F2FD",
+              borderWidth: 1,
+              borderColor: "#1565C0",
+            }}
+          >
+            <Text style={{ color: "#1565C0", fontWeight: "700", fontSize: 12 }}>
+              Kirim Rekap ke Telegram
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => setInfoModal("periode")}
+            style={{
+              width: 26,
+              height: 26,
+              borderRadius: 13,
+              backgroundColor: "#E8F5E9",
+              borderWidth: 1,
+              borderColor: "#1B5E20",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>i</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
       {periodeList.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.muted}>Belum ada periode rekap. Tekan + Buat Rekap.</Text>
@@ -445,7 +488,24 @@ export default function PeriodeScreen() {
 
       {cadanganList.length > 0 && (
         <>
-          <Text style={styles.sectionTitle}>Mutasi Cadangan ({cadanganList.length})</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={styles.sectionTitle}>Mutasi Cadangan ({cadanganList.length})</Text>
+            <TouchableOpacity
+              onPress={() => setInfoModal("cadangan")}
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 13,
+                backgroundColor: "#E8F5E9",
+                borderWidth: 1,
+                borderColor: "#1B5E20",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>i</Text>
+            </TouchableOpacity>
+          </View>
           {cadanganList.map((c) => (
             <View key={c.id} style={styles.card}>
               <Text style={styles.value}>
@@ -464,7 +524,12 @@ export default function PeriodeScreen() {
       <Modal visible={showRekap} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.sectionTitle}>Buat Rekap Periode</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={styles.sectionTitle}>Buat Rekap Periode</Text>
+              <TouchableOpacity onPress={() => setInfoModal("periode")}>
+                <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>
+              </TouchableOpacity>
+            </View>
             <Text style={styles.label}>Omzet (Rp)</Text>
             <TextInput
               style={styles.input}
@@ -556,7 +621,12 @@ export default function PeriodeScreen() {
       <Modal visible={showKeluar} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.sectionTitle}>Catat Keluar Cadangan</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={styles.sectionTitle}>Catat Keluar Cadangan</Text>
+              <TouchableOpacity onPress={() => setInfoModal("cadangan")}>
+                <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>
+              </TouchableOpacity>
+            </View>
             <Text style={styles.label}>Saldo saat ini: {formatRupiah(saldoCadangan)}</Text>
             <Text style={styles.label}>Jumlah pengeluaran (Rp)</Text>
             <TextInput
@@ -588,6 +658,49 @@ export default function PeriodeScreen() {
                 <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+      {/* Modal Info Panduan Periode & Cadangan */}
+      <Modal visible={infoModal !== null} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>
+              {infoModal === "periode"
+                ? "Panduan Rekap Periode"
+                : "Panduan Keluar Cadangan"}
+            </Text>
+            {infoModal === "periode" ? (
+              <View style={{ gap: 8, marginTop: 8 }}>
+                <Text style={styles.muted}>
+                  • <Text style={{ fontWeight: "700" }}>Tujuan:</Text> Menggabungkan hasil bersih beberapa petikan dalam satu periode untuk dibagikan sesuai urutan MoU.
+                </Text>
+                <Text style={styles.muted}>
+                  • <Text style={{ fontWeight: "700" }}>Cara Input:</Text> Tekan "Buat Rekap Periode", pilih tanggal selesai periode, lalu periksa hasil hitungan otomatis sebelum disimpan/dikunci.
+                </Text>
+                <Text style={styles.muted}>
+                  • <Text style={{ fontWeight: "700" }}>Output Jelas:</Text> Sistem otomatis membagi hasil ke: (1) Isi ulang dana cadangan hingga batas, (2) Pengembalian modal investor, dan (3) Laba bersih 40% Pengelola : 60% Investor.
+                </Text>
+              </View>
+            ) : (
+              <View style={{ gap: 8, marginTop: 8 }}>
+                <Text style={styles.muted}>
+                  • <Text style={{ fontWeight: "700" }}>Tujuan:</Text> Mencatat pengeluaran operasional/darurat yang diambil dari dana cadangan (bukan kas harian).
+                </Text>
+                <Text style={styles.muted}>
+                  • <Text style={{ fontWeight: "700" }}>Cara Input:</Text> Isi jumlah rupiah dan keterangan keperluan, lalu simpan.
+                </Text>
+                <Text style={styles.muted}>
+                  • <Text style={{ fontWeight: "700" }}>Output:</Text> Saldo cadangan langsung berkurang dan tercatat di riwayat mutasi. Pada Rekap Periode berikutnya, cadangan akan diisi ulang otomatis hingga batasnya.
+                </Text>
+              </View>
+            )}
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 14 }]}
+              onPress={() => setInfoModal(null)}
+            >
+              <Text style={styles.primaryBtnText}>Mengerti</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

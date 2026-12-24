@@ -13,6 +13,7 @@ import {
 import { formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, todayIso } from "../lib/utils";
+import { TtdCanvas } from "../components/TtdCanvas";
 
 interface PiutangItem {
   id: string;
@@ -51,6 +52,7 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
   const [ttdTarget, setTtdTarget] = useState<UpahItem | null>(null);
   const [ttdBulkItems, setTtdBulkItems] = useState<UpahItem[] | null>(null);
   const [ttdInput, setTtdInput] = useState("");
+  const [ttdCanvasData, setTtdCanvasData] = useState<string | null>(null);
   const [metodeBayar, setMetodeBayar] = useState<"tunai" | "transfer">("tunai");
   const [sumberDana, setSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
   const [cariPekerja, setCariPekerja] = useState("");
@@ -123,15 +125,18 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
   async function lunasiUpahDenganTtd() {
     const targets = ttdBulkItems ?? (ttdTarget ? [ttdTarget] : []);
     if (targets.length === 0) return;
-    if (!ttdInput.trim()) {
-      Alert.alert("Wajib", "Isi paraf nama pekerja atau ID pesan Telegram bukti penerimaan.");
+    if (!ttdInput.trim() && !ttdCanvasData) {
+      Alert.alert("Wajib", "Isi paraf nama pekerja atau tanda tangan di layar.");
       return;
     }
     try {
       const ids = targets.map((t) => t.id);
+      const ttdFinal = ttdCanvasData
+        ? `${ttdInput.trim() || targets[0].pekerjaNama} [TTD Digital]`
+        : ttdInput.trim();
       const { error } = await supabase
         .from("absensi")
-        .update({ status_bayar: "lunas", ttd_pekerja: ttdInput.trim() })
+        .update({ status_bayar: "lunas", ttd_pekerja: ttdFinal })
         .in("id", ids);
       if (error) throw error;
 
@@ -424,6 +429,7 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
               onChangeText={setTtdInput}
               placeholder="Contoh: Ahmad / TG-1234"
             />
+            <TtdCanvas onChangeSignature={setTtdCanvasData} />
             <TouchableOpacity
               style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#0088CC" }]}
               onPress={() => {

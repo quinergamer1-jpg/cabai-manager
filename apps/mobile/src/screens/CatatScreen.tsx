@@ -83,6 +83,11 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [tanggalTanam, setTanggalTanam] = useState<string | null>(null);
   const [kameraTerbuka, setKameraTerbuka] = useState(false);
+  const [doubleCheck, setDoubleCheck] = useState<{
+    judul: string;
+    baris: string[];
+    onConfirm: () => Promise<void>;
+  } | null>(null);
   const [hst, setHst] = useState<number | null>(null);
   const [produkList, setProdukList] = useState<ProdukRow[]>([]);
   const [petakList, setPetakList] = useState<PetakRow[]>([]);
@@ -95,6 +100,7 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
   const [mode, setMode] = useState<ModeForm>(null);
   const [saving, setSaving] = useState(false);
   const [cariProduk, setCariProduk] = useState("");
+  const [tabDaftar, setTabDaftar] = useState<"stok" | "petikan" | "aktivitas">("stok");
 
   // Form Beli
   const [beliProdukId, setBeliProdukId] = useState("");
@@ -164,7 +170,7 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
   const [keluarTotalStr, setKeluarTotalStr] = useState("");
   const [keluarSumber, setKeluarSumber] = useState<"kas" | "aset" | "cadangan">("kas");
   const [keluarPekerjaIds, setKeluarPekerjaIds] = useState<string[]>([]);
-  const [keluarLamaHari, setKeluarLamaHari] = useState("1");
+  const [keluarLamaHari, setKeluarLamaHari] = useState("0.5");
   const [keluarUpahPerOrang, setKeluarUpahPerOrang] = useState("55.000");
   const [keluarBiayaTambahan, setKeluarBiayaTambahan] = useState("");
   const [keluarStatusBayarUpah, setKeluarStatusBayarUpah] = useState<"sudah" | "belum">("sudah");
@@ -961,6 +967,28 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
         </TouchableOpacity>
       </View>
 
+      <View style={[styles.chipRow, { marginTop: 6 }]}>
+        {(
+          [
+            { key: "stok", label: `Stok & Obat (${produkList.length})` },
+            { key: "petikan", label: `Petikan (${petikanList.length})` },
+            { key: "aktivitas", label: `Aktivitas (${aplikasiList.length})` },
+          ] as const
+        ).map((t) => (
+          <TouchableOpacity
+            key={t.key}
+            style={[styles.chip, tabDaftar === t.key && styles.chipActive]}
+            onPress={() => setTabDaftar(t.key)}
+          >
+            <Text style={[styles.chipText, tabDaftar === t.key && styles.chipTextActive]}>
+              {t.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {tabDaftar === "stok" && (
+        <>
       <Text style={styles.sectionTitle}>Stok Pupuk & Obat ({produkList.length})</Text>
       {produkList.length > 3 ? (
         <TextInput
@@ -1002,7 +1030,11 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
           </TouchableOpacity>
           ))
       )}
+        </>
+      )}
 
+      {tabDaftar === "petikan" && (
+        <>
       {piutangList.length > 0 && (
         <>
           <Text style={styles.sectionTitle}>Piutang Belum Lunas ({piutangList.length})</Text>
@@ -1039,7 +1071,11 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
           </View>
         ))
       )}
+        </>
+      )}
 
+      {tabDaftar === "aktivitas" && (
+        <>
       <Text style={styles.sectionTitle}>Riwayat Aktivitas Lapangan ({aplikasiList.length})</Text>
       {aplikasiList.length === 0 ? (
         <View style={styles.card}>
@@ -1061,6 +1097,8 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
             </View>
           );
         })
+      )}
+        </>
       )}
 
       {/* Modal Beli */}
@@ -1244,7 +1282,20 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
-                onPress={simpanPembelian}
+                onPress={() => {
+                  const ongkir = Number(beliOngkirStr.replace(/\D/g, "") || "0");
+                  const jmlItem = notaItems.length > 0 ? notaItems.length : 1;
+                  setDoubleCheck({
+                    judul: "Konfirmasi Nota Pembelian",
+                    baris: [
+                      `Toko: ${supplier.trim() || "Umum"}`,
+                      `Jumlah Item: ${jmlItem} produk`,
+                      `Ongkir Nota: ${formatRupiah(ongkir)} (dibagi proporsional)`,
+                      `Sumber Dana: ${beliSumber}`,
+                    ],
+                    onConfirm: simpanPembelian,
+                  });
+                }}
                 disabled={saving}
               >
                 <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
@@ -1445,7 +1496,17 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
-                onPress={simpanAplikasi}
+                onPress={() => {
+                  setDoubleCheck({
+                    judul: `Konfirmasi Aktivitas (${jenisAplikasi})`,
+                    baris: [
+                      `Cuaca: ${appCuaca}`,
+                      `Jumlah Habis: ${appJumlahHabis || "0"}`,
+                      `Biaya Konsumsi/Lain: ${appBiayaLainStr ? `Rp${appBiayaLainStr}` : "Rp0"}`,
+                    ],
+                    onConfirm: simpanAplikasi,
+                  });
+                }}
                 disabled={saving}
               >
                 <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
@@ -1587,7 +1648,23 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
-                onPress={simpanPetikan}
+                onPress={() => {
+                  const bPetik = Number(petikBiayaPetik.replace(/\D/g, "") || "0");
+                  const bSortir = Number(petikBiayaSortir.replace(/\D/g, "") || "0");
+                  const bPikul = Number(petikBiayaPikul.replace(/\D/g, "") || "0");
+                  const bKirim = Number(petikBiayaKirim.replace(/\D/g, "") || "0");
+                  const totBiaya = bPetik + bSortir + bPikul + bKirim;
+                  setDoubleCheck({
+                    judul: "Konfirmasi Catat Petikan",
+                    baris: [
+                      `Berat: ${petikKg || "0"} kg | Grade: ${petikGrade}`,
+                      `Omzet Kotor: ${formatRupiah(omzetPreview)}`,
+                      `Total Biaya Panen: ${formatRupiah(totBiaya)} (dari ${petikSumberDana})`,
+                      `Status: ${petikPiutang ? "Piutang" : "Tunai / Lunas"}`,
+                    ],
+                    onConfirm: simpanPetikan,
+                  });
+                }}
                 disabled={saving}
               >
                 <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
@@ -1920,13 +1997,68 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.primaryBtn, styles.flexBtn]}
-                  onPress={simpanPengeluaranOps}
+                  onPress={() => {
+                    const rincian = hitungRincianPengeluaranOps({
+                      jumlahPekerja: keluarPekerjaIds.length,
+                      lamaHari: Number(keluarLamaHari.replace(",", ".") || "0"),
+                      upahPerOrang: Number(keluarUpahPerOrang.replace(/\D/g, "") || "0"),
+                      biayaTambahan: Number(keluarBiayaTambahan.replace(/\D/g, "") || "0"),
+                    });
+                    const totalManual = Number(keluarTotalStr.replace(/\D/g, "") || "0");
+                    setDoubleCheck({
+                      judul: "Konfirmasi Pengeluaran Operasional",
+                      baris: [
+                        `Kegiatan: ${keluarBarang.trim() || "Operasional Lapangan"}`,
+                        `Pekerja: ${keluarPekerjaIds.length} org | Total Upah: ${formatRupiah(rincian.totalUpah)} (${keluarStatusBayarUpah === "belum" ? "Tempo/Hutang" : "Tunai"})`,
+                        `Rokok/Makan: ${formatRupiah(rincian.biayaTambahan)}`,
+                        `Biaya Barang/Sewa: ${formatRupiah(totalManual)}`,
+                        `Sumber Dana: ${keluarSumber}`,
+                      ],
+                      onConfirm: simpanPengeluaranOps,
+                    });
+                  }}
                   disabled={saving}
                 >
                   <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
                 </TouchableOpacity>
               </View>
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+      {/* Modal Double Check Konfirmasi Akhir */}
+      <Modal visible={doubleCheck !== null} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>{doubleCheck?.judul ?? "Konfirmasi"}</Text>
+            <View style={{ gap: 6, marginVertical: 10 }}>
+              {(doubleCheck?.baris ?? []).map((b, idx) => (
+                <Text key={idx} style={styles.muted}>
+                  • {b}
+                </Text>
+              ))}
+            </View>
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setDoubleCheck(null)}
+              >
+                <Text style={styles.cancelBtnText}>Periksa Ulang</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={async () => {
+                  const fn = doubleCheck?.onConfirm;
+                  setDoubleCheck(null);
+                  if (fn) await fn();
+                }}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {saving ? "Menyimpan..." : "Ya, Simpan"}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

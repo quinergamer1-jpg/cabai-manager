@@ -44,24 +44,38 @@ Deno.serve(async () => {
 
     const blokSiklus: string[] = [];
     for (const s of siklusList) {
-      const [{ data: app }, { data: beli }, { data: keluar }, { data: petik }, { data: cad }, { data: per }] =
-        await Promise.all([
-          supabase.from("aplikasi").select("id").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
-          supabase.from("pembelian").select("total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
-          supabase.from("pengeluaran").select("total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
-          supabase.from("petikan").select("kg, omzet").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
-          supabase
-            .from("cadangan_mutasi")
-            .select("saldo_sesudah")
-            .eq("siklus_id", s.id)
-            .order("created_at", { ascending: false })
-            .limit(1),
-          supabase
-            .from("periode")
-            .select("pengembalian_modal, sisa_modal")
-            .eq("siklus_id", s.id)
-            .order("nomor", { ascending: false }),
-        ]);
+      const [
+        { data: app },
+        { data: beli },
+        { data: keluar },
+        { data: petik },
+        { data: cad },
+        { data: per },
+        { data: setoran },
+        { data: talanganBelum },
+        { data: upahBelum },
+        { data: piutangBelum },
+      ] = await Promise.all([
+        supabase.from("aplikasi").select("id").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
+        supabase.from("pembelian").select("total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
+        supabase.from("pengeluaran").select("total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
+        supabase.from("petikan").select("kg, omzet").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
+        supabase
+          .from("cadangan_mutasi")
+          .select("saldo_sesudah")
+          .eq("siklus_id", s.id)
+          .order("created_at", { ascending: false })
+          .limit(1),
+        supabase
+          .from("periode")
+          .select("pengembalian_modal, sisa_modal, laba_periode")
+          .eq("siklus_id", s.id)
+          .order("nomor", { ascending: false }),
+        supabase.from("setoran").select("jumlah").eq("siklus_id", s.id).is("deleted_at", null),
+        supabase.from("talangan").select("jumlah").eq("siklus_id", s.id).eq("status", "belum_lunas"),
+        supabase.from("absensi").select("upah").eq("siklus_id", s.id).eq("status_bayar", "belum"),
+        supabase.from("penjualan_piutang").select("jumlah").eq("status", "belum"),
+      ]);
 
       const totalBeli = (beli ?? []).reduce((a, r) => a + Number(r.total), 0);
       const totalKeluar = (keluar ?? []).reduce((a, r) => a + Number(r.total), 0);
@@ -70,10 +84,44 @@ Deno.serve(async () => {
       const saldoCad = Number(cad?.[0]?.saldo_sesudah ?? 0);
       const modalKembali = (per ?? []).reduce((a, r) => a + Number(r.pengembalian_modal), 0);
       const sisaModal = per?.[0] ? Number(per[0].sisa_modal) : Number(s.kebutuhan_modal);
+      const totalLaba = (per ?? []).reduce((a, r) => a + Number(r.laba_periode ?? 0), 0);
+      const kebModal = Number(s.kebutuhan_modal ?? 0);
+      const pctModal = kebModal > 0 ? Math.min(100, Math.round((modalKembali / kebModal) * 100)) : 0;
+
+      let sambutanFase = "";
+      if (sisaModal > 0) {
+        sambutanFase = `🌱 *Fase Pengembalian Modal (${pctModal}%)*: Terus semangat! Sisa modal yang perlu ditutup ${formatRp(sisaModal)}.`;
+      } else if (kebModal > 0 && totalLaba >= kebModal * 0.5) {
+        const hakPengelola = Math.round(totalLaba * 0.4);
+        const hakInvestor = totalLaba - hakPengelola;
+        sambutanFase = `🚀🔥 *LUAR BIASA! Keuntungan Tinggi!* Modal 100% kembali & laba bersih mencapai ${formatRp(totalLaba)} (Pengelola 40%: ${formatRp(hakPengelola)} | Investor 60%: ${formatRp(hakInvestor)}). Selamat & sukses selalu!`;
+      } else {
+        const hakPengelola = Math.round(totalLaba * 0.4);
+        const hakInvestor = totalLaba - hakPengelola;
+        sambutanFase = `🎉 *Selamat! Sudah Balik Modal 100%!* Laba bersih sementara ${formatRp(totalLaba)} (Pengelola 40%: ${formatRp(hakPengelola)} | Investor 60%: ${formatRp(hakInvestor)}).`;
+      }
+
+      const totalSetoran = (setoran ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
+      const pctSetoran = kebModal > 0 ? Math.min(100, Math.round((totalSetoran / kebModal) * 100)) : 0;
+      const totalTalangan = (talanganBelum ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
+      const totalUpahBelum = (upahBelum ?? []).reduce((a, r) => a + Number(r.upah ?? 0), 0);
+      const totalPiutang = (piutangBelum ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
+
+      const catatanKondisi: string[] = [];
+      if (kebModal > 0 && pctSetoran < 75) {
+        catatanKondisi.push(`⚠️ Setoran modal baru ${pctSetoran}% (<75% minimum), kurang ${formatRp(kebModal - totalSetoran)}.`);
+      } else if (kebModal > 0 && totalSetoran < kebModal) {
+        catatanKondisi.push(`ℹ️ Setoran modal ${pctSetoran}% (kurang ${formatRp(kebModal - totalSetoran)} untuk 100%).`);
+      }
+      if (totalTalangan > 0) catatanKondisi.push(`🔸 Utang talangan belum lunas: ${formatRp(totalTalangan)}`);
+      if (totalUpahBelum > 0) catatanKondisi.push(`🔸 Utang upah pekerja: ${formatRp(totalUpahBelum)}`);
+      if (totalPiutang > 0) catatanKondisi.push(`🔸 Piutang pembeli belum masuk: ${formatRp(totalPiutang)}`);
 
       blokSiklus.push(
         [
-          `📊 *${s.nama}* (7 hari terakhir)`,
+          `📊 *${s.nama}* (Rekap 7 hari terakhir)`,
+          sambutanFase,
+          ...catatanKondisi,
           `- Aktivitas lapangan: ${(app ?? []).length}x`,
           `- Pembelian: ${formatRp(totalBeli)}`,
           `- Pengeluaran ops: ${formatRp(totalKeluar)}`,
@@ -84,7 +132,17 @@ Deno.serve(async () => {
       );
     }
 
-    const pesan = `Laporan Mingguan Cabai Manager\n\n${blokSiklus.join("\n\n")}`;
+    const jamWib = (new Date().getUTCHours() + 7) % 24;
+    const salam =
+      jamWib < 11
+        ? "Selamat pagi"
+        : jamWib < 15
+          ? "Selamat siang"
+          : jamWib < 18
+            ? "Selamat sore"
+            : "Selamat malam";
+
+    const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blokSiklus.join("\n\n")}`;
     for (const c of chatList) {
       await kirimPesan(Number(c.chat_id), pesan);
     }
