@@ -18,7 +18,7 @@ import {
 } from "@cabai/core";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
 
 type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran";
 type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
@@ -55,15 +55,36 @@ interface PiutangRow {
   status: "belum" | "lunas";
 }
 
+interface AplikasiRow {
+  id: string;
+  tanggal: string;
+  jenis: string;
+  produk_id: string;
+  jumlah_habis: number;
+  cuaca: string | null;
+  catatan: string | null;
+}
+
+interface MixItem {
+  produkId: string;
+  nama: string;
+  satuan: string;
+  jumlahHabis: number;
+  dosis: number | null;
+  volumeAir: number | null;
+}
+
 export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void }) {
   const [loading, setLoading] = useState(true);
   const [siklusId, setSiklusId] = useState<string | null>(null);
+  const [hst, setHst] = useState<number | null>(null);
   const [produkList, setProdukList] = useState<ProdukRow[]>([]);
   const [petakList, setPetakList] = useState<PetakRow[]>([]);
   const [pekerjaList, setPekerjaList] = useState<PetakRow[]>([]);
   const [stokMap, setStokMap] = useState<Record<string, number>>({});
   const [petikanList, setPetikanList] = useState<PetikanRow[]>([]);
   const [piutangList, setPiutangList] = useState<PiutangRow[]>([]);
+  const [aplikasiList, setAplikasiList] = useState<AplikasiRow[]>([]);
 
   const [mode, setMode] = useState<ModeForm>(null);
   const [saving, setSaving] = useState(false);
@@ -93,6 +114,9 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
   const [appJumlahHabis, setAppJumlahHabis] = useState("");
   const [appCuaca, setAppCuaca] = useState<Cuaca>("cerah");
   const [appCatatan, setAppCatatan] = useState("");
+  const [mixItems, setMixItems] = useState<MixItem[]>([]);
+  const [appBiayaLainKet, setAppBiayaLainKet] = useState("");
+  const [appBiayaLainStr, setAppBiayaLainStr] = useState("");
 
   // Form Petik
   const [petikKg, setPetikKg] = useState("");
@@ -130,7 +154,7 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
     try {
       const { data: siklusData, error: errS } = await supabase
         .from("siklus")
-        .select("id")
+        .select("id, tanggal_mulai")
         .is("ditutup_at", null)
         .order("created_at", { ascending: false })
         .limit(1);
@@ -138,6 +162,7 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
 
       const aktifId = siklusData?.[0]?.id ?? null;
       setSiklusId(aktifId);
+      setHst(hitungHst(siklusData?.[0]?.tanggal_mulai));
 
       const { data: prodData, error: errP } = await supabase
         .from("produk")
@@ -152,7 +177,7 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
       const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: ptkData }, { data: pekData }] =
         await Promise.all([
           supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", aktifId),
-          supabase.from("aplikasi").select("produk_id, jumlah_habis").eq("siklus_id", aktifId),
+          supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
           supabase
             .from("petikan")
             .select("id, tanggal, kg, grade, harga_per_kg, omzet, pembeli")
@@ -193,6 +218,7 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
       setStokMap(nextStok);
       setPetikanList(petData ?? []);
       setPiutangList(piuData ?? []);
+      setAplikasiList(appData ?? []);
       setPetakList(ptkData ?? []);
       setPekerjaList((pekData ?? []).map((p) => ({ id: p.id, nama: p.nama ?? "Pekerja" })));
     } catch (e) {
@@ -280,51 +306,118 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
     }
   }
 
-  async function simpanAplikasi() {
-    if (!siklusId) return;
-    if (!appPetakId) {
-      Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat aktivitas.");
-      return;
-    }
+  function tambahKeMix() {
     const produk = produkList.find((p) => p.id === appProdukId);
     if (!produk) {
-      Alert.alert("Validasi", "Pilih produk dari stok terlebih dahulu.");
+      Alert.alert("Validasi", "Pilih produk terlebih dahulu.");
       return;
     }
     const jumlahHabis = Number(appJumlahHabis.replace(",", ".") || "0");
+    if (!Number.isFinite(jumlahHabis) || jumlahHabis <= 0) {
+      Alert.alert("Validasi", "Jumlah habis dipakai harus lebih dari 0.");
+      return;
+    }
     const stokSaatIni = stokMap[produk.id] ?? 0;
     const cek = validasiPemakaianStok(stokSaatIni, jumlahHabis);
     if (!cek.valid) {
       Alert.alert("Stok kurang", cek.alasan ?? "Jumlah melebihi stok.");
       return;
     }
+    setMixItems((prev) => [
+      ...prev,
+      {
+        produkId: produk.id,
+        nama: produk.nama,
+        satuan: produk.satuan_default,
+        jumlahHabis,
+        dosis: appDosis ? Number(appDosis.replace(",", ".")) : null,
+        volumeAir: appVolumeAir ? Number(appVolumeAir.replace(",", ".")) : null,
+      },
+    ]);
+    setAppJumlahHabis("");
+  }
+
+  async function simpanAplikasi() {
+    if (!siklusId) return;
+    if (!appPetakId) {
+      Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat aktivitas.");
+      return;
+    }
+
+    const daftarSimpan: MixItem[] = [...mixItems];
+    const produk = produkList.find((p) => p.id === appProdukId);
+    const jumlahInput = Number(appJumlahHabis.replace(",", ".") || "0");
+    if (produk && jumlahInput > 0) {
+      const cek = validasiPemakaianStok(stokMap[produk.id] ?? 0, jumlahInput);
+      if (!cek.valid) {
+        Alert.alert("Stok kurang", cek.alasan ?? "Jumlah melebihi stok.");
+        return;
+      }
+      daftarSimpan.push({
+        produkId: produk.id,
+        nama: produk.nama,
+        satuan: produk.satuan_default,
+        jumlahHabis: jumlahInput,
+        dosis: appDosis ? Number(appDosis.replace(",", ".")) : null,
+        volumeAir: appVolumeAir ? Number(appVolumeAir.replace(",", ".")) : null,
+      });
+    }
+
+    if (daftarSimpan.length === 0) {
+      Alert.alert("Validasi", "Tambahkan minimal 1 produk yang dipakai.");
+      return;
+    }
 
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const dosisNum = appDosis ? Number(appDosis.replace(",", ".")) : null;
-      const volNum = appVolumeAir ? Number(appVolumeAir.replace(",", ".")) : null;
+      const catatanGabung = [
+        hst !== null ? `HST ${hst}` : "",
+        appPekerjaNama ? `Pekerja: ${appPekerjaNama}` : "",
+        appCatatan.trim(),
+      ]
+        .filter(Boolean)
+        .join(" · ");
 
-      const { error } = await supabase.from("aplikasi").insert({
+      const rows = daftarSimpan.map((item) => ({
         id: makeUuid(),
         siklus_id: siklusId,
         tanggal: todayIso(),
         jenis: jenisAplikasi,
         petak_id: appPetakId,
-        produk_id: produk.id,
-        dosis: dosisNum,
+        produk_id: item.produkId,
+        dosis: item.dosis,
         satuan_dosis: appSatuanDosis.trim() || null,
-        volume_air_liter: volNum,
-        jumlah_habis: jumlahHabis,
+        volume_air_liter: item.volumeAir,
+        jumlah_habis: item.jumlahHabis,
         cuaca: appCuaca,
-        catatan: [appPekerjaNama ? `Pekerja: ${appPekerjaNama}` : "", appCatatan.trim()]
-          .filter(Boolean)
-          .join(" · ") || null,
+        catatan: catatanGabung || null,
         created_by: penggunaId,
-      });
+      }));
+
+      const { error } = await supabase.from("aplikasi").insert(rows);
       if (error) throw error;
+
+      const biayaLain = Number(appBiayaLainStr.replace(/\D/g, "") || "0");
+      if (biayaLain > 0) {
+        await supabase.from("pengeluaran").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal: todayIso(),
+          kategori: "lain",
+          barang_jasa: appBiayaLainKet.trim() || `Konsumsi ${jenisAplikasi}`,
+          total: biayaLain,
+          sumber_dana: "kas",
+          status_anggaran: "dalam_pagu",
+          created_by: penggunaId,
+        });
+      }
+
       setAppJumlahHabis("");
       setAppCatatan("");
+      setMixItems([]);
+      setAppBiayaLainKet("");
+      setAppBiayaLainStr("");
       setMode(null);
       await muatData();
     } catch (e) {
@@ -757,6 +850,29 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
         ))
       )}
 
+      <Text style={styles.sectionTitle}>Riwayat Aktivitas Lapangan ({aplikasiList.length})</Text>
+      {aplikasiList.length === 0 ? (
+        <View style={styles.card}>
+          <Text style={styles.muted}>Belum ada aktivitas lapangan tercatat.</Text>
+        </View>
+      ) : (
+        aplikasiList.map((ap) => {
+          const prod = produkList.find((p) => p.id === ap.produk_id);
+          return (
+            <View key={ap.id} style={styles.card}>
+              <Text style={styles.value}>
+                {ap.jenis.replace("_", " ")} · {prod?.nama ?? "Produk"} ({ap.jumlah_habis}{" "}
+                {prod?.satuan_default ?? ""})
+              </Text>
+              <Text style={styles.muted}>
+                {ap.tanggal} · Cuaca: {ap.cuaca ?? "-"}
+              </Text>
+              {ap.catatan ? <Text style={styles.muted}>{ap.catatan}</Text> : null}
+            </View>
+          );
+        })
+      )}
+
       {/* Modal Beli */}
       <Modal visible={mode === "beli"} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
@@ -1050,8 +1166,37 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
               style={styles.input}
               value={appCatatan}
               onChangeText={setAppCatatan}
-              placeholder="Petak / catatan tambahan"
+              placeholder="Catatan tambahan"
             />
+            <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 6 }]} onPress={tambahKeMix}>
+              <Text style={styles.secondaryBtnText}>+ Tambah ke Daftar Mix</Text>
+            </TouchableOpacity>
+            {mixItems.length > 0 ? (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>Daftar Mix ({mixItems.length} produk):</Text>
+                {mixItems.map((m, i) => (
+                  <Text key={i} style={styles.muted}>
+                    • {m.nama}: {m.jumlahHabis} {m.satuan}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+            <Text style={styles.label}>Biaya lainnya (kopi/rokok/makan, opsional)</Text>
+            <View style={styles.rowBtns}>
+              <TextInput
+                style={[styles.input, styles.flexBtn]}
+                value={appBiayaLainKet}
+                onChangeText={setAppBiayaLainKet}
+                placeholder="Keterangan"
+              />
+              <TextInput
+                style={[styles.input, { width: 110 }]}
+                value={appBiayaLainStr}
+                onChangeText={(t) => setAppBiayaLainStr(formatInputRibuan(t))}
+                placeholder="Rp"
+                keyboardType="numeric"
+              />
+            </View>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                 <Text style={styles.cancelBtnText}>Batal</Text>

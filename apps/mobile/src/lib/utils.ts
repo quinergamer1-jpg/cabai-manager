@@ -24,6 +24,15 @@ export function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+export function hitungHst(tanggalMulai: string | null | undefined): number | null {
+  if (!tanggalMulai) return null;
+  const mulai = new Date(tanggalMulai).getTime();
+  const sekarang = new Date(todayIso()).getTime();
+  if (!Number.isFinite(mulai) || !Number.isFinite(sekarang)) return null;
+  const hari = Math.floor((sekarang - mulai) / (1000 * 60 * 60 * 24));
+  return hari >= 0 ? hari : 0;
+}
+
 export function getErrMsg(e: unknown, fallback: string): string {
   if (e instanceof Error && e.message) return e.message;
   if (

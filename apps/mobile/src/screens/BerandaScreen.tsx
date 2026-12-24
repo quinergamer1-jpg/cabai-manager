@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
 import { formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
+import { hitungHst } from "../lib/utils";
 
 interface PetikanSingkat {
   tanggal: string;
@@ -12,6 +13,7 @@ interface PetikanSingkat {
 
 interface RingkasanBeranda {
   siklusNama: string;
+  hst: number | null;
   jumlahPetak: number;
   kebutuhanTunai: number;
   terkumpul: number;
@@ -40,7 +42,7 @@ export default function BerandaScreen({
     try {
       let query = supabase
         .from("siklus")
-        .select("id, nama, kebutuhan_modal, aset_nilai")
+        .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai")
         .is("ditutup_at", null);
       if (siklusId) {
         query = query.eq("id", siklusId);
@@ -102,6 +104,7 @@ export default function BerandaScreen({
 
       setData({
         siklusNama: s.nama,
+        hst: hitungHst(s.tanggal_mulai),
         jumlahPetak: (ptkList ?? []).length,
         kebutuhanTunai: hitungKebutuhanTunai(s.kebutuhan_modal, s.aset_nilai),
         terkumpul,
@@ -155,7 +158,10 @@ export default function BerandaScreen({
     <View style={styles.stack}>
       <View style={styles.card}>
         <Text style={styles.label}>Siklus aktif</Text>
-        <Text style={styles.value}>{data.siklusNama}</Text>
+        <Text style={styles.value}>
+          {data.siklusNama}
+          {data.hst !== null ? ` · HST ${data.hst}` : ""}
+        </Text>
         <Text style={[styles.muted, data.jumlahPetak === 0 ? { color: "#C62828", fontWeight: "600" } : {}]}>
           {data.jumlahPetak > 0
             ? `Lahan/Petak terdaftar: ${data.jumlahPetak} petak`
