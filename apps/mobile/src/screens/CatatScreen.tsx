@@ -25,6 +25,7 @@ type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
 
 const PILIHAN_SATUAN = ["ml", "liter", "gr", "kg", "botol", "pcs"] as const;
+const DEFAULT_GRADES = ["A", "B", "C", "PL"] as const;
 
 interface ProdukRow {
   id: string;
@@ -121,6 +122,9 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
   // Form Petik
   const [petikKg, setPetikKg] = useState("");
   const [petikGrade, setPetikGrade] = useState("A");
+  const [daftarGrade, setDaftarGrade] = useState<string[]>([...DEFAULT_GRADES]);
+  const [gradeBaru, setGradeBaru] = useState("");
+  const [showTambahGrade, setShowTambahGrade] = useState(false);
   const [petikHargaStr, setPetikHargaStr] = useState("");
   const [petikPembeli, setPetikPembeli] = useState("");
   const [petikPiutang, setPetikPiutang] = useState(false);
@@ -1234,21 +1238,57 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
               placeholder="Contoh: 30.000"
               keyboardType="numeric"
             />
-            <Text style={styles.label}>Grade & Pembeli</Text>
-            <View style={styles.rowBtns}>
-              <TextInput
-                style={[styles.input, { width: 80 }]}
-                value={petikGrade}
-                onChangeText={setPetikGrade}
-                placeholder="Grade"
-              />
-              <TextInput
-                style={[styles.input, styles.flexBtn]}
-                value={petikPembeli}
-                onChangeText={setPetikPembeli}
-                placeholder="Nama pembeli"
-              />
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>Grade</Text>
+              <TouchableOpacity onPress={() => setShowTambahGrade((v) => !v)}>
+                <Text style={styles.linkText}>
+                  {showTambahGrade ? "Batal" : "+ Tambah Grade"}
+                </Text>
+              </TouchableOpacity>
             </View>
+            {showTambahGrade ? (
+              <View style={styles.rowBtns}>
+                <TextInput
+                  style={[styles.input, styles.flexBtn]}
+                  value={gradeBaru}
+                  onChangeText={setGradeBaru}
+                  placeholder="Contoh: Super / BS"
+                />
+                <TouchableOpacity
+                  style={styles.secondaryBtn}
+                  onPress={() => {
+                    const g = gradeBaru.trim();
+                    if (!g) return;
+                    if (!daftarGrade.includes(g)) setDaftarGrade((prev) => [...prev, g]);
+                    setPetikGrade(g);
+                    setGradeBaru("");
+                    setShowTambahGrade(false);
+                  }}
+                >
+                  <Text style={styles.secondaryBtnText}>Tambah</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+            <View style={styles.chipRow}>
+              {daftarGrade.map((g) => (
+                <TouchableOpacity
+                  key={g}
+                  style={[styles.chip, petikGrade === g && styles.chipActive]}
+                  onPress={() => setPetikGrade(g)}
+                >
+                  <Text style={[styles.chipText, petikGrade === g && styles.chipTextActive]}>
+                    {g}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Pembeli (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={petikPembeli}
+              onChangeText={setPetikPembeli}
+              placeholder="Nama pembeli"
+            />
             <TouchableOpacity
               style={[styles.chip, petikPiutang && styles.chipActive, { marginTop: 8 }]}
               onPress={() => setPetikPiutang((v) => !v)}
