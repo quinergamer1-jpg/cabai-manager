@@ -1372,7 +1372,7 @@ const styles = StyleSheet.create({
   muted: { fontSize: 14, color: "#757575", marginTop: 4 },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 8 },
-  flexBtn: { flex: 1 },
+  flexBtn: { flex: 1, minWidth: 0 },
   primaryBtn: {
     minHeight: 48,
     backgroundColor: "#2E7D32",
