@@ -21,6 +21,7 @@ import { supabase } from "../lib/supabase";
 interface SiklusRow {
   id: string;
   nama: string;
+  tanggal_mulai: string;
   kebutuhan_modal: number;
   aset_nilai: number;
   batas_status_dana: string;
@@ -84,6 +85,7 @@ export default function ModalScreen() {
   const [showSiklusModal, setShowSiklusModal] = useState(false);
   const [editingSiklus, setEditingSiklus] = useState(false);
   const [siklusNamaBaru, setSiklusNamaBaru] = useState("");
+  const [siklusTanggalMulai, setSiklusTanggalMulai] = useState(todayIso());
   const [siklusModalStr, setSiklusModalStr] = useState("12.559.000");
   const [siklusAsetStr, setSiklusAsetStr] = useState("0");
   const [siklusError, setSiklusError] = useState<string | null>(null);
@@ -115,7 +117,7 @@ export default function ModalScreen() {
     try {
       const { data: siklusList, error: errSiklus } = await supabase
         .from("siklus")
-        .select("id, nama, kebutuhan_modal, aset_nilai, batas_status_dana")
+        .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana")
         .is("ditutup_at", null)
         .order("created_at", { ascending: false })
         .limit(1);
@@ -168,6 +170,7 @@ export default function ModalScreen() {
   async function buatSiklusBaru() {
     setSiklusError(null);
     const nama = siklusNamaBaru.trim();
+    const tanggalMulai = siklusTanggalMulai.trim() || todayIso();
     const kebutuhanModal = Number(siklusModalStr.replace(/\D/g, "") || "0");
     const asetNilai = Number(siklusAsetStr.replace(/\D/g, "") || "0");
     if (!nama || kebutuhanModal <= 0) {
@@ -180,13 +183,18 @@ export default function ModalScreen() {
       if (siklus && editingSiklus) {
         const { error: err } = await supabase
           .from("siklus")
-          .update({ nama, kebutuhan_modal: kebutuhanModal, aset_nilai: asetNilai })
+          .update({
+            nama,
+            tanggal_mulai: tanggalMulai,
+            kebutuhan_modal: kebutuhanModal,
+            aset_nilai: asetNilai,
+          })
           .eq("id", siklus.id);
         if (err) throw err;
       } else {
         const { error: err } = await supabase.from("siklus").insert({
           nama,
-          tanggal_mulai: todayIso(),
+          tanggal_mulai: tanggalMulai,
           kebutuhan_modal: kebutuhanModal,
           aset_nilai: asetNilai,
         });
@@ -384,6 +392,13 @@ export default function ModalScreen() {
             onChangeText={setSiklusNamaBaru}
             placeholder="Contoh: Cabai Rawit Lahan 2"
           />
+          <Text style={styles.label}>Tanggal tanam / mulai (YYYY-MM-DD, patokan HST)</Text>
+          <TextInput
+            style={styles.input}
+            value={siklusTanggalMulai}
+            onChangeText={setSiklusTanggalMulai}
+            placeholder="2027-01-15"
+          />
           <Text style={styles.label}>Kebutuhan modal proyek (Rp)</Text>
           <TextInput
             style={styles.input}
@@ -433,6 +448,7 @@ export default function ModalScreen() {
             onPress={() => {
               setEditingSiklus(false);
               setSiklusNamaBaru("");
+              setSiklusTanggalMulai(todayIso());
               setSiklusModalStr("12.559.000");
               setSiklusAsetStr("0");
               setShowSiklusModal(true);
@@ -451,6 +467,7 @@ export default function ModalScreen() {
             onPress={() => {
               setEditingSiklus(true);
               setSiklusNamaBaru(siklus.nama);
+              setSiklusTanggalMulai(siklus.tanggal_mulai);
               setSiklusModalStr(formatInputRibuan(String(siklus.kebutuhan_modal)));
               setSiklusAsetStr(formatInputRibuan(String(siklus.aset_nilai)));
               setShowSiklusModal(true);
@@ -808,7 +825,14 @@ export default function ModalScreen() {
               onChangeText={setSiklusNamaBaru}
               placeholder="Contoh: Cabai Rawit Lahan 2"
             />
-            <Text style={styles.label}>Kebutuhan modal proyek (Rp)</Text>
+            <Text style={styles.label}>Tanggal tanam / mulai (YYYY-MM-DD, patokan HST)</Text>
+          <TextInput
+            style={styles.input}
+            value={siklusTanggalMulai}
+            onChangeText={setSiklusTanggalMulai}
+            placeholder="2027-01-15"
+          />
+          <Text style={styles.label}>Kebutuhan modal proyek (Rp)</Text>
             <TextInput
               style={styles.input}
               value={siklusModalStr}
