@@ -1,11 +1,9 @@
 import { Platform } from "react-native";
+import * as Print from "expo-print";
 import { formatPersenBps, formatRupiah } from "./format";
 
-function bukaPrintHtml(judul: string, bodyHtml: string): void {
-  if (Platform.OS !== "web" || typeof window === "undefined") return;
-  const win = window.open("", "_blank");
-  if (!win) return;
-  win.document.write(`<!DOCTYPE html>
+function bungkusHtml(judul: string, bodyHtml: string): string {
+  return `<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="utf-8" />
@@ -23,10 +21,21 @@ function bukaPrintHtml(judul: string, bodyHtml: string): void {
   </style>
 </head>
 <body>${bodyHtml}</body>
-</html>`);
-  win.document.close();
-  win.focus();
-  win.print();
+</html>`;
+}
+
+function bukaPrintHtml(judul: string, bodyHtml: string): void {
+  const html = bungkusHtml(judul, bodyHtml);
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    const win = window.open("", "_blank");
+    if (!win) return;
+    win.document.write(html);
+    win.document.close();
+    win.focus();
+    win.print();
+    return;
+  }
+  void Print.printAsync({ html });
 }
 
 export function cetakKuitansiSetoran(params: {

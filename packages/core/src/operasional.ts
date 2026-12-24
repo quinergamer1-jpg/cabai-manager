@@ -59,3 +59,147 @@ export function validasiPemakaianStok(
   }
   return { valid: true };
 }
+
+/**
+ * Menghitung Hari Setelah Tanam (HST) dari tanggal tanam ke tanggal kejadian.
+ * Mengembalikan null jika tanggal tanam tidak valid atau belum tanam (HST < 0).
+ */
+export function hitungHst(
+  tanggalTanamIso: string | null | undefined,
+  tanggalKejadianIso?: string | Date,
+): number | null {
+  if (!tanggalTanamIso) return null;
+  const tanamMs = Date.parse(tanggalTanamIso.slice(0, 10) + "T00:00:00+07:00");
+  if (Number.isNaN(tanamMs)) return null;
+
+  const kejadian =
+    tanggalKejadianIso instanceof Date
+      ? tanggalKejadianIso
+      : tanggalKejadianIso
+        ? new Date(tanggalKejadianIso)
+        : new Date();
+  const kejadianMs = kejadian.getTime();
+  if (Number.isNaN(kejadianMs)) return null;
+
+  // Konversi ke tanggal WIB (UTC+7)
+  const wibOffsetMs = 7 * 60 * 60 * 1000;
+  const hariTanam = Math.floor((tanamMs + wibOffsetMs) / 86_400_000);
+  const hariKejadian = Math.floor((kejadianMs + wibOffsetMs) / 86_400_000);
+  const hst = hariKejadian - hariTanam;
+  return hst >= 0 ? hst : null;
+}
+
+/**
+ * Memformat waktu UTC/Date menjadi string WIB (DD/MM/YYYY HH:mm WIB).
+ */
+export function formatWaktuWib(tanggal?: string | Date): string {
+  const d =
+    tanggal instanceof Date
+      ? tanggal
+      : tanggal
+        ? new Date(tanggal)
+        : new Date();
+  if (Number.isNaN(d.getTime())) return "-";
+  const wib = new Date(d.getTime() + 7 * 60 * 60 * 1000);
+  const dd = String(wib.getUTCDate()).padStart(2, "0");
+  const mm = String(wib.getUTCMonth() + 1).padStart(2, "0");
+  const yyyy = wib.getUTCFullYear();
+  const hh = String(wib.getUTCHours()).padStart(2, "0");
+  const min = String(wib.getUTCMinutes()).padStart(2, "0");
+  return `${dd}/${mm}/${yyyy} ${hh}:${min} WIB`;
+}
+
+/**
+ * Menghitung rincian pengeluaran operasional harian (upah tenaga kerja + biaya tambahan rokok/makan).
+ * Semua nilai uang dalam integer rupiah.
+ */
+export function hitungRincianPengeluaranOps(params: {
+  jumlahPekerja: number;
+  lamaHari: number;
+  upahPerOrang: number;
+  biayaTambahan: number;
+}): {
+  upahPerPekerja: number;
+  totalUpah: number;
+  biayaTambahan: number;
+  grandTotal: number;
+} {
+  const jml = Math.max(0, Math.floor(params.jumlahPekerja));
+  const hari = Math.max(0, params.lamaHari);
+  const upah = Math.max(0, Math.round(params.upahPerOrang));
+  const tambahan = Math.max(0, Math.round(params.biayaTambahan));
+  const upahPerPekerja = Math.round(hari * upah);
+  const totalUpah = jml * upahPerPekerja;
+  return {
+    upahPerPekerja,
+    totalUpah,
+    biayaTambahan: tambahan,
+    grandTotal: totalUpah + tambahan,
+  };
+}
+
+export interface ItemNotaPembelianInput {
+  jumlahKemasan: number;
+  isiPerKemasan: number;
+  hargaPerKemasan: number;
+}
+
+export interface ItemNotaPembelianHasil extends ItemNotaPembelianInput {
+  subtotal: number;
+  ongkirProporsional: number;
+  total: number;
+  totalIsi: number;
+  biayaPerIsi: number;
+}
+
+/**
+ * Menghitung nota pembelian multi-item dengan pembagian ongkir proporsional
+ * berdasarkan persentase nilai produk, serta biaya per ml/gram isi kemasan.
+ */
+export function hitungNotaPembelianProporsional(
+  items: ItemNotaPembelianInput[],
+  ongkirNota: number,
+): {
+  items: ItemNotaPembelianHasil[];
+  totalSubtotal: number;
+  ongkirNota: number;
+  grandTotal: number;
+} {
+  const ongkir = Math.max(0, Math.round(ongkirNota));
+  const subtotals = items.map((it) =>
+    Math.max(0, Math.round(it.jumlahKemasan * it.hargaPerKemasan)),
+  );
+  const totalSubtotal = subtotals.reduce((a, b) => a + b, 0);
+
+  let sisaOngkir = ongkir;
+  const hasil: ItemNotaPembelianHasil[] = items.map((it, idx) => {
+    const subtotal = subtotals[idx];
+    let ongkirItem = 0;
+    if (ongkir > 0 && totalSubtotal > 0) {
+      if (idx === items.length - 1) {
+        ongkirItem = sisaOngkir;
+      } else {
+        ongkirItem = Math.round((ongkir * subtotal) / totalSubtotal);
+        sisaOngkir -= ongkirItem;
+      }
+    }
+    const total = subtotal + ongkirItem;
+    const totalIsi = Math.max(0, it.jumlahKemasan * it.isiPerKemasan);
+    const biayaPerIsi = totalIsi > 0 ? Math.round(total / totalIsi) : 0;
+    return {
+      ...it,
+      subtotal,
+      ongkirProporsional: ongkirItem,
+      total,
+      totalIsi,
+      biayaPerIsi,
+    };
+  });
+
+  return {
+    items: hasil,
+    totalSubtotal,
+    ongkirNota: ongkir,
+    grandTotal: totalSubtotal + ongkir,
+  };
+}

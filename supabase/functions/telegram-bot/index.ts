@@ -410,6 +410,197 @@ Deno.serve(async (req) => {
       return new Response("OK", { status: 200 });
     }
 
+    if (cmd === "/beli_nota" && terdaftar.peran === "pengelola") {
+      // Format: /beli_nota <toko> | <produk>:<jml>x<isi>:<harga>, ... | <ongkir>
+      const rawBody = text.replace(/^\/beli_nota\s*/i, "");
+      const segs = rawBody.split("|").map((s) => s.trim());
+      const toko = segs[0] || null;
+      const itemsRaw = (segs[1] || "").split(",").map((s) => s.trim()).filter(Boolean);
+      const ongkirNota = Math.max(0, Math.round(parseAngka(segs[2] || "0")));
+
+      if (itemsRaw.length === 0) {
+        await kirimPesan(
+          chatId,
+          "Format: /beli_nota <toko> | <produk>:<jml>x<isi>:<harga>, ... | <ongkir>\nContoh: /beli_nota Toko Tani | Abamectin:2x500:45000, NPK:1x1000:25000 | 15000",
+        );
+        return new Response("OK", { status: 200 });
+      }
+
+      const { data: prods } = await supabase
+        .from("produk")
+        .select("id, nama, satuan_default")
+        .is("deleted_at", null);
+
+      const parsedItems: Array<{
+        prod: { id: string; nama: string; satuan_default: string };
+        totalIsi: number;
+        subtotal: number;
+      }> = [];
+
+      for (const itemStr of itemsRaw) {
+        const [namaCari, qtyIsi, hargaStr] = itemStr.split(":").map((s) => s.trim());
+        const [jmlStr, isiStr] = (qtyIsi || "").toLowerCase().split("x");
+        const jml = parseAngka(jmlStr || "0");
+        const isi = parseAngka(isiStr || "1") || 1;
+        const harga = Math.round(parseAngka(hargaStr || "0"));
+        const prod = (prods ?? []).find((p) =>
+          p.nama.toLowerCase().includes((namaCari || "").toLowerCase()),
+        );
+        if (!prod || jml <= 0) {
+          await kirimPesan(chatId, `Item tidak valid atau produk "${namaCari}" tidak ditemukan.`);
+          return new Response("OK", { status: 200 });
+        }
+        parsedItems.push({
+          prod,
+          totalIsi: jml * isi,
+          subtotal: Math.round(jml * harga),
+        });
+      }
+
+      const totalSubtotal = parsedItems.reduce((a, b) => a + b.subtotal, 0);
+      let sisaOngkir = ongkirNota;
+      const tanggal = new Date().toISOString().slice(0, 10);
+
+      const rows = parsedItems.map((it, idx) => {
+        let ongkirItem = 0;
+        if (ongkirNota > 0 && totalSubtotal > 0) {
+          if (idx === parsedItems.length - 1) {
+            ongkirItem = sisaOngkir;
+          } else {
+            ongkirItem = Math.round((ongkirNota * it.subtotal) / totalSubtotal);
+            sisaOngkir -= ongkirItem;
+          }
+        }
+        return {
+          id: crypto.randomUUID(),
+          siklus_id: siklus.id,
+          tanggal,
+          supplier: toko,
+          produk_id: it.prod.id,
+          jumlah: it.totalIsi,
+          satuan: it.prod.satuan_default,
+          harga_satuan: it.totalIsi > 0 ? Math.round(it.subtotal / it.totalIsi) : 0,
+          ongkir: ongkirItem,
+          sumber_dana: "kas",
+        };
+      });
+
+      await supabase.from("pembelian").insert(rows);
+      await kirimPesan(
+        chatId,
+        `Tercatat nota ${toko ?? "Umum"} (${rows.length} produk): Total ${formatRp(totalSubtotal + ongkirNota)} (ongkir ${formatRp(ongkirNota)} dibagi proporsional).`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/keluar" && terdaftar.peran === "pengelola") {
+      // Format: /keluar <kegiatan> | <total_biaya>
+      const rawBody = text.replace(/^\/keluar\s*/i, "");
+      const [kegiatan, biayaStr] = rawBody.split("|").map((s) => s.trim());
+      const total = Math.round(parseAngka(biayaStr || "0"));
+      if (!kegiatan || total <= 0) {
+        await kirimPesan(chatId, "Format: /keluar <kegiatan> | <total_biaya>");
+        return new Response("OK", { status: 200 });
+      }
+      await supabase.from("pengeluaran").insert({
+        id: crypto.randomUUID(),
+        siklus_id: siklus.id,
+        tanggal: new Date().toISOString().slice(0, 10),
+        kategori: "lain",
+        barang_jasa: kegiatan,
+        total,
+        sumber_dana: "kas",
+        status_anggaran: "dalam_pagu",
+      });
+      await kirimPesan(chatId, `Tercatat pengeluaran: ${kegiatan} (${formatRp(total)}).`);
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/panen_biaya" && terdaftar.peran === "pengelola") {
+      // Format: /panen_biaya <petik> <sortir> <pikul> <kirim>
+      const bPetik = Math.round(parseAngka(parts[1] ?? "0"));
+      const bSortir = Math.round(parseAngka(parts[2] ?? "0"));
+      const bPikul = Math.round(parseAngka(parts[3] ?? "0"));
+      const bKirim = Math.round(parseAngka(parts[4] ?? "0"));
+      const items = [
+        { nama: "Biaya Petik", nilai: bPetik, kat: "tenaga_kerja" },
+        { nama: "Biaya Sortir", nilai: bSortir, kat: "tenaga_kerja" },
+        { nama: "Biaya Pikul", nilai: bPikul, kat: "tenaga_kerja" },
+        { nama: "Biaya Pengiriman", nilai: bKirim, kat: "lain" },
+      ].filter((b) => b.nilai > 0);
+      if (items.length === 0) {
+        await kirimPesan(chatId, "Format: /panen_biaya <petik> <sortir> <pikul> <kirim>");
+        return new Response("OK", { status: 200 });
+      }
+      const tanggal = new Date().toISOString().slice(0, 10);
+      await supabase.from("pengeluaran").insert(
+        items.map((b) => ({
+          id: crypto.randomUUID(),
+          siklus_id: siklus.id,
+          tanggal,
+          kategori: b.kat,
+          barang_jasa: b.nama,
+          total: b.nilai,
+          sumber_dana: "kas",
+          status_anggaran: "dalam_pagu",
+        })),
+      );
+      const tot = items.reduce((a, b) => a + b.nilai, 0);
+      await kirimPesan(chatId, `Tercatat biaya panen (${items.length} pos): ${formatRp(tot)}.`);
+      return new Response("OK", { status: 200 });
+    }
+
+    if (cmd === "/lunas_upah" && terdaftar.peran === "pengelola") {
+      // Format: /lunas_upah <nama_pekerja> [tunai|transfer]
+      const namaCari = (parts[1] ?? "").trim();
+      const metode = (parts[2] ?? "tunai").toLowerCase() === "transfer" ? "TRANSFER" : "TUNAI";
+      if (!namaCari) {
+        await kirimPesan(chatId, "Format: /lunas_upah <nama_pekerja> [tunai|transfer]");
+        return new Response("OK", { status: 200 });
+      }
+      const { data: peks } = await supabase
+        .from("pekerja")
+        .select("id, nama")
+        .ilike("nama", `%${namaCari}%`)
+        .is("deleted_at", null)
+        .limit(1);
+      const pek = peks?.[0];
+      if (!pek) {
+        await kirimPesan(chatId, `Pekerja "${namaCari}" tidak ditemukan.`);
+        return new Response("OK", { status: 200 });
+      }
+      const { data: belumList } = await supabase
+        .from("absensi")
+        .select("id, upah")
+        .eq("pekerja_id", pek.id)
+        .eq("status_bayar", "belum");
+      if (!belumList || belumList.length === 0) {
+        await kirimPesan(chatId, `${pek.nama} tidak memiliki utang upah yang belum dibayar.`);
+        return new Response("OK", { status: 200 });
+      }
+      const ids = belumList.map((b) => b.id);
+      const totalBayar = belumList.reduce((a, b) => a + Number(b.upah ?? 0), 0);
+      await supabase
+        .from("absensi")
+        .update({ status_bayar: "lunas", ttd_pekerja: `${pek.nama} (TG)` })
+        .in("id", ids);
+      await supabase.from("pengeluaran").insert({
+        id: crypto.randomUUID(),
+        siklus_id: siklus.id,
+        tanggal: new Date().toISOString().slice(0, 10),
+        kategori: "tenaga_kerja",
+        barang_jasa: `Pelunasan Upah ${pek.nama} (${ids.length} catatan, ${metode})`,
+        total: totalBayar,
+        sumber_dana: "kas",
+        status_anggaran: "dalam_pagu",
+      });
+      await kirimPesan(
+        chatId,
+        `Lunas: ${pek.nama} (${ids.length} catatan) sebesar ${formatRp(totalBayar)} (${metode}).`,
+      );
+      return new Response("OK", { status: 200 });
+    }
+
     return new Response("OK", { status: 200 });
   } catch (err) {
     console.error("telegram-bot error:", err);

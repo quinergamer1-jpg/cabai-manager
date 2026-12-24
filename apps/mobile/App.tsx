@@ -22,6 +22,7 @@ import TutupSiklusScreen from "./src/screens/TutupSiklusScreen";
 import KhususScreen from "./src/screens/KhususScreen";
 import PengaturanScreen from "./src/screens/PengaturanScreen";
 import LogAuditScreen from "./src/screens/LogAuditScreen";
+import UtangPiutangScreen from "./src/screens/UtangPiutangScreen";
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
 
@@ -33,7 +34,7 @@ export default function App() {
   const [memuatSesi, setMemuatSesi] = useState(true);
   const [tab, setTab] = useState<TabKey>("beranda");
   const [subLainnya, setSubLainnya] = useState<
-    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log"
+    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang"
   >(null);
   const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
   const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
@@ -194,8 +195,15 @@ export default function App() {
           <LogAuditScreen onBack={() => setSubLainnya(null)} />
         )}
 
+        {tab === "lainnya" && subLainnya === "utang_piutang" && (
+          <UtangPiutangScreen onBack={() => setSubLainnya(null)} />
+        )}
+
         {tab === "lainnya" && subLainnya === null && (
           <View style={styles.stack}>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("utang_piutang")}>
+              <Text style={styles.menuCardText}>Utang & Piutang</Text>
+            </TouchableOpacity>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("petak")}>
               <Text style={styles.menuCardText}>Petak / Lahan</Text>
             </TouchableOpacity>

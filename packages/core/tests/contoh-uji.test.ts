@@ -15,6 +15,10 @@ import {
   simulasiSiklus,
   validasiPemakaianStok,
   validasiSetoran,
+  hitungHst,
+  formatWaktuWib,
+  hitungRincianPengeluaranOps,
+  hitungNotaPembelianProporsional,
 } from "../src/index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -103,5 +107,43 @@ describe("Rumus operasional: pembelian, stok, dan petikan", () => {
     assert.equal(saldo, 350);
     assert.equal(validasiPemakaianStok(saldo, 350).valid, true);
     assert.equal(validasiPemakaianStok(saldo, 400).valid, false);
+  });
+
+  it("menghitung HST dan memformat waktu WIB dengan benar", () => {
+    assert.equal(hitungHst("2026-12-01", "2026-12-24T02:00:00Z"), 23);
+    assert.equal(hitungHst("2026-12-25", "2026-12-24T02:00:00Z"), null);
+    assert.equal(hitungHst(null, "2026-12-24T02:00:00Z"), null);
+    assert.equal(formatWaktuWib("2026-12-24T02:07:00Z"), "24/12/2026 09:07 WIB");
+  });
+
+  it("menghitung rincian pengeluaran operasional tenaga kerja dan konsumsi", () => {
+    const res = hitungRincianPengeluaranOps({
+      jumlahPekerja: 3,
+      lamaHari: 1.5,
+      upahPerOrang: 55_000,
+      biayaTambahan: 45_000,
+    });
+    assert.equal(res.upahPerPekerja, 82_500);
+    assert.equal(res.totalUpah, 247_500);
+    assert.equal(res.biayaTambahan, 45_000);
+    assert.equal(res.grandTotal, 292_500);
+  });
+
+  it("membagi ongkir nota secara proporsional nilai produk dan menghitung biaya per ml/gr", () => {
+    const nota = hitungNotaPembelianProporsional(
+      [
+        { jumlahKemasan: 2, isiPerKemasan: 500, hargaPerKemasan: 100_000 }, // subtotal 200.000 (2/3)
+        { jumlahKemasan: 1, isiPerKemasan: 1000, hargaPerKemasan: 100_000 }, // subtotal 100.000 (1/3)
+      ],
+      30_000,
+    );
+    assert.equal(nota.totalSubtotal, 300_000);
+    assert.equal(nota.grandTotal, 330_000);
+    assert.equal(nota.items[0].ongkirProporsional, 20_000);
+    assert.equal(nota.items[0].total, 220_000);
+    assert.equal(nota.items[0].biayaPerIsi, 220); // 220.000 / 1000 ml
+    assert.equal(nota.items[1].ongkirProporsional, 10_000);
+    assert.equal(nota.items[1].total, 110_000);
+    assert.equal(nota.items[1].biayaPerIsi, 110); // 110.000 / 1000 gr
   });
 });

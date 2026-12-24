@@ -13,6 +13,14 @@ Mencatat pemupukan, kocor, semprot, dan kondisi tanaman, dengan input cepat.
 - Input cepat: tanggal hari ini, produk terakhir, dosis terakhir, cuaca terakhir.
 - Riwayat aplikasi: kartu per entri, filter jenis dan tanggal.
 - Form pengamatan: jenis, tingkat, petak, tindakan. Foto dikirim lewat Telegram.
+- Kamera pengamatan & kejadian (auto-stamp):
+  - Mengambil foto langsung dari kamera atau galeri, lalu menempelkan *watermark/overlay* di dalam gambar secara otomatis:
+    - Waktu kejadian (WIB, otomatis saat foto diambil)
+    - Lokasi (koordinat GPS + nama petak/lahan)
+    - HST (Hari Setelah Tanam, dihitung otomatis dari tanggal tanam siklus aktif)
+    - Masalah/kejadian pada gambar (jenis & tingkat, mis. hama/penyakit/pertumbuhan - ringan/sedang/berat)
+    - Catatan kejadian tambahan (opsional, diisi pengguna)
+  - Foto hasil *auto-stamp* langsung dikirim ke bot/grup Telegram terdaftar, dan `telegram_message_id` disimpan sebagai `bukti_ref` (foto tidak disimpan di Supabase).
 
 ## Aturan
 - Jumlah habis dikurangkan dari stok produk. Ditolak bila stok kurang.

@@ -56,6 +56,13 @@ interface CadanganRow {
   keterangan: string | null;
 }
 
+interface TalanganBelumRow {
+  id: string;
+  pemberi: string;
+  jumlah: number;
+  tujuan: string;
+}
+
 export default function PeriodeScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -63,6 +70,8 @@ export default function PeriodeScreen() {
   const [periodeList, setPeriodeList] = useState<PeriodeRow[]>([]);
   const [bagianList, setBagianList] = useState<BagianRow[]>([]);
   const [cadanganList, setCadanganList] = useState<CadanganRow[]>([]);
+  const [talanganBelumList, setTalanganBelumList] = useState<TalanganBelumRow[]>([]);
+  const [selectedTalanganId, setSelectedTalanganId] = useState<string | null>(null);
   const [saldoCadangan, setSaldoCadangan] = useState(0);
 
   // Modal buat rekap periode
@@ -93,7 +102,7 @@ export default function PeriodeScreen() {
       setSiklus(aktif);
       if (!aktif) return;
 
-      const [{ data: perData }, { data: cadData }] = await Promise.all([
+      const [{ data: perData }, { data: cadData }, { data: talData }] = await Promise.all([
         supabase
           .from("periode")
           .select(
@@ -107,10 +116,16 @@ export default function PeriodeScreen() {
           .eq("siklus_id", aktif.id)
           .order("created_at", { ascending: false })
           .limit(20),
+        supabase
+          .from("talangan")
+          .select("id, pemberi, jumlah, tujuan")
+          .eq("siklus_id", aktif.id)
+          .eq("status", "belum_lunas"),
       ]);
 
       setPeriodeList(perData ?? []);
       setCadanganList(cadData ?? []);
+      setTalanganBelumList(talData ?? []);
       setSaldoCadangan(Number(cadData?.[0]?.saldo_sesudah ?? 0));
 
       const perIds = (perData ?? []).map((p) => p.id);
@@ -138,7 +153,10 @@ export default function PeriodeScreen() {
     if (!siklus) return;
     const omzet = Number(omzetStr.replace(/\D/g, "") || "0");
     const biaya = Number(biayaStr.replace(/\D/g, "") || "0");
-    const kewajiban = Number(kewajibanStr.replace(/\D/g, "") || "0");
+    const talanganDipilih = talanganBelumList.find((t) => t.id === selectedTalanganId);
+    const kewajiban =
+      Number(kewajibanStr.replace(/\D/g, "") || "0") +
+      (talanganDipilih ? Number(talanganDipilih.jumlah) : 0);
 
     if (ditunda && !alasanTunda.trim()) {
       Alert.alert("Validasi", "Alasan penundaan wajib diisi (MoU Pasal 6 ayat 3).");
@@ -236,9 +254,23 @@ export default function PeriodeScreen() {
         }
       }
 
+      if (talanganDipilih) {
+        await supabase.from("talangan_pelunasan").insert({
+          id: makeUuid(),
+          talangan_id: talanganDipilih.id,
+          periode_id: perBaru.id,
+          jumlah: Number(talanganDipilih.jumlah),
+        });
+        await supabase
+          .from("talangan")
+          .update({ status: "lunas", tanggal_lunas: todayIso() })
+          .eq("id", talanganDipilih.id);
+      }
+
       setOmzetStr("");
       setBiayaStr("");
       setKewajibanStr("");
+      setSelectedTalanganId(null);
       setDitunda(false);
       setAlasanTunda("");
       setShowRekap(false);
@@ -457,6 +489,34 @@ export default function PeriodeScreen() {
               placeholder="0"
               keyboardType="numeric"
             />
+            {talanganBelumList.length > 0 ? (
+              <>
+                <Text style={styles.label}>Lunasi Talangan dari Kas Panen (opsional)</Text>
+                {talanganBelumList.map((t) => (
+                  <TouchableOpacity
+                    key={t.id}
+                    style={[
+                      styles.chip,
+                      selectedTalanganId === t.id && styles.chipActive,
+                      { marginBottom: 4 },
+                    ]}
+                    onPress={() =>
+                      setSelectedTalanganId((prev) => (prev === t.id ? null : t.id))
+                    }
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        selectedTalanganId === t.id && styles.chipTextActive,
+                      ]}
+                    >
+                      {selectedTalanganId === t.id ? "✓ " : ""}
+                      {t.pemberi}: {formatRupiah(Number(t.jumlah))} ({t.tujuan})
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </>
+            ) : null}
             <TouchableOpacity
               style={[styles.chip, ditunda && styles.chipActive, { marginTop: 8 }]}
               onPress={() => setDitunda((v) => !v)}

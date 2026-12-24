@@ -11,6 +11,7 @@ Mencatat pekerja, absensi, dan upah. Nama pekerja boleh dikosongkan.
 - Daftar pekerja: nama atau "Pekerja n" bila kosong.
 - Form hadir: pekerja (pilih dari daftar), tanggal, kegiatan, jumlah hari. Upah terisi dari upah default × jumlah hari.
 - Rekap per minggu: total hari dan total upah per pekerja.
+- Rincian di Pengeluaran Operasional: pilih kategori (olah lahan, sewa, ajir, pasang mulsa, pasang tali, dll.), pilih pekerja (multi-pilih), lama bekerja (hari), upah per orang, biaya rokok/makan, dan status bayar (`sudah` atau `belum`/tempo). Jika `belum`, otomatis tercatat sebagai utang upah per orang di menu Utang Piutang.
 
 ## Aturan
 - Upah = jumlah hari × upah harian.
