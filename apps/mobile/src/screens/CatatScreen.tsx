@@ -383,6 +383,10 @@ export default function CatatScreen({
       Alert.alert("Validasi", "Nama produk wajib diisi.");
       return;
     }
+    konfirmasiSimpan(
+      "Tambah Produk Baru",
+      `Nama: ${nama}\nSatuan: ${produkBaruSatuan.trim() || "pcs"}\nJenis: ${produkBaruJenis}`,
+      async () => {
     try {
       const { data, error } = await supabase
         .from("produk")
@@ -401,6 +405,8 @@ export default function CatatScreen({
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal menambah produk."));
     }
+      },
+    );
   }
 
   function tambahItemKeNota() {

@@ -108,6 +108,7 @@ Deno.serve(async (req) => {
       pbAllRows,
       piuRows,
       pbagiRows,
+      cadMutRows,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
       safe(supabase.from("kas_masuk").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
@@ -178,6 +179,15 @@ Deno.serve(async (req) => {
       ),
       safe(supabase.from("penjualan_piutang").select("pembeli, jumlah, status, jatuh_tempo, tanggal_bayar").eq("siklus_id", inv.siklus_id).order("created_at", { ascending: false })),
       safe(supabase.from("periode_bagian").select("pembayaran, bagian_laba").eq("investor_id", inv.id)),
+      safe(
+        supabase
+          .from("cadangan_mutasi")
+          .select("tanggal, jenis, jumlah, saldo_sesudah, keterangan")
+          .eq("siklus_id", inv.siklus_id)
+          .order("tanggal", { ascending: false })
+          .order("created_at", { ascending: false })
+          .limit(100),
+      ),
     ]);
 
     const mapMasuk = new Map<string, number>();
@@ -424,6 +434,13 @@ Deno.serve(async (req) => {
             luas_m2: p.luas_m2 != null ? Number(p.luas_m2) : null,
           })),
           talangan: talanganList,
+          cadangan_mutasi: (cadMutRows as any[]).map((m) => ({
+            tanggal: m.tanggal,
+            jenis: m.jenis,
+            jumlah: Number(m.jumlah),
+            saldo_sesudah: Number(m.saldo_sesudah),
+            keterangan: m.keterangan ?? "",
+          })),
         },
         analisis,
         grafik: { kas_per_bulan: kasPerBulan, petikan_per_grade: petikanPerGrade },

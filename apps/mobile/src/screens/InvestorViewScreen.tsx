@@ -100,6 +100,13 @@ interface InvestorData {
     pekerja: { nama: string; status: string; upah_default: number; upah_terbayar: number }[];
     petak: { nama: string; luas_m2: number | null }[];
     talangan: { tanggal: string; pemberi: string; jumlah: number; status: string; tujuan: string }[];
+    cadangan_mutasi: {
+      tanggal: string;
+      jenis: string;
+      jumlah: number;
+      saldo_sesudah: number;
+      keterangan: string;
+    }[];
   };
   analisis?: {
     pengeluaran_per_kategori: { kategori: string; total: number }[];
@@ -734,6 +741,24 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                   </Text>
                   <Text style={[styles.muted, { fontWeight: "700" }]}>
                     {formatRupiah(t.jumlah)} · {t.status === "lunas" ? "Lunas" : "Belum lunas"}
+                  </Text>
+                </View>
+              ))}
+            </Bagian>
+          ) : null}
+
+          {(data.transparansi.cadangan_mutasi ?? []).length > 0 ? (
+            <Bagian
+              judul={`🏦 Riwayat Dana Cadangan (${(data.transparansi.cadangan_mutasi ?? []).length})`}
+              ringkasan={`Saldo kini ${formatRupiah(data.posisi.saldo_cadangan)}`}
+            >
+              {(data.transparansi.cadangan_mutasi ?? []).map((m, i) => (
+                <View key={i} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    {m.tanggal} · {m.jenis === "masuk" ? "➕ Masuk" : "➖ Keluar"} · {m.keterangan || "-"}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {formatRupiah(m.jumlah)} · sisa {formatRupiah(m.saldo_sesudah)}
                   </Text>
                 </View>
               ))}
