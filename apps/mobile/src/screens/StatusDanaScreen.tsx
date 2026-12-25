@@ -19,7 +19,8 @@ interface SiklusRow {
   nama: string;
   kebutuhan_modal: number;
   aset_nilai: number;
-  tanggal_batas_setoran: string;
+  batas_status_dana: string;
+  persen_minimum_dana: number;
 }
 
 interface InvestorRow {
@@ -57,19 +58,15 @@ export default function StatusDanaScreen({ onBack }: { onBack: () => void }) {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<{
-        id: string;
-        nama: string;
-        kebutuhan_modal: number;
-        aset_nilai: number;
-        tanggal_batas_setoran: string;
-      }>("id, nama, kebutuhan_modal, aset_nilai, tanggal_batas_setoran");
+      const aktif = await fetchSiklusAktif<SiklusRow>(
+        "id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana",
+      );
       if (!aktif) {
         setSiklus(null);
         return;
       }
       setSiklus(aktif);
-      setTanggalBatas(aktif.tanggal_batas_setoran.slice(0, 10));
+      setTanggalBatas(aktif.batas_status_dana.slice(0, 10));
 
       const tunai = Number(aktif.kebutuhan_modal) - Number(aktif.aset_nilai);
       setKebutuhanTunai(tunai);
@@ -87,10 +84,14 @@ export default function StatusDanaScreen({ onBack }: { onBack: () => void }) {
       }
       setTotalTerkumpul(terkumpul);
 
-      // Hitung target minimal dari 75% (default)
-      const target = Math.round(tunai * 0.75);
+      // Persen minimum dari database (basis 10.000, mis. 7500 = 75%)
+      const persenDb = Number(aktif.persen_minimum_dana) / 100;
+      const persenTampil = String(persenDb).replace(/\.0+$/, "");
+      setPersenBatas(persenTampil);
+      setKoreksiPersen(persenTampil);
+
+      const target = Math.round((tunai * Number(aktif.persen_minimum_dana)) / 10000);
       setTargetMinimal(target);
-      setPersenBatas("75");
 
       const kurang = target - terkumpul;
       setSelisih(kurang);
@@ -120,10 +121,12 @@ export default function StatusDanaScreen({ onBack }: { onBack: () => void }) {
 
     setSaving(true);
     try {
+      const persenBps = Math.round(persen * 100);
       const { error } = await supabase
         .from("siklus")
         .update({
-          tanggal_batas_setoran: koreksiTanggal.trim(),
+          batas_status_dana: koreksiTanggal.trim(),
+          persen_minimum_dana: persenBps,
         })
         .eq("id", siklus.id);
       if (error) throw error;

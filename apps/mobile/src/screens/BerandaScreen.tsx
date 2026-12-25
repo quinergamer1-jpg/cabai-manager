@@ -141,18 +141,21 @@ export default function BerandaScreen({
         tanggal_mulai: string;
         kebutuhan_modal: number;
         aset_nilai: number;
-        tanggal_batas_setoran: string;
+        batas_status_dana: string;
       } | null = null;
 
+      const kolomSiklus = "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana";
       if (siklusId) {
         const { data: siklusList } = await supabase
           .from("siklus")
-          .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, tanggal_batas_setoran")
+          .select(kolomSiklus)
           .eq("id", siklusId)
+          .is("ditutup_at", null)
           .limit(1);
         s = siklusList?.[0] ?? null;
-      } else {
-        s = await fetchSiklusAktif("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, tanggal_batas_setoran");
+      }
+      if (!s) {
+        s = await fetchSiklusAktif(kolomSiklus);
       }
       if (s) setSiklusTerpilihId(s.id);
       if (!s) {
@@ -234,7 +237,7 @@ export default function BerandaScreen({
       const kebutuhanTunai = Number(s.kebutuhan_modal) - Number(s.aset_nilai);
       const targetMinimal = Math.round(kebutuhanTunai * 0.75);
       const selisihDana = targetMinimal - terkumpul;
-      const tanggalBatas = s.tanggal_batas_setoran.slice(0, 10);
+      const tanggalBatas = s.batas_status_dana.slice(0, 10);
       const todayStr = new Date().toISOString().slice(0, 10);
 
       let danaInvestorStatus: "cukup" | "kurang" | "telat" = "cukup";

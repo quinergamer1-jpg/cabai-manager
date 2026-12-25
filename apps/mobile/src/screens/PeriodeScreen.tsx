@@ -98,7 +98,7 @@ export default function PeriodeScreen() {
     setLoading(true);
     try {
       const aktif = await fetchSiklusAktif<SiklusRow>(
-        "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, jumlah_tanaman",
+        "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan",
       );
       setSiklus(aktif);
       if (!aktif) return;
