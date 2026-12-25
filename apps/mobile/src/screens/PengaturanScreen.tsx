@@ -19,6 +19,12 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
   const [pctCadangan, setPctCadangan] = useState("70");
   const [batasCadanganStr, setBatasCadanganStr] = useState("1.000.000");
 
+  // Pengaturan jadwal
+  const [jadwalKocor, setJadwalKocor] = useState("7");
+  const [jadwalSemprotDarurat, setJadwalSemprotDarurat] = useState("3");
+  const [jadwalSemprotNutrisi, setJadwalSemprotNutrisi] = useState("10");
+  const [jadwalPupukSusulan, setJadwalPupukSusulan] = useState("7");
+
   const muat = useCallback(async () => {
     setLoading(true);
     try {
@@ -34,6 +40,12 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         setSiklusId(s.id);
         setPctCadangan(String(Math.round(Number(s.pct_cadangan) / 100)));
         setBatasCadanganStr(formatInputRibuan(String(s.batas_cadangan)));
+        // TODO: Load jadwal dari database (tabel pengaturan atau kolom di siklus)
+        // Untuk MVP, gunakan default
+        setJadwalKocor("7");
+        setJadwalSemprotDarurat("3");
+        setJadwalSemprotNutrisi("10");
+        setJadwalPupukSusulan("7");
       }
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal memuat pengaturan."));
@@ -61,6 +73,9 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         .update({ pct_cadangan: pct * 100, batas_cadangan: batas })
         .eq("id", siklusId);
       if (error) throw error;
+
+      // TODO: Simpan jadwal ke database
+      // Untuk MVP, simpan di localStorage atau tabel pengaturan
       Alert.alert("Berhasil", "Pengaturan siklus diperbarui.");
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengaturan."));
@@ -101,6 +116,48 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           <Text style={styles.muted}>
             Pembagian laba tetap 40% pemilik modal : 60% pengelola (sesuai MoU).
           </Text>
+
+          <Text style={styles.sectionTitle}>Jadwal Aktivitas (hari setelah tanam)</Text>
+          <Text style={styles.label}>Kocor (hari)</Text>
+          <TextInput
+            style={styles.input}
+            value={jadwalKocor}
+            onChangeText={setJadwalKocor}
+            keyboardType="numeric"
+            placeholder="Contoh: 7"
+          />
+          <Text style={styles.muted}>Setiap {jadwalKocor} hari (default: 7)</Text>
+
+          <Text style={styles.label}>Semprot Darurat - Hama/Penyakit (hari)</Text>
+          <TextInput
+            style={styles.input}
+            value={jadwalSemprotDarurat}
+            onChangeText={setJadwalSemprotDarurat}
+            keyboardType="numeric"
+            placeholder="Contoh: 3"
+          />
+          <Text style={styles.muted}>Setiap {jadwalSemprotDarurat} hari (default: 3) - untuk kondisi gawat</Text>
+
+          <Text style={styles.label}>Semprot Nutrisi (hari)</Text>
+          <TextInput
+            style={styles.input}
+            value={jadwalSemprotNutrisi}
+            onChangeText={setJadwalSemprotNutrisi}
+            keyboardType="numeric"
+            placeholder="Contoh: 10"
+          />
+          <Text style={styles.muted}>Setiap {jadwalSemprotNutrisi} hari (default: 10)</Text>
+
+          <Text style={styles.label}>Pupuk Susulan (hari)</Text>
+          <TextInput
+            style={styles.input}
+            value={jadwalPupukSusulan}
+            onChangeText={setJadwalPupukSusulan}
+            keyboardType="numeric"
+            placeholder="Contoh: 7"
+          />
+          <Text style={styles.muted}>Setiap {jadwalPupukSusulan} hari (default: 7)</Text>
+
           <TouchableOpacity
             style={[styles.primaryBtn, { marginTop: 14 }]}
             onPress={simpan}
@@ -124,7 +181,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#E8F5E9",
   },
   backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 16 },
   card: {
     backgroundColor: "#FFFFFF",
     borderRadius: 12,

@@ -485,6 +485,26 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
       const { error } = await supabase.from("aplikasi").insert(rows);
       if (error) throw error;
 
+      // Catat ke pengingat_log untuk setiap jenis aktivitas
+      const jenisMap: Record<string, string> = {
+        semprot: "semprot_darurat",
+        kocor: "kocor",
+        pupuk_dasar: "pupuk_dasar",
+        pupuk_susulan: "pupuk_susulan",
+      };
+      const jenisPengingat = jenisMap[jenisAplikasi] || jenisAplikasi;
+
+      for (const item of daftarSimpan) {
+        await supabase.from("pengingat_log").insert({
+          siklus_id: siklusId,
+          tanggal: todayIso(),
+          jenis: jenisPengingat,
+          petak_id: appPetakId,
+          aktivitas_id: item.produkId ? null : null, // TODO: link ke aplikasi id
+          catatan: `Via CatatScreen - ${item.nama}`,
+        });
+      }
+
       const biayaLain = Number(appBiayaLainStr.replace(/\D/g, "") || "0");
       if (biayaLain > 0) {
         await supabase.from("pengeluaran").insert({

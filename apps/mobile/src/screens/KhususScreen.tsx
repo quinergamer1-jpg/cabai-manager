@@ -210,6 +210,16 @@ export default function KhususScreen({ onBack }: { onBack: () => void }) {
         </View>
       ) : (
         <>
+          <View style={styles.card}>
+            <Text style={styles.label}>Alur Dana Talangan (MoU 14)</Text>
+            <Text style={styles.muted}>
+              💡 <Text style={styles.bold}>Versi Modal Investasi:</Text> Investor menalangi biaya di awal sebelum perjanjian terbentuk, lalu masuk ke modal investasinya.
+            </Text>
+            <Text style={styles.muted}>
+              💡 <Text style={styles.bold}>Versi Pinjaman:</Text> Dibayar/dikembalikan dari hasil panen awal.
+            </Text>
+          </View>
+
           <TouchableOpacity style={styles.primaryBtn} onPress={() => setShowTalangan(true)}>
             <Text style={styles.primaryBtnText}>+ Catat Talangan (MoU 14)</Text>
           </TouchableOpacity>
@@ -224,6 +234,19 @@ export default function KhususScreen({ onBack }: { onBack: () => void }) {
               Tandai Gagal Total / Pembatalan
             </Text>
           </TouchableOpacity>
+
+          <View style={styles.card}>
+            <Text style={styles.label}>Alur Penghentian Panen / Gagal Total</Text>
+            <Text style={styles.muted}>
+              ⚠️ Keputusan ini mencatat keputusan resmi penghentian pupuk & semprot (MoU 8).
+            </Text>
+            <Text style={styles.muted}>
+              ⚠️ Status "Gagal Total" atau "Dibatalkan" akan mengubah status siklus dan memblokir input panen baru.
+            </Text>
+            <Text style={styles.muted}>
+              ⚠️ Catatan ini akan otomatis termasuk dalam PDF penutupan siklus.
+            </Text>
+          </View>
 
           <Text style={styles.sectionTitle}>Daftar Talangan ({talanganList.length})</Text>
           {talanganList.length === 0 ? (
@@ -406,6 +429,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
   value: { fontSize: 18, fontWeight: "600", color: "#212121" },
   muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  bold: { fontWeight: "700", color: "#212121" },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 12 },
   flexBtn: { flex: 1 },
   primaryBtn: {

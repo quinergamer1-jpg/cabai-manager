@@ -63,27 +63,28 @@ export default function InvestorViewScreen({ token }: { token: string }) {
       <View style={styles.card}>
         <Text style={styles.label}>Investor</Text>
         <Text style={styles.valueBig}>{data.investor.nama}</Text>
+        <View style={styles.statusBadge}>
+          <Text style={styles.statusBadgeText}>
+            Porsi: {formatPersenBps(data.posisi.porsi_bps)} ({data.posisi.sementara ? "sementara" : "final"})
+          </Text>
+        </View>
         <Text style={styles.muted}>
-          Porsi Anda: {formatPersenBps(data.posisi.porsi_bps)} (
-          {data.posisi.sementara ? "sementara" : "final"})
-        </Text>
-        <Text style={styles.muted}>
-          Setoran Anda: {formatRupiah(data.posisi.setoran_sendiri)}
+          💰 Setoran Anda: {formatRupiah(data.posisi.setoran_sendiri)}
         </Text>
       </View>
 
       <View style={styles.card}>
         <Text style={styles.label}>Posisi Proyek</Text>
         <Text style={styles.muted}>
-          Total setoran semua investor: {formatRupiah(data.posisi.total_setoran_proyek)}
+          💵 Total setoran semua investor: {formatRupiah(data.posisi.total_setoran_proyek)}
         </Text>
         <Text style={styles.muted}>
-          Saldo dana pemeliharaan: {formatRupiah(data.posisi.saldo_cadangan)}
+          💳 Saldo dana pemeliharaan: {formatRupiah(data.posisi.saldo_cadangan)}
         </Text>
         <Text style={styles.muted}>
-          Modal kembali: {formatRupiah(data.posisi.modal_kembali)}
+          🔄 Modal kembali: {formatRupiah(data.posisi.modal_kembali)}
         </Text>
-        <Text style={styles.muted}>Sisa modal: {formatRupiah(data.posisi.sisa_modal)}</Text>
+        <Text style={styles.muted}>💎 Sisa modal: {formatRupiah(data.posisi.sisa_modal)}</Text>
       </View>
 
       <View style={styles.card}>
@@ -92,9 +93,14 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           <Text style={styles.muted}>Belum ada setoran tercatat.</Text>
         ) : (
           data.setoran_sendiri.map((s, i) => (
-            <Text key={i} style={styles.muted}>
-              Tahap {s.tahap} · {s.tanggal} · {formatRupiah(Number(s.jumlah))} ({s.cara_bayar})
-            </Text>
+            <View key={i} style={styles.rowItem}>
+              <Text style={styles.muted}>
+                Tahap {s.tahap} · {s.tanggal}
+              </Text>
+              <Text style={styles.muted}>
+                {formatRupiah(Number(s.jumlah))} ({s.cara_bayar})
+              </Text>
+            </View>
           ))
         )}
       </View>
@@ -105,9 +111,14 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           <Text style={styles.muted}>Belum ada petikan.</Text>
         ) : (
           data.petikan_terakhir.map((p, i) => (
-            <Text key={i} style={styles.muted}>
-              {p.tanggal} · {p.kg} kg · {formatRupiah(Number(p.omzet))}
-            </Text>
+            <View key={i} style={styles.rowItem}>
+              <Text style={styles.muted}>
+                📅 {p.tanggal}
+              </Text>
+              <Text style={styles.muted}>
+                ⚖ {p.kg} kg · 💰 {formatRupiah(Number(p.omzet))}
+              </Text>
+            </View>
           ))
         )}
       </View>
@@ -133,5 +144,25 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, color: "#616161", fontWeight: "600" },
   valueBig: { fontSize: 22, fontWeight: "700", color: "#212121" },
   muted: { fontSize: 14, color: "#424242" },
+  statusBadge: {
+    backgroundColor: "#E8F5E9",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginTop: 8,
+    alignSelf: "flex-start",
+  },
+  statusBadgeText: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#1B5E20",
+  },
+  rowItem: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "#E0E0E0",
+    gap: 4,
+  },
   error: { fontSize: 16, color: "#C62828", textAlign: "center" },
 });

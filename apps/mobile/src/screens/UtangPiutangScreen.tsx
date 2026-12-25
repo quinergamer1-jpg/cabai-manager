@@ -58,6 +58,14 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
   const [sumberDana, setSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
   const [cariPekerja, setCariPekerja] = useState("");
 
+  // Helper untuk filter 7 hari terakhir
+  function filter7HariTerakhir(items: UpahItem[]): UpahItem[] {
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 86400000);
+    const weekAgoStr = weekAgo.toISOString().slice(0, 10);
+    return items.filter((u) => u.tanggal >= weekAgoStr);
+  }
+
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
@@ -224,14 +232,30 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
           ) : (
             piutang.map((p) => (
               <View key={p.id} style={styles.card}>
-                <Text style={styles.value}>
-                  {p.pembeli} · {formatRupiah(Number(p.jumlah))}
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={styles.value}>
+                    {p.pembeli}
+                  </Text>
+                  <View style={[
+                    styles.statusBadge,
+                    p.status === "lunas" ? styles.statusLunas : styles.statusBelum
+                  ]}>
+                    <Text style={[
+                      styles.statusText,
+                      p.status === "lunas" ? styles.statusTextLunas : styles.statusTextBelum
+                    ]}>
+                      {p.status === "lunas" ? "LUNAS" : "BELUM"}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.muted}>
+                  💰 {formatRupiah(Number(p.jumlah))}
                 </Text>
                 <Text style={styles.muted}>
-                  Status: {p.status === "lunas" ? `Lunas (${p.tanggal_bayar ?? "-"})` : "Belum dibayar"}
+                  {p.status === "lunas" ? `✅ Lunas pada ${p.tanggal_bayar ?? "-"}` : "⏳ Belum dibayar"}
                 </Text>
                 {p.status === "belum" ? (
-                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 8 }]} onPress={() => lunasiPiutang(p.id)}>
+                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => lunasiPiutang(p.id)}>
                     <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -284,50 +308,103 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
 
             return daftarPerOrang.map((org) => (
               <View key={org.nama} style={styles.card}>
-                <Text style={styles.value}>
-                  {org.nama} ·{" "}
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={styles.value}>
+                    {org.nama}
+                  </Text>
+                  <View style={[
+                    styles.statusBadge,
+                    org.totalBelum > 0 ? styles.statusBelum : styles.statusLunas
+                  ]}>
+                    <Text style={[
+                      styles.statusText,
+                      org.totalBelum > 0 ? styles.statusTextBelum : styles.statusTextLunas
+                    ]}>
+                      {org.totalBelum > 0 ? "BELUM" : "LUNAS"}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.muted}>
                   {org.totalBelum > 0
-                    ? `Belum dibayar: ${formatRupiah(org.totalBelum)} (${org.jmlBelum} catatan)`
-                    : "Semua Lunas"}
+                    ? `💰 Belum dibayar: ${formatRupiah(org.totalBelum)} (${org.jmlBelum} catatan)`
+                    : "✅ Semua catatan sudah lunas"}
                 </Text>
                 {org.jmlBelum > 1 ? (
-                  <TouchableOpacity
-                    style={[styles.secondaryBtn, { marginTop: 8, backgroundColor: "#E8F5E9" }]}
-                    onPress={() => {
-                      const belumItems = org.items.filter((x) => x.status_bayar === "belum");
-                      setTtdInput(org.nama);
-                      setTtdTarget(null);
-                      setTtdBulkItems(belumItems);
-                    }}
-                  >
-                    <Text style={styles.secondaryBtnText}>
-                      Lunasi Semua ({formatRupiah(org.totalBelum)}) & Konfirmasi TTD
-                    </Text>
-                  </TouchableOpacity>
+                  <>
+                    <TouchableOpacity
+                      style={[styles.secondaryBtn, { marginTop: 8, backgroundColor: "#E8F5E9" }]}
+                      onPress={() => {
+                        const belumItems = org.items.filter((x) => x.status_bayar === "belum");
+                        setTtdInput(org.nama);
+                        setTtdTarget(null);
+                        setTtdBulkItems(belumItems);
+                      }}
+                    >
+                      <Text style={styles.secondaryBtnText}>
+                        Lunasi Semua ({formatRupiah(org.totalBelum)}) & Konfirmasi TTD
+                      </Text>
+                    </TouchableOpacity>
+                    {(() => {
+                      const belum7Hari = filter7HariTerakhir(org.items.filter((x) => x.status_bayar === "belum"));
+                      if (belum7Hari.length >= 2) {
+                        const total7Hari = belum7Hari.reduce((a, b) => a + b.upah, 0);
+                        return (
+                          <TouchableOpacity
+                            style={[styles.secondaryBtn, { marginTop: 6, backgroundColor: "#FFF3E0", borderColor: "#FF9800" }]}
+                            onPress={() => {
+                              setTtdInput(org.nama);
+                              setTtdTarget(null);
+                              setTtdBulkItems(belum7Hari);
+                            }}
+                          >
+                            <Text style={[styles.secondaryBtnText, { color: "#E65100" }]}>
+                              Lunasi 7 Hari Terakhir ({formatRupiah(total7Hari)}) & Konfirmasi TTD
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </>
                 ) : null}
                 {org.items.map((u) => (
                   <View
                     key={u.id}
                     style={{
-                      marginTop: 8,
-                      paddingTop: 8,
+                      marginTop: 12,
+                      paddingTop: 12,
                       borderTopWidth: 1,
-                      borderTopColor: "#EEEEEE",
+                      borderTopColor: "#E0E0E0",
+                      gap: 6,
                     }}
                   >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Text style={styles.muted}>
+                        📅 {u.tanggal}
+                      </Text>
+                      <View style={[
+                        styles.statusBadgeSmall,
+                        u.status_bayar === "lunas" ? styles.statusLunas : styles.statusBelum
+                      ]}>
+                        <Text style={[
+                          styles.statusTextSmall,
+                          u.status_bayar === "lunas" ? styles.statusTextLunas : styles.statusTextBelum
+                        ]}>
+                          {u.status_bayar === "lunas" ? "LUNAS" : "BELUM"}
+                        </Text>
+                      </View>
+                    </View>
                     <Text style={styles.muted}>
-                      {u.tanggal} · {u.kegiatan ?? "-"} ({u.jumlah_hari} hari) ·{" "}
-                      {formatRupiah(u.upah)} ·{" "}
-                      {u.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
+                      🛠 {u.kegiatan ?? "-"} · ⏱ {u.jumlah_hari} hari · 💰 {formatRupiah(u.upah)}
                     </Text>
                     {u.ttd_pekerja ? (
-                      <Text style={[styles.muted, { color: "#1B5E20" }]}>
-                        TTD/Bukti: {u.ttd_pekerja}
+                      <Text style={[styles.muted, { color: "#1B5E20", fontStyle: "italic" }]}>
+                        ✍️ TTD/Bukti: {u.ttd_pekerja}
                       </Text>
                     ) : null}
                     {u.status_bayar === "belum" ? (
                       <TouchableOpacity
-                        style={[styles.secondaryBtn, { marginTop: 6 }]}
+                        style={[styles.secondaryBtn, { marginTop: 8 }]}
                         onPress={() => {
                           setTtdInput(u.pekerjaNama);
                           setTtdTarget(u);
@@ -348,15 +425,33 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
           ) : (
             talangan.map((t) => (
               <View key={t.id} style={styles.card}>
-                <Text style={styles.value}>
-                  {t.pemberi} · {formatRupiah(Number(t.jumlah))}
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={styles.value}>
+                    {t.pemberi}
+                  </Text>
+                  <View style={[
+                    styles.statusBadge,
+                    t.status === "lunas" ? styles.statusLunas : styles.statusBelum
+                  ]}>
+                    <Text style={[
+                      styles.statusText,
+                      t.status === "lunas" ? styles.statusTextLunas : styles.statusTextBelum
+                    ]}>
+                      {t.status === "lunas" ? "LUNAS" : "BELUM"}
+                    </Text>
+                  </View>
+                </View>
+                <Text style={styles.muted}>
+                  💰 {formatRupiah(Number(t.jumlah))}
                 </Text>
                 <Text style={styles.muted}>
-                  {t.tanggal} · {t.tujuan} ·{" "}
-                  {t.status === "lunas" ? `Lunas (${t.tanggal_lunas ?? "-"})` : "Belum lunas"}
+                  📅 {t.tanggal} · 🎯 {t.tujuan}
+                </Text>
+                <Text style={styles.muted}>
+                  {t.status === "lunas" ? `✅ Lunas pada ${t.tanggal_lunas ?? "-"}` : "⏳ Belum lunas"}
                 </Text>
                 {t.status === "belum_lunas" ? (
-                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 8 }]} onPress={() => lunasiTalangan(t.id)}>
+                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => lunasiTalangan(t.id)}>
                     <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -522,4 +617,24 @@ const styles = StyleSheet.create({
     fontSize: 16,
     backgroundColor: "#FAFAFA",
   },
+  statusBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 6,
+    minWidth: 60,
+    alignItems: "center",
+  },
+  statusBadgeSmall: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    minWidth: 50,
+    alignItems: "center",
+  },
+  statusLunas: { backgroundColor: "#E8F5E9" },
+  statusBelum: { backgroundColor: "#FFEBEE" },
+  statusText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+  statusTextSmall: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
+  statusTextLunas: { color: "#2E7D32" },
+  statusTextBelum: { color: "#C62828" },
 });

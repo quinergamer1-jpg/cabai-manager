@@ -14,7 +14,11 @@ import { getErrMsg } from "../lib/utils";
 interface AuditRow {
   id: number;
   tabel: string;
+  record_id: string;
   aksi: string;
+  sebelum: any;
+  sesudah: any;
+  oleh: string | null;
   waktu: string;
 }
 
@@ -28,7 +32,7 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
     try {
       const { data, error } = await supabase
         .from("audit_log")
-        .select("id, tabel, aksi, waktu")
+        .select("id, tabel, record_id, aksi, sebelum, sesudah, oleh, waktu")
         .order("waktu", { ascending: false })
         .limit(50);
       if (error) throw error;
@@ -45,8 +49,13 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
   }, [muat]);
 
   function eksporCsv() {
-    const header = "id;tabel;aksi;waktu";
-    const rows = logs.map((l) => `${l.id};${l.tabel};${l.aksi};${l.waktu}`);
+    const header = "ID;Tabel;Record ID;Aksi;Sebelum;Sesudah;Oleh;Waktu";
+    const rows = logs.map((l) =>
+      `${l.id};${l.tabel};${l.record_id};${l.aksi};` +
+      `${JSON.stringify(l.sebelum ?? {}).replace(/;/g, ",")};` +
+      `${JSON.stringify(l.sesudah ?? {}).replace(/;/g, ",")};` +
+      `${l.oleh ?? "-"};${l.waktu}`
+    );
     const isi = [header, ...rows].join("\n");
     if (Platform.OS === "web" && typeof document !== "undefined") {
       const blob = new Blob([isi], { type: "text/csv;charset=utf-8;" });
@@ -68,6 +77,22 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
       </TouchableOpacity>
       <Text style={styles.sectionTitle}>Log Audit & Ekspor CSV</Text>
 
+      <View style={styles.card}>
+        <Text style={styles.label}>Yang diaudit:</Text>
+        <Text style={styles.muted}>
+          • Semua perubahan data (create, update, soft_delete)
+        </Text>
+        <Text style={styles.muted}>
+          • Penguncian siklus dan perubahan peran
+        </Text>
+        <Text style={styles.muted}>
+          • Koreksi data (entry pembalik)
+        </Text>
+        <Text style={styles.muted}>
+          • Data sebelum dan sesudah tersimpan untuk transparansi
+        </Text>
+      </View>
+
       <TouchableOpacity style={styles.primaryBtn} onPress={eksporCsv}>
         <Text style={styles.primaryBtnText}>Ekspor CSV (pemisah ;)</Text>
       </TouchableOpacity>
@@ -88,14 +113,41 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
           <Text style={styles.muted}>Belum ada catatan log audit.</Text>
         </View>
       ) : (
-        logs.map((l) => (
-          <View key={l.id} style={styles.card}>
-            <Text style={styles.value}>
-              {l.tabel} · {l.aksi}
-            </Text>
-            <Text style={styles.muted}>{l.waktu}</Text>
-          </View>
-        ))
+        <>
+          <Text style={styles.label}>
+            {logs.length} catatan terakhir (urut dari terbaru)
+          </Text>
+          {logs.map((l) => (
+            <View key={l.id} style={styles.card}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={styles.value}>
+                  {l.tabel}
+                </Text>
+                <View style={[
+                  styles.aksiBadge,
+                  l.aksi === "create" ? styles.aksiCreate :
+                  l.aksi === "update" ? styles.aksiUpdate :
+                  l.aksi === "soft_delete" ? styles.aksiDelete :
+                  l.aksi === "kunci" ? styles.aksiKunci :
+                  styles.aksiLain
+                ]}>
+                  <Text style={styles.aksiText}>{l.aksi.toUpperCase()}</Text>
+                </View>
+              </View>
+              <Text style={styles.muted}>
+                📅 {l.waktu}
+              </Text>
+              <Text style={styles.muted}>
+                🔑 ID: {l.record_id}
+              </Text>
+              {l.oleh ? (
+                <Text style={styles.muted}>
+                  👤 Oleh: {l.oleh}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </>
       )}
     </View>
   );
@@ -122,6 +174,19 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, color: "#616161", fontWeight: "600" },
   value: { fontSize: 16, fontWeight: "600", color: "#212121" },
   muted: { fontSize: 13, color: "#757575", marginTop: 4 },
+  aksiBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 4,
+    minWidth: 50,
+    alignItems: "center",
+  },
+  aksiCreate: { backgroundColor: "#E8F5E9" },
+  aksiUpdate: { backgroundColor: "#FFF3E0" },
+  aksiDelete: { backgroundColor: "#FFEBEE" },
+  aksiKunci: { backgroundColor: "#E3F2FD" },
+  aksiLain: { backgroundColor: "#F5F5F5" },
+  aksiText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5, color: "#424242" },
   primaryBtn: {
     minHeight: 48,
     backgroundColor: "#2E7D32",

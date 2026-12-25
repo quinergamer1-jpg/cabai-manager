@@ -325,8 +325,9 @@ Deno.serve(async (req) => {
     if ((cmd === "/semprot" || cmd === "/kocor" || cmd === "/pupuk") && terdaftar.peran !== "investor") {
       const namaCari = parts[1];
       const jumlah = parseAngka(parts[2] ?? "");
+      const petakCari = parts[3] ?? ""; // Parameter petak (opsional)
       if (!namaCari || !Number.isFinite(jumlah) || jumlah <= 0) {
-        await kirimPesan(chatId, `Format: ${cmd} <produk> <jumlah_habis>`);
+        await kirimPesan(chatId, `Format: ${cmd} <produk> <jumlah_habis> [petak]`);
         return new Response("OK", { status: 200 });
       }
       const daftar = await getStokMap(siklus.id);
@@ -339,6 +340,27 @@ Deno.serve(async (req) => {
         await kirimPesan(chatId, `Ditolak: stok ${prod.nama} hanya ${prod.stok} ${prod.satuan_default}.`);
         return new Response("OK", { status: 200 });
       }
+
+      // Cari petak jika parameter petak diberikan
+      let petakId: string | null = null;
+      let petakNama = "";
+      if (petakCari) {
+        const { data: petakList } = await supabase
+          .from("petak")
+          .select("id, nama")
+          .eq("siklus_id", siklus.id)
+          .is("deleted_at", null);
+        const petak = (petakList ?? []).find((p) =>
+          p.nama.toLowerCase().includes(petakCari.toLowerCase())
+        );
+        if (petak) {
+          petakId = petak.id;
+          petakNama = petak.nama;
+        } else {
+          await kirimPesan(chatId, `Petak "${petakCari}" tidak ditemukan. Tanpa petak akan dicatat.`);
+        }
+      }
+
       const jenis = cmd === "/semprot" ? "semprot" : cmd === "/kocor" ? "kocor" : "pupuk_susulan";
       await supabase.from("aplikasi").insert({
         id: crypto.randomUUID(),
@@ -346,13 +368,14 @@ Deno.serve(async (req) => {
         tanggal: new Date().toISOString().slice(0, 10),
         jenis,
         produk_id: prod.id,
+        petak_id: petakId,
         jumlah_habis: jumlah,
         cuaca: "cerah",
-        catatan: `Via Telegram (${terdaftar.nama})`,
+        catatan: `Via Telegram (${terdaftar.nama})${petakNama ? ` - Petak: ${petakNama}` : ""}`,
       });
       await kirimPesan(
         chatId,
-        `Tercatat: ${jenis} ${prod.nama} ${jumlah} ${prod.satuan_default}. Sisa stok ${Number((prod.stok - jumlah).toFixed(3))} ${prod.satuan_default}.`,
+        `Tercatat: ${jenis} ${prod.nama} ${jumlah} ${prod.satuan_default}${petakNama ? ` di ${petakNama}` : ""}. Sisa stok ${Number((prod.stok - jumlah).toFixed(3))} ${prod.satuan_default}.`,
       );
       return new Response("OK", { status: 200 });
     }

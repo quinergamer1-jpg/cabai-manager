@@ -1,0 +1,449 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { formatInputRibuan, formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import { fetchSiklusAktif } from "../lib/siklusAktif";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+
+interface SiklusRow {
+  id: string;
+  nama: string;
+  kebutuhan_modal: number;
+  aset_nilai: number;
+  tanggal_batas_setoran: string;
+}
+
+interface InvestorRow {
+  id: string;
+  nama: string;
+}
+
+interface SetoranRow {
+  investor_id: string;
+  jumlah: number;
+}
+
+export default function StatusDanaScreen({ onBack }: { onBack: () => void }) {
+  const [loading, setLoading] = useState(true);
+  const [siklus, setSiklus] = useState<SiklusRow | null>(null);
+  const [persenBatas, setPersenBatas] = useState("75");
+  const [tanggalBatas, setTanggalBatas] = useState("");
+  const [totalTerkumpul, setTotalTerkumpul] = useState(0);
+  const [kebutuhanTunai, setKebutuhanTunai] = useState(0);
+  const [targetMinimal, setTargetMinimal] = useState(0);
+  const [statusDana, setStatusDana] = useState<"cukup" | "kurang">("cukup");
+  const [selisih, setSelisih] = useState(0);
+
+  // Modal koreksi batas
+  const [showKoreksi, setShowKoreksi] = useState(false);
+  const [koreksiPersen, setKoreksiPersen] = useState("");
+  const [koreksiTanggal, setKoreksiTanggal] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  // Modal keputusan jika kurang
+  const [showKeputusan, setShowKeputusan] = useState(false);
+  const [keputusan, setKeputusan] = useState<"lanjut" | "ubah_jadwal" | "batalkan">("lanjut");
+  const [alasanKeputusan, setAlasanKeputusan] = useState("");
+
+  const muatData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const aktif = await fetchSiklusAktif<{
+        id: string;
+        nama: string;
+        kebutuhan_modal: number;
+        aset_nilai: number;
+        tanggal_batas_setoran: string;
+      }>("id, nama, kebutuhan_modal, aset_nilai, tanggal_batas_setoran");
+      if (!aktif) {
+        setSiklus(null);
+        return;
+      }
+      setSiklus(aktif);
+      setTanggalBatas(aktif.tanggal_batas_setoran.slice(0, 10));
+
+      const tunai = Number(aktif.kebutuhan_modal) - Number(aktif.aset_nilai);
+      setKebutuhanTunai(tunai);
+
+      const { data: invs } = await supabase
+        .from("investor")
+        .select("id")
+        .eq("siklus_id", aktif.id)
+        .is("deleted_at", null);
+      const ids = (invs ?? []).map((i) => i.id);
+      let terkumpul = 0;
+      if (ids.length > 0) {
+        const { data: sets } = await supabase.from("setoran").select("investor_id, jumlah").in("investor_id", ids);
+        terkumpul = (sets ?? []).reduce((a, s) => a + Number(s.jumlah), 0);
+      }
+      setTotalTerkumpul(terkumpul);
+
+      // Hitung target minimal dari 75% (default)
+      const target = Math.round(tunai * 0.75);
+      setTargetMinimal(target);
+      setPersenBatas("75");
+
+      const kurang = target - terkumpul;
+      setSelisih(kurang);
+      setStatusDana(terkumpul >= target ? "cukup" : "kurang");
+    } catch (e) {
+      Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat status dana."));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    muatData();
+  }, [muatData]);
+
+  async function simpanKoreksi() {
+    if (!siklus) return;
+    const persen = Number(koreksiPersen.replace(",", "."));
+    if (!Number.isFinite(persen) || persen <= 0 || persen > 100) {
+      Alert.alert("Validasi", "Persentase harus antara 1-100.");
+      return;
+    }
+    if (!koreksiTanggal.trim()) {
+      Alert.alert("Validasi", "Tanggal batas wajib diisi.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const { error } = await supabase
+        .from("siklus")
+        .update({
+          tanggal_batas_setoran: koreksiTanggal.trim(),
+        })
+        .eq("id", siklus.id);
+      if (error) throw error;
+
+      setPersenBatas(koreksiPersen);
+      setTanggalBatas(koreksiTanggal.trim());
+      const targetBaru = Math.round(kebutuhanTunai * (persen / 100));
+      setTargetMinimal(targetBaru);
+      setSelisih(targetBaru - totalTerkumpul);
+      setStatusDana(totalTerkumpul >= targetBaru ? "cukup" : "kurang");
+
+      setShowKoreksi(false);
+      Alert.alert("Berhasil", "Batas dana berhasil dikoreksi.");
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan koreksi."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function simpanKeputusan() {
+    if (!siklus) return;
+    if (!alasanKeputusan.trim()) {
+      Alert.alert("Validasi", "Alasan keputusan wajib diisi.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      await supabase.from("penghentian").insert({
+        id: makeUuid(),
+        siklus_id: siklus.id,
+        tanggal: todayIso(),
+        keputusan: keputusan === "ubah_jadwal" ? "hentikan" : keputusan,
+        alasan: alasanKeputusan.trim(),
+        dibuat_oleh: penggunaId,
+      });
+
+      setShowKeputusan(false);
+      Alert.alert("Tercatat", "Keputusan telah dicatat.");
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat keputusan."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#1B5E20" />
+        <Text style={styles.muted}>Memuat status dana...</Text>
+      </View>
+    );
+  }
+
+  if (!siklus) {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.value}>Belum ada siklus aktif.</Text>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.stack}>
+      <TouchableOpacity style={styles.backBtn} onPress={onBack}>
+        <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
+      </TouchableOpacity>
+
+      <Text style={styles.sectionTitle}>Status Dana (MoU 4)</Text>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Siklus aktif</Text>
+        <Text style={styles.value}>{siklus.nama}</Text>
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <View style={styles.col}>
+            <Text style={styles.label}>Kebutuhan tunai</Text>
+            <Text style={styles.value}>{formatRupiah(kebutuhanTunai)}</Text>
+          </View>
+          <View style={styles.col}>
+            <Text style={styles.label}>Terkumpul</Text>
+            <Text style={styles.value}>{formatRupiah(totalTerkumpul)}</Text>
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.card}>
+        <View style={styles.row}>
+          <View style={styles.col}>
+            <Text style={styles.label}>Target minimal</Text>
+            <Text style={styles.value}>{formatRupiah(targetMinimal)}</Text>
+            <Text style={styles.muted}>{persenBatas}% dari kebutuhan tunai</Text>
+          </View>
+          <View style={styles.col}>
+            <Text style={styles.label}>Tanggal batas</Text>
+            <Text style={styles.value}>{tanggalBatas}</Text>
+          </View>
+        </View>
+        <TouchableOpacity
+          style={[styles.secondaryBtn, { marginTop: 12 }]}
+          onPress={() => {
+            setKoreksiPersen(persenBatas);
+            setKoreksiTanggal(tanggalBatas);
+            setShowKoreksi(true);
+          }}
+        >
+          <Text style={styles.secondaryBtnText}>Koreksi Batas</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: statusDana === "cukup" ? "#E8F5E9" : "#FFEBEE", borderColor: statusDana === "cukup" ? "#2E7D32" : "#C62828" },
+        ]}
+      >
+        <Text style={[styles.statusTitle, { color: statusDana === "cukup" ? "#1B5E20" : "#C62828" }]}>
+          {statusDana === "cukup" ? "✅ DANA CUKUP" : "⚠️ DANA KURANG"}
+        </Text>
+        {statusDana === "kurang" ? (
+          <>
+            <Text style={styles.muted}>
+              Kekurangan: {formatRupiah(selisih)}
+            </Text>
+            <Text style={styles.muted}>
+              Hingga tanggal batas: {tanggalBatas}
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 12, backgroundColor: "#C62828" }]}
+              onPress={() => setShowKeputusan(true)}
+            >
+              <Text style={styles.primaryBtnText}>Ambil Keputusan</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <Text style={styles.muted}>
+            Status dana memenuhi target minimal.
+          </Text>
+        )}
+      </View>
+
+      {/* Modal Koreksi Batas */}
+      <Modal visible={showKoreksi} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Koreksi Batas Dana</Text>
+            <Text style={styles.label}>Persentase target (%)</Text>
+            <TextInput
+              style={styles.input}
+              value={koreksiPersen}
+              onChangeText={(t) => setKoreksiPersen(formatInputRibuan(t))}
+              placeholder="Contoh: 75"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Tanggal batas setoran</Text>
+            <TextInput
+              style={styles.input}
+              value={koreksiTanggal}
+              onChangeText={setKoreksiTanggal}
+              placeholder="YYYY-MM-DD"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowKoreksi(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanKoreksi}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Keputusan */}
+      <Modal visible={showKeputusan} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Keputusan Dana Kurang</Text>
+            <Text style={styles.muted}>
+              Dana belum mencapai target minimal. Ambil keputusan sesuai MoU 4.
+            </Text>
+            <View style={styles.chipRow}>
+              {(["lanjut", "ubah_jadwal", "batalkan"] as const).map((k) => (
+                <TouchableOpacity
+                  key={k}
+                  style={[styles.chip, keputusan === k && styles.chipActive]}
+                  onPress={() => setKeputusan(k)}
+                >
+                  <Text style={[styles.chipText, keputusan === k && styles.chipTextActive]}>
+                    {k === "lanjut" ? "Lanjut tanpa perubahan" : k === "ubah_jadwal" ? "Ubah jadwal" : "Batalkan"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Alasan keputusan</Text>
+            <TextInput
+              style={styles.input}
+              value={alasanKeputusan}
+              onChangeText={setAlasanKeputusan}
+              placeholder="Catatan alasan keputusan..."
+              multiline
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowKeputusan(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn, { backgroundColor: "#C62828" }]}
+                onPress={simpanKeputusan}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan Keputusan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  stack: { gap: 12 },
+  center: { padding: 32, alignItems: "center", gap: 8 },
+  backBtn: {
+    alignSelf: "flex-start",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: "#E8F5E9",
+  },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+  },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
+  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
+  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
+  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  row: { flexDirection: "row", justifyContent: "space-between" },
+  col: { flex: 1 },
+  statusTitle: { fontSize: 16, fontWeight: "700", marginBottom: 8 },
+  primaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#2E7D32",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: center",
+  },
+  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  secondaryBtn: {
+    minHeight: 48,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#2E7D32",
+    alignItems: "center",
+    justifyContent: center",
+  },
+  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  cancelBtn: {
+    minHeight: 48,
+    backgroundColor: "#EEEEEE",
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: center",
+  },
+  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "center",
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    gap: 4,
+  },
+  input: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    backgroundColor: "#FAFAFA",
+  },
+  rowBtns: { flexDirection: "row", gap: 10, marginTop: 12 },
+  flexBtn: { flex: 1 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    backgroundColor: "#FFFFFF",
+  },
+  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
+  chipText: { fontSize: 14, color: "#424242" },
+  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+});

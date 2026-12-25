@@ -403,16 +403,33 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
             }
             return filteredAbs.map((a) => (
               <View key={a.id} style={styles.card}>
-                <Text style={styles.value}>
-                  {pekerjaMap.get(a.pekerja_id) ?? "Pekerja"} · {a.jumlah_hari} hari
-                </Text>
-                <Text style={styles.muted}>
-                  {a.tanggal} · {a.kegiatan ?? "-"} · {formatRupiah(Number(a.upah))} ·{" "}
-                  {a.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
-                </Text>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={styles.value}>
+                    {pekerjaMap.get(a.pekerja_id) ?? "Pekerja"}
+                  </Text>
+                  <View style={[
+                    styles.statusBadge,
+                    a.status_bayar === "lunas" ? styles.statusLunas : styles.statusBelum
+                  ]}>
+                    <Text style={[
+                      styles.statusText,
+                      a.status_bayar === "lunas" ? styles.statusTextLunas : styles.statusTextBelum
+                    ]}>
+                      {a.status_bayar === "lunas" ? "LUNAS" : "BELUM"}
+                    </Text>
+                  </View>
+                </View>
+                <View style={{ marginTop: 8, gap: 4 }}>
+                  <Text style={styles.muted}>
+                    📅 {a.tanggal} · ⏱ {a.jumlah_hari} hari
+                  </Text>
+                  <Text style={styles.muted}>
+                    🛠 {a.kegiatan ?? "-"} · 💰 {formatRupiah(Number(a.upah))}
+                  </Text>
+                </View>
                 {a.status_bayar === "belum" ? (
                   <TouchableOpacity
-                    style={[styles.secondaryBtn, { marginTop: 8 }]}
+                    style={[styles.secondaryBtn, { marginTop: 12 }]}
                     onPress={() => tandaiLunas(a.id)}
                   >
                     <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
@@ -855,4 +872,16 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
   chipText: { fontSize: 13, color: "#424242" },
   chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  statusBadge: {
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 6,
+    minWidth: 60,
+    alignItems: "center",
+  },
+  statusLunas: { backgroundColor: "#E8F5E9" },
+  statusBelum: { backgroundColor: "#FFEBEE" },
+  statusText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+  statusTextLunas: { color: "#2E7D32" },
+  statusTextBelum: { color: "#C62828" },
 });
