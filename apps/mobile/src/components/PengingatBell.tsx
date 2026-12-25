@@ -40,7 +40,7 @@ export function PengingatBell({
     try {
       const { data: s } = await supabase
         .from("siklus")
-        .select("id, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana")
+        .select("id, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari")
         .eq("id", siklusId)
         .is("ditutup_at", null)
         .limit(1);
@@ -56,7 +56,7 @@ export function PengingatBell({
         await Promise.all([
           supabase
             .from("aplikasi")
-            .select("id, jenis, tanggal, petak_id")
+            .select("id, jenis, tanggal, petak_id, catatan, produk:produk_id(nama)")
             .eq("siklus_id", sik.id)
             .order("tanggal", { ascending: false }),
           supabase
@@ -77,9 +77,18 @@ export function PengingatBell({
       const daftar = hitungPengingatCerdas({
         siklusId: sik.id,
         hst,
-        aplikasiList: appList ?? [],
+        aplikasiList: (appList ?? []).map((a: any) => ({
+          ...a,
+          produkNama: a.produk?.nama ?? null,
+        })),
         pengingatLog: logList ?? [],
         petakCount: (petakList ?? []).length,
+        jadwal: {
+          kocor: sik.jadwal_kocor_hari,
+          semprotDarurat: sik.jadwal_semprot_darurat_hari,
+          semprotNutrisi: sik.jadwal_semprot_nutrisi_hari,
+          pupukSusulan: sik.jadwal_pupuk_susulan_hari,
+        },
       });
       setPengingat(daftar);
       onCountRef.current?.(daftar.length);
@@ -168,6 +177,8 @@ export function PengingatBell({
                         <Text style={styles.itemBody}>Sudah: {p.petakCount} petak</Text>
                       )}
                       <Text style={styles.itemBody}>Target: {p.tanggalTarget}</Text>
+                      {p.detail ? <Text style={styles.itemDetail}>📋 {p.detail}</Text> : null}
+                      {p.saran ? <Text style={styles.itemSaran}>💡 {p.saran}</Text> : null}
                     </View>
                   ))
                 )}
@@ -230,5 +241,7 @@ const styles = StyleSheet.create({
   itemError: { backgroundColor: "#FFEBEE", borderRadius: 8, paddingHorizontal: 8 },
   itemTitle: { fontSize: 14, fontWeight: "600", color: "#212121" },
   itemBody: { fontSize: 13, color: "#616161", marginTop: 2 },
+  itemDetail: { fontSize: 12, color: "#8D6E63", marginTop: 3 },
+  itemSaran: { fontSize: 12, color: "#1B5E20", marginTop: 3, fontStyle: "italic" },
   empty: { fontSize: 14, color: "#757575", paddingVertical: 12 },
 });

@@ -7,6 +7,8 @@ export interface PengingatItem {
   tanggalTarget: string;
   sudahDilakukan: boolean;
   petakCount?: number;
+  detail?: string;
+  saran?: string;
 }
 
 export const JADWAL_DEFAULT = {
@@ -16,14 +18,38 @@ export const JADWAL_DEFAULT = {
   pupukSusulan: 7,
 };
 
+export interface JadwalPengingat {
+  kocor?: number | null;
+  semprotDarurat?: number | null;
+  semprotNutrisi?: number | null;
+  pupukSusulan?: number | null;
+}
+
+export interface AktivitasTerakhir {
+  id: string;
+  jenis: string;
+  tanggal: string;
+  petak_id: string | null;
+  catatan?: string | null;
+  produkNama?: string | null;
+}
+
+const SARAN_PER_JENIS: Record<string, string> = {
+  kocor: "Cek tanaman & pengamatan hama terakhir. Pakai produk kocor yang biasa dipakai dan catat takarannya.",
+  semprot_darurat: "Cek pengamatan hama/penyakit terakhir. Semprot sesuai gejala, lalu catat gejala & hasilnya.",
+  semprot_nutrisi: "Semprot nutrisi sesuai takaran produk. Catat cuaca dan kondisi tanaman.",
+  pupuk_susulan: "Cek stok pupuk susulan & takaran. Catat jumlah yang dipakai per petak.",
+};
+
 export function hitungPengingatCerdas(params: {
   siklusId: string;
   hst: number | null;
-  aplikasiList: Array<{ id: string; jenis: string; tanggal: string; petak_id: string | null }>;
+  aplikasiList: AktivitasTerakhir[];
   pengingatLog: Array<{ jenis: string; tanggal: string; petak_id: string | null }>;
   petakCount: number;
+  jadwal?: JadwalPengingat;
 }): PengingatItem[] {
-  const { hst, aplikasiList, pengingatLog, petakCount } = params;
+  const { hst, aplikasiList, pengingatLog, petakCount, jadwal } = params;
   const pengingat: PengingatItem[] = [];
   const today = new Date().toISOString().slice(0, 10);
 
@@ -31,15 +57,19 @@ export function hitungPengingatCerdas(params: {
     return pengingat;
   }
 
-  const jenisList: Array<{ jenis: string; jadwal: number; label: string }> = [
-    { jenis: "kocor", jadwal: JADWAL_DEFAULT.kocor, label: "🌱 Kocor" },
-    { jenis: "semprot_darurat", jadwal: JADWAL_DEFAULT.semprotDarurat, label: "⚠️ Semprot Darurat" },
-    { jenis: "semprot_nutrisi", jadwal: JADWAL_DEFAULT.semprotNutrisi, label: "🌿 Semprot Nutrisi" },
-    { jenis: "pupuk_susulan", jadwal: JADWAL_DEFAULT.pupukSusulan, label: "💊 Pupuk Susulan" },
+  const jenisList: Array<{ jenis: string; kunci: keyof JadwalPengingat; label: string }> = [
+    { jenis: "kocor", kunci: "kocor", label: "🌱 Kocor" },
+    { jenis: "semprot_darurat", kunci: "semprotDarurat", label: "⚠️ Semprot Darurat" },
+    { jenis: "semprot_nutrisi", kunci: "semprotNutrisi", label: "🌿 Semprot Nutrisi" },
+    { jenis: "pupuk_susulan", kunci: "pupukSusulan", label: "💊 Pupuk Susulan" },
   ];
 
   for (const item of jenisList) {
-    const aktivitasTerakhir = aplikasiList.find((a) => a.jenis === item.jenis);
+    const interval = Number(jadwal?.[item.kunci]) > 0 ? Number(jadwal?.[item.kunci]) : null;
+    const jadwalHari = interval ?? JADWAL_DEFAULT[item.kunci as keyof typeof JADWAL_DEFAULT];
+    const jenisAktivitas = (j: string) =>
+      j === "semprot_darurat" || j === "semprot_nutrisi" ? "semprot" : j;
+    const aktivitasTerakhir = aplikasiList.find((a) => jenisAktivitas(a.jenis) === jenisAktivitas(item.jenis));
     let hariSejakTerakhir = hst;
 
     if (aktivitasTerakhir) {
@@ -48,17 +78,26 @@ export function hitungPengingatCerdas(params: {
       hariSejakTerakhir = hariSejak;
     }
 
-    if (hariSejakTerakhir >= item.jadwal) {
-      const tanggalTarget = new Date(new Date(today).getTime() + (item.jadwal - hariSejakTerakhir) * 86400000)
+    if (hariSejakTerakhir >= jadwalHari) {
+      const tanggalTarget = new Date(new Date(today).getTime() + (jadwalHari - hariSejakTerakhir) * 86400000)
         .toISOString()
         .slice(0, 10);
 
       const sudahDilakukanHariIni = pengingatLog.some(
-        (log) => log.jenis === item.jenis && log.tanggal === today,
+        (log) => jenisAktivitas(log.jenis) === jenisAktivitas(item.jenis) && log.tanggal === today,
       );
       const petakDilakukanHariIni = pengingatLog.filter(
-        (log) => log.jenis === item.jenis && log.tanggal === today,
+        (log) => jenisAktivitas(log.jenis) === jenisAktivitas(item.jenis) && log.tanggal === today,
       ).length;
+
+      const detailParts: string[] = [];
+      if (aktivitasTerakhir) {
+        detailParts.push(`Terakhir ${aktivitasTerakhir.tanggal}`);
+        if (aktivitasTerakhir.produkNama) detailParts.push(aktivitasTerakhir.produkNama);
+        if (aktivitasTerakhir.catatan) detailParts.push(aktivitasTerakhir.catatan);
+      } else {
+        detailParts.push("Belum pernah dilakukan");
+      }
 
       pengingat.push({
         jenis: item.jenis as PengingatItem["jenis"],
@@ -66,6 +105,8 @@ export function hitungPengingatCerdas(params: {
         tanggalTarget,
         sudahDilakukan: sudahDilakukanHariIni,
         petakCount: petakDilakukanHariIni,
+        detail: detailParts.join(" · "),
+        saran: SARAN_PER_JENIS[item.jenis],
       });
     }
   }

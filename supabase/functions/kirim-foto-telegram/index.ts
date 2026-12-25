@@ -68,11 +68,16 @@ Deno.serve(async (req: Request) => {
     for (let i = 0; i < binaryStr.length; i++) {
       bytes[i] = binaryStr.charCodeAt(i);
     }
-    const blob = new Blob([bytes], { type: "image/jpeg" });
+    // Deteksi mime dari prefix dataURL (png/jpeg), fallback jpeg
+    let mime = "image/jpeg";
+    if (imageBase64.startsWith("data:image/png")) mime = "image/png";
+    else if (imageBase64.startsWith("data:image/webp")) mime = "image/webp";
+    const blob = new Blob([bytes], { type: mime });
 
     const formData = new FormData();
     formData.append("chat_id", targetChatId);
-    formData.append("photo", blob, "kejadian-cabai.jpg");
+    const ext = mime === "image/png" ? "bukti.png" : mime === "image/webp" ? "bukti.webp" : "bukti.jpg";
+    formData.append("photo", blob, ext);
     if (caption) {
       formData.append("caption", caption.slice(0, 1024));
     }

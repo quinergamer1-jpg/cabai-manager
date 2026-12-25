@@ -39,6 +39,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
   const [paraf, setParaf] = useState("");
   const [ttdData, setTtdData] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [statusKirim, setStatusKirim] = useState<string | null>(null);
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -104,6 +105,40 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
         ttd_pekerja: paraf.trim() || slip.nama_pekerja,
         ttd_pada: new Date().toISOString(),
       });
+
+      // Kirim bukti TTD + rincian nota ke Telegram pengelola (tidak disimpan di DB)
+      if (ttdData) {
+        setStatusKirim("Mengirim bukti ke Telegram...");
+        try {
+          const rincianLines = (slip.rincian ?? [])
+            .map((it) => `• ${it.tanggal} ${it.kegiatan ?? ""} (${it.jumlah_hari}h) ${formatRupiah(Number(it.upah))}`)
+            .join("\n");
+          const link = typeof window !== "undefined" ? window.location.href : "";
+          const caption = [
+            "✓ TTD NOTA UPAH",
+            `Penerima: ${paraf.trim() || slip.nama_pekerja}`,
+            `Total: ${formatRupiah(Number(slip.total_upah))} (${slip.metode_bayar === "transfer" ? "Transfer" : "Tunai"})`,
+            `Rincian (${slip.jumlah_catatan} catatan):`,
+            rincianLines,
+            link ? `\nLihat nota: ${link}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, 1000);
+
+          const { data: kirimRes, error: kirimErr } = await supabase.functions.invoke(
+            "kirim-foto-telegram",
+            { body: { imageBase64: ttdData, caption } },
+          );
+          if (kirimErr || !kirimRes?.ok) {
+            setStatusKirim("TTD tersimpan, tapi gagal kirim ke Telegram. Gunakan tombol di bawah.");
+          } else {
+            setStatusKirim("✓ Bukti TTD terkirim ke Telegram pengelola.");
+          }
+        } catch {
+          setStatusKirim("TTD tersimpan, tapi gagal kirim ke Telegram.");
+        }
+      }
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan tanda tangan."));
     } finally {
@@ -173,6 +208,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
               ✓ Sudah ditandatangani{slip.ttd_pekerja ? ` oleh ${slip.ttd_pekerja}` : ""}
               {slip.ttd_pada ? ` · ${formatTanggal(slip.ttd_pada)}` : ""}
             </Text>
+            {statusKirim ? <Text style={styles.muted}>{statusKirim}</Text> : null}
           </View>
         ) : (
           <>

@@ -52,6 +52,14 @@ Deno.serve(async (req: Request) => {
 
     const blokSiklus: string[] = [];
     for (const s of siklusList) {
+      // setoran tidak punya siklus_id — relasi lewat investor; investor punya deleted_at, setoran tidak
+      const { data: invRows } = await supabase
+        .from("investor")
+        .select("id")
+        .eq("siklus_id", s.id)
+        .is("deleted_at", null);
+      const invIds = (invRows ?? []).map((r) => r.id);
+
       const [
         { data: app },
         { data: beli },
@@ -63,6 +71,10 @@ Deno.serve(async (req: Request) => {
         { data: talanganBelum },
         { data: upahBelum },
         { data: piutangBelum },
+        { data: piuPel },
+        { data: kasMasuk },
+        { data: kasKeluar },
+        { data: kasKeluarTal },
       ] = await Promise.all([
         supabase.from("aplikasi").select("id").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
         supabase.from("pembelian").select("total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
@@ -79,10 +91,20 @@ Deno.serve(async (req: Request) => {
           .select("pengembalian_modal, sisa_modal, laba_periode")
           .eq("siklus_id", s.id)
           .order("nomor", { ascending: false }),
-        supabase.from("setoran").select("jumlah").eq("siklus_id", s.id).is("deleted_at", null),
-        supabase.from("talangan").select("jumlah").eq("siklus_id", s.id).eq("status", "belum_lunas"),
+        invIds.length > 0
+          ? supabase.from("setoran").select("jumlah").in("investor_id", invIds)
+          : Promise.resolve({ data: [] }),
+        supabase.from("talangan").select("id, jumlah").eq("siklus_id", s.id).eq("status", "belum_lunas"),
         supabase.from("absensi").select("upah").eq("siklus_id", s.id).eq("status_bayar", "belum"),
-        supabase.from("penjualan_piutang").select("jumlah").eq("status", "belum"),
+        supabase
+          .from("penjualan_piutang")
+          .select("id, jumlah, jatuh_tempo")
+          .eq("siklus_id", s.id)
+          .eq("status", "belum"),
+        supabase.from("penjualan_piutang_pelunasan").select("piutang_id, jumlah").is("deleted_at", null),
+        supabase.from("kas_masuk").select("jumlah").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu).is("deleted_at", null),
+        supabase.from("kas_keluar").select("jumlah").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu).is("deleted_at", null),
+        supabase.from("kas_keluar").select("referensi_id, jumlah").eq("siklus_id", s.id).eq("tujuan", "talangan").is("deleted_at", null),
       ]);
 
       const totalBeli = (beli ?? []).reduce((a, r) => a + Number(r.total), 0);
@@ -96,24 +118,50 @@ Deno.serve(async (req: Request) => {
       const kebModal = Number(s.kebutuhan_modal ?? 0);
       const pctModal = kebModal > 0 ? Math.min(100, Math.round((modalKembali / kebModal) * 100)) : 0;
 
+      // Bagi hasil sesuai MoU: pemilik modal (investor) 40%, pengelola 60%
       let sambutanFase = "";
       if (sisaModal > 0) {
         sambutanFase = `🌱 *Fase Pengembalian Modal (${pctModal}%)*: Terus semangat! Sisa modal yang perlu ditutup ${formatRp(sisaModal)}.`;
       } else if (kebModal > 0 && totalLaba >= kebModal * 0.5) {
-        const hakPengelola = Math.round(totalLaba * 0.4);
-        const hakInvestor = totalLaba - hakPengelola;
-        sambutanFase = `🚀🔥 *LUAR BIASA! Keuntungan Tinggi!* Modal 100% kembali & laba bersih mencapai ${formatRp(totalLaba)} (Pengelola 40%: ${formatRp(hakPengelola)} | Investor 60%: ${formatRp(hakInvestor)}). Selamat & sukses selalu!`;
+        const hakInvestor = Math.round(totalLaba * 0.4);
+        const hakPengelola = totalLaba - hakInvestor;
+        sambutanFase = `🚀🔥 *LUAR BIASA! Keuntungan Tinggi!* Modal 100% kembali & laba bersih mencapai ${formatRp(totalLaba)} (Investor 40%: ${formatRp(hakInvestor)} | Pengelola 60%: ${formatRp(hakPengelola)}). Selamat & sukses selalu!`;
       } else {
-        const hakPengelola = Math.round(totalLaba * 0.4);
-        const hakInvestor = totalLaba - hakPengelola;
-        sambutanFase = `🎉 *Selamat! Sudah Balik Modal 100%!* Laba bersih sementara ${formatRp(totalLaba)} (Pengelola 40%: ${formatRp(hakPengelola)} | Investor 60%: ${formatRp(hakInvestor)}).`;
+        const hakInvestor = Math.round(totalLaba * 0.4);
+        const hakPengelola = totalLaba - hakInvestor;
+        sambutanFase = `🎉 *Selamat! Sudah Balik Modal 100%!* Laba bersih sementara ${formatRp(totalLaba)} (Investor 40%: ${formatRp(hakInvestor)} | Pengelola 60%: ${formatRp(hakPengelola)}).`;
       }
 
       const totalSetoran = (setoran ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
       const pctSetoran = kebModal > 0 ? Math.min(100, Math.round((totalSetoran / kebModal) * 100)) : 0;
-      const totalTalangan = (talanganBelum ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
+
+      // Sisa talangan = jumlah - cicilan kas_keluar (pelunasan parsial)
+      const talTerbayar = new Map<string, number>();
+      for (const k of kasKeluarTal ?? []) {
+        if (!k.referensi_id) continue;
+        talTerbayar.set(k.referensi_id, (talTerbayar.get(k.referensi_id) ?? 0) + Number(k.jumlah));
+      }
+      const totalTalangan = (talanganBelum ?? []).reduce(
+        (a, r) => a + Math.max(0, Number(r.jumlah) - (talTerbayar.get(r.id) ?? 0)),
+        0,
+      );
       const totalUpahBelum = (upahBelum ?? []).reduce((a, r) => a + Number(r.upah ?? 0), 0);
-      const totalPiutang = (piutangBelum ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
+
+      // Sisa piutang = jumlah - pelunasan tercatat
+      const piuTerbayar = new Map<string, number>();
+      for (const pl of piuPel ?? []) {
+        piuTerbayar.set(pl.piutang_id, (piuTerbayar.get(pl.piutang_id) ?? 0) + Number(pl.jumlah));
+      }
+      const hariIni = new Date().toISOString().slice(0, 10);
+      let totalPiutang = 0;
+      let piutangTerlambat = 0;
+      for (const p of piutangBelum ?? []) {
+        const sisa = Math.max(0, Number(p.jumlah) - (piuTerbayar.get(p.id) ?? 0));
+        totalPiutang += sisa;
+        if (p.jatuh_tempo && String(p.jatuh_tempo) < hariIni) piutangTerlambat++;
+      }
+      const totalKasMasuk = (kasMasuk ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
+      const totalKasKeluar = (kasKeluar ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
 
       const catatanKondisi: string[] = [];
       if (kebModal > 0 && pctSetoran < 75) {
@@ -123,6 +171,7 @@ Deno.serve(async (req: Request) => {
       }
       if (totalTalangan > 0) catatanKondisi.push(`🔸 Utang talangan belum lunas: ${formatRp(totalTalangan)}`);
       if (totalUpahBelum > 0) catatanKondisi.push(`🔸 Utang upah pekerja: ${formatRp(totalUpahBelum)}`);
+      if (piutangTerlambat > 0) catatanKondisi.push(`🔸 ⚠️ ${piutangTerlambat} piutang LEWAT jatuh tempo`);
       if (totalPiutang > 0) catatanKondisi.push(`🔸 Piutang pembeli belum masuk: ${formatRp(totalPiutang)}`);
 
       blokSiklus.push(
@@ -134,6 +183,7 @@ Deno.serve(async (req: Request) => {
           `- Pembelian: ${formatRp(totalBeli)}`,
           `- Pengeluaran ops: ${formatRp(totalKeluar)}`,
           `- Panen: ${totalKg} kg (${formatRp(totalOmzet)})`,
+          `- Kas masuk (7h): ${formatRp(totalKasMasuk)} | Kas keluar (7h): ${formatRp(totalKasKeluar)}`,
           `- Saldo cadangan: ${formatRp(saldoCad)}`,
           `- Modal kembali: ${formatRp(modalKembali)} | Sisa: ${formatRp(sisaModal)}`,
         ].join("\n"),

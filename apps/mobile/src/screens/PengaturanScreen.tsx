@@ -30,7 +30,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
     try {
       const { data, error } = await supabase
         .from("siklus")
-        .select("id, pct_cadangan, batas_cadangan")
+        .select("id, pct_cadangan, batas_cadangan, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari")
         .is("ditutup_at", null)
         .order("created_at", { ascending: false })
         .limit(1);
@@ -40,12 +40,10 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         setSiklusId(s.id);
         setPctCadangan(String(Math.round(Number(s.pct_cadangan) / 100)));
         setBatasCadanganStr(formatInputRibuan(String(s.batas_cadangan)));
-        // TODO: Load jadwal dari database (tabel pengaturan atau kolom di siklus)
-        // Untuk MVP, gunakan default
-        setJadwalKocor("7");
-        setJadwalSemprotDarurat("3");
-        setJadwalSemprotNutrisi("10");
-        setJadwalPupukSusulan("7");
+        setJadwalKocor(s.jadwal_kocor_hari ? String(s.jadwal_kocor_hari) : "7");
+        setJadwalSemprotDarurat(s.jadwal_semprot_darurat_hari ? String(s.jadwal_semprot_darurat_hari) : "3");
+        setJadwalSemprotNutrisi(s.jadwal_semprot_nutrisi_hari ? String(s.jadwal_semprot_nutrisi_hari) : "10");
+        setJadwalPupukSusulan(s.jadwal_pupuk_susulan_hari ? String(s.jadwal_pupuk_susulan_hari) : "7");
       }
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal memuat pengaturan."));
@@ -70,12 +68,16 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
     try {
       const { error } = await supabase
         .from("siklus")
-        .update({ pct_cadangan: pct * 100, batas_cadangan: batas })
+        .update({
+          pct_cadangan: pct * 100,
+          batas_cadangan: batas,
+          jadwal_kocor_hari: Number(jadwalKocor) > 0 ? Number(jadwalKocor) : null,
+          jadwal_semprot_darurat_hari: Number(jadwalSemprotDarurat) > 0 ? Number(jadwalSemprotDarurat) : null,
+          jadwal_semprot_nutrisi_hari: Number(jadwalSemprotNutrisi) > 0 ? Number(jadwalSemprotNutrisi) : null,
+          jadwal_pupuk_susulan_hari: Number(jadwalPupukSusulan) > 0 ? Number(jadwalPupukSusulan) : null,
+        })
         .eq("id", siklusId);
       if (error) throw error;
-
-      // TODO: Simpan jadwal ke database
-      // Untuk MVP, simpan di localStorage atau tabel pengaturan
       Alert.alert("Berhasil", "Pengaturan siklus diperbarui.");
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengaturan."));
