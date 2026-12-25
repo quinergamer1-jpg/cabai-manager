@@ -114,5 +114,4 @@ select
   avg(e.total) as rata_rata_biaya
 from pengeluaran e
 join siklus s on s.id = e.siklus_id
-where e.deleted_at is null
 group by s.nama, e.kategori;
