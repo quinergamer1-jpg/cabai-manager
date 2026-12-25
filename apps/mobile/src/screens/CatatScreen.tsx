@@ -181,6 +181,7 @@ export default function CatatScreen({
   const [appUpahPekerjaIds, setAppUpahPekerjaIds] = useState<string[]>([]);
   const [appUpahNilai, setAppUpahNilai] = useState<Record<string, string>>({});
   const [appUpahStatus, setAppUpahStatus] = useState<"sudah" | "belum">("belum");
+  const [appUpahHariStr, setAppUpahHariStr] = useState("1");
   const [appSumber, setAppSumber] = useState<"kas" | "aset" | "cadangan">("kas");
   const [appMetode, setAppMetode] = useState<"tunai" | "transfer">("tunai");
   const [appAkunId, setAppAkunId] = useState<string | null>(null);
@@ -575,6 +576,12 @@ export default function CatatScreen({
       return;
     }
 
+    const hariUpah = Number(appUpahHariStr.replace(",", ".") || "0");
+    if (appUpahPekerjaIds.length > 0 && (!Number.isFinite(hariUpah) || hariUpah <= 0)) {
+      Alert.alert("Validasi", "Lama kerja upah harus lebih dari 0 hari.");
+      return;
+    }
+
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -687,7 +694,7 @@ export default function CatatScreen({
             tanggal: todayIso(),
             jenis_kegiatan: jenisAplikasi,
             kegiatan: `${jenisAplikasi} ${petakNamaAktivitas}`.trim(),
-            jumlah_hari: 1,
+            jumlah_hari: Number(appUpahHariStr.replace(",", ".") || "1"),
             upah: u.upah,
             status_bayar: appUpahStatus === "sudah" ? "lunas" : "belum",
             created_by: penggunaId,
@@ -733,6 +740,7 @@ export default function CatatScreen({
       setAppUpahPekerjaIds([]);
       setAppUpahNilai({});
       setAppUpahStatus("belum");
+      setAppUpahHariStr("1");
       setAppSumber("kas");
       setAppMetode("tunai");
       setAppAkunId(null);
@@ -2233,6 +2241,14 @@ export default function CatatScreen({
                 })}
                 {appUpahPekerjaIds.length > 0 ? (
                   <>
+                    <Text style={styles.label}>Lama Kerja (hari, boleh desimal)</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={appUpahHariStr}
+                      onChangeText={setAppUpahHariStr}
+                      placeholder="Contoh: 1 atau 0.5"
+                      keyboardType="numeric"
+                    />
                     <Text style={styles.label}>Status Pembayaran Upah</Text>
                     <View style={styles.chipRow}>
                       {(
@@ -2289,7 +2305,7 @@ export default function CatatScreen({
                       `Detail: Kopi ${formatRupiah(biayaKopi)}, Rokok ${formatRupiah(biayaRokok)}, Makan ${formatRupiah(biayaMakan)}, BBM ${formatRupiah(biayaBbm)}`,
                       ...(upahTerisi.length > 0
                         ? [
-                            `Upah: ${upahTerisi.map((u) => `${u.nama} ${formatRupiah(u.upah)}`).join(", ")} — Total ${formatRupiah(totalUpah)}`,
+                            `Upah: ${upahTerisi.map((u) => `${u.nama} ${formatRupiah(u.upah)}`).join(", ")} — Total ${formatRupiah(totalUpah)} (${appUpahHariStr || "1"} hari)`,
                             `Status Upah: ${appUpahStatus === "sudah" ? "Sudah Dibayar" : "Belum Dibayar (Hutang)"}`,
                           ]
                         : []),
