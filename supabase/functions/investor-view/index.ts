@@ -81,8 +81,74 @@ Deno.serve(async (req) => {
     const invIds = (allInv ?? []).map((i) => i.id);
     const { data: setList } =
       invIds.length > 0
-        ? await supabase.from("setoran").select("investor_id, tahap, tanggal, jumlah, cara_bayar").in("investor_id", invIds)
+        ? await supabase.from("setoran").select("investor_id, tahap, tanggal, jumlah, cara_bayar, akun_id").in("investor_id", invIds)
         : { data: [] };
+
+    // --- Posisi kas per akun (tabel baru dari migration 0009/0010; aman bila belum ada) ---
+    const safe = async (q: PromiseLike<{ data: any[] | null; error: any }>) => {
+      const r = await q;
+      return r.error ? [] : r.data ?? [];
+    };
+
+    const [
+      akunRows,
+      kmRows,
+      kkRows,
+      setRows,
+      talRows,
+      pgRows,
+      pbRows,
+      petAll,
+      aplRows,
+      piuRows,
+    ] = await Promise.all([
+      safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
+      safe(supabase.from("kas_masuk").select("akun_id, jumlah").is("deleted_at", null)),
+      safe(supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null)),
+      safe(supabase.from("setoran").select("akun_id, jumlah").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("talangan").select("akun_id, jumlah").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("pengeluaran").select("akun_id, total, sumber_dana, kategori").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("pembelian").select("akun_id, total, sumber_dana").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("petikan").select("kg, omzet").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("aplikasi").select("jenis").eq("siklus_id", inv.siklus_id).is("deleted_at", null)),
+      safe(supabase.from("penjualan_piutang").select("jumlah, status").eq("siklus_id", inv.siklus_id)),
+    ]);
+
+    const mapMasuk = new Map<string, number>();
+    const mapKeluar = new Map<string, number>();
+    const addM = (id: string | null, j: number) => { if (id) mapMasuk.set(id, (mapMasuk.get(id) ?? 0) + Number(j)); };
+    const addK = (id: string | null, j: number) => { if (id) mapKeluar.set(id, (mapKeluar.get(id) ?? 0) + Number(j)); };
+    for (const r of kmRows) addM(r.akun_id, r.jumlah);
+    for (const r of setRows) addM(r.akun_id, r.jumlah);
+    for (const r of talRows) addM(r.akun_id, r.jumlah);
+    for (const r of kkRows) addK(r.akun_id, r.jumlah);
+    for (const r of pgRows) { if (!r.sumber_dana || r.sumber_dana === "kas") addK(r.akun_id, r.total); }
+    for (const r of pbRows) { if (!r.sumber_dana || r.sumber_dana === "kas") addK(r.akun_id, r.total); }
+
+    const posisiKas = (akunRows as any[])
+      .filter((a) => a.aktif !== false)
+      .map((a) => ({
+        nama: a.nama,
+        jenis: a.jenis,
+        saldo: Number(a.saldo_awal ?? 0) + (mapMasuk.get(a.id) ?? 0) - (mapKeluar.get(a.id) ?? 0),
+      }));
+
+    const totalKasSemua = posisiKas.reduce((a, k) => a + k.saldo, 0);
+
+    // --- Ringkasan budidaya ---
+    const aplCount = new Map<string, number>();
+    for (const a of aplRows) {
+      const j = String(a.jenis ?? "lain");
+      aplCount.set(j, (aplCount.get(j) ?? 0) + 1);
+    }
+    const budidaya = {
+      total_petikan: petAll.length,
+      total_kg: petAll.reduce((a, p) => a + Number(p.kg ?? 0), 0),
+      total_omzet: petAll.reduce((a, p) => a + Number(p.omzet ?? 0), 0),
+      aplikasi_per_jenis: Array.from(aplCount.entries()).map(([jenis, jumlah]) => ({ jenis, jumlah })),
+      piutang_belum: piuRows.filter((p) => p.status === "belum").reduce((a, p) => a + Number(p.jumlah), 0),
+      piutang_lunas: piuRows.filter((p) => p.status === "lunas").reduce((a, p) => a + Number(p.jumlah), 0),
+    };
 
     const setoranSendiri = (setList ?? []).filter((s) => s.investor_id === inv.id);
     const totalSetoranSendiri = setoranSendiri.reduce((a, s) => a + Number(s.jumlah), 0);
@@ -119,6 +185,11 @@ Deno.serve(async (req) => {
         },
         setoran_sendiri: setoranSendiri,
         petikan_terakhir: petList ?? [],
+        posisi_kas: {
+          total: totalKasSemua,
+          akun: posisiKas,
+        },
+        budidaya,
       }),
       { status: 200, headers: CORS },
     );

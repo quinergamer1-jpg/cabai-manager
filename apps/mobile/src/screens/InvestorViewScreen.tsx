@@ -16,6 +16,18 @@ interface InvestorData {
   };
   setoran_sendiri: { tahap: number; tanggal: string; jumlah: number; cara_bayar: string }[];
   petikan_terakhir: { tanggal: string; kg: number; omzet: number }[];
+  posisi_kas?: {
+    total: number;
+    akun: { nama: string; jenis: string; saldo: number }[];
+  };
+  budidaya?: {
+    total_petikan: number;
+    total_kg: number;
+    total_omzet: number;
+    aplikasi_per_jenis: { jenis: string; jumlah: number }[];
+    piutang_belum: number;
+    piutang_lunas: number;
+  };
 }
 
 export default function InvestorViewScreen({ token }: { token: string }) {
@@ -86,6 +98,51 @@ export default function InvestorViewScreen({ token }: { token: string }) {
         </Text>
         <Text style={styles.muted}>💎 Sisa modal: {formatRupiah(data.posisi.sisa_modal)}</Text>
       </View>
+
+      {data.posisi_kas ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>💵 Posisi Kas & Saldo Digital</Text>
+          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+            Total kas & bank: {formatRupiah(data.posisi_kas.total)}
+          </Text>
+          {data.posisi_kas.akun.length === 0 ? (
+            <Text style={styles.muted}>Belum ada akun dana tercatat.</Text>
+          ) : (
+            data.posisi_kas.akun.map((a, i) => (
+              <View key={i} style={styles.rowItem}>
+                <Text style={styles.muted}>
+                  {a.nama} · {a.jenis === "bank" ? "Bank" : a.jenis === "ewallet" ? "E-Wallet" : "Kas Tunai"}
+                </Text>
+                <Text style={[styles.muted, { fontWeight: "700", color: a.saldo < 0 ? "#C62828" : "#212121" }]}>
+                  {formatRupiah(a.saldo)}
+                </Text>
+              </View>
+            ))
+          )}
+          <Text style={[styles.muted, { fontSize: 12, marginTop: 6 }]}>
+            Saldo = saldo awal + uang masuk − uang keluar. Dikelola transparan oleh pengelola.
+          </Text>
+        </View>
+      ) : null}
+
+      {data.budidaya ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>🌶 Kegiatan Budidaya</Text>
+          <Text style={styles.muted}>
+            Total panen: {data.budidaya.total_petikan} petikan · {data.budidaya.total_kg} kg · omzet{" "}
+            {formatRupiah(data.budidaya.total_omzet)}
+          </Text>
+          {data.budidaya.aplikasi_per_jenis.length > 0 ? (
+            <Text style={styles.muted}>
+              Aktivitas: {data.budidaya.aplikasi_per_jenis.map((a) => `${a.jenis} (${a.jumlah}x)`).join(", ")}
+            </Text>
+          ) : null}
+          <Text style={styles.muted}>
+            Piutang penjualan: belum {formatRupiah(data.budidaya.piutang_belum)} · lunas{" "}
+            {formatRupiah(data.budidaya.piutang_lunas)}
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>Riwayat Setoran Anda ({data.setoran_sendiri.length})</Text>
