@@ -27,6 +27,8 @@ interface UpahItem {
   id: string;
   pekerja_id: string;
   pekerjaNama: string;
+  siklusId: string | null;
+  siklusNama: string | null;
   tanggal: string;
   kegiatan: string | null;
   jumlah_hari: number;
@@ -38,6 +40,8 @@ interface UpahItem {
 interface TalanganItem {
   id: string;
   pemberi: string;
+  siklusId: string | null;
+  siklusNama: string | null;
   tanggal: string;
   jumlah: number;
   tujuan: string;
@@ -69,32 +73,20 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      // Get siklus ID jika tidak dikirim
-      let aktifSiklusId = siklusId;
-      if (!aktifSiklusId) {
-        const { data: siklusList } = await supabase
-          .from("siklus")
-          .select("id")
-          .is("ditutup_at", null)
-          .order("created_at", { ascending: false })
-          .limit(1);
-        aktifSiklusId = siklusList?.[0]?.id ?? null;
-      }
-
-      if (!aktifSiklusId) {
-        setPiutang([]);
-        setUpah([]);
-        setTalangan([]);
-        return;
-      }
-
-      // Get pekerja IDs untuk siklus ini
+      // Ambil semua pekerja dari semua siklus
       const { data: pekData } = await supabase
         .from("pekerja")
-        .select("id, nama")
-        .eq("siklus_id", aktifSiklusId)
+        .select("id, nama, siklus_id")
         .is("deleted_at", null);
       const pekIds = (pekData ?? []).map((p) => p.id);
+
+      // Ambil semua siklus untuk nama
+      const { data: siklusData } = await supabase
+        .from("siklus")
+        .select("id, nama")
+        .is("ditutup_at", null);
+      const siklusMap = new Map((siklusData ?? []).map((s) => [s.id, s.nama ?? "Siklus"]));
+      const pekMap = new Map((pekData ?? []).map((p) => [p.id, { nama: p.nama ?? "Pekerja", siklusId: p.siklus_id }]));
 
       const [{ data: piuData }, { data: absData }, { data: talData }] =
         await Promise.all([
@@ -103,7 +95,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             .select("id, pembeli, jumlah, status, tanggal_bayar")
             .order("status", { ascending: true })
             .order("created_at", { ascending: false })
-            .limit(30),
+            .limit(50),
           pekIds.length > 0
             ? supabase
                 .from("absensi")
@@ -111,39 +103,55 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                 .in("pekerja_id", pekIds)
                 .order("status_bayar", { ascending: true })
                 .order("tanggal", { ascending: false })
-                .limit(30)
+                .limit(50)
             : Promise.resolve({ data: [] }),
           supabase
             .from("talangan")
-            .select("id, pemberi, tanggal, jumlah, tujuan, status, tanggal_lunas")
-            .eq("siklus_id", aktifSiklusId)
+            .select("id, pemberi, siklus_id, tanggal, jumlah, tujuan, status, tanggal_lunas")
             .order("status", { ascending: true })
             .order("tanggal", { ascending: false })
-            .limit(30),
+            .limit(50),
         ]);
 
-      const pekMap = new Map((pekData ?? []).map((p) => [p.id, p.nama ?? "Pekerja"]));
       setPiutang(piuData ?? []);
       setUpah(
-        (absData ?? []).map((a) => ({
-          id: a.id,
-          pekerja_id: a.pekerja_id,
-          pekerjaNama: pekMap.get(a.pekerja_id) ?? "Pekerja",
-          tanggal: a.tanggal,
-          kegiatan: a.kegiatan,
-          jumlah_hari: Number(a.jumlah_hari),
-          upah: Number(a.upah),
-          status_bayar: a.status_bayar,
-          ttd_pekerja: a.ttd_pekerja ?? null,
+        (absData ?? []).map((a) => {
+          const pek = pekMap.get(a.pekerja_id);
+          const siklusId = pek?.siklusId ?? null;
+          return {
+            id: a.id,
+            pekerja_id: a.pekerja_id,
+            pekerjaNama: pek?.nama ?? "Pekerja",
+            siklusId,
+            siklusNama: siklusId ? (siklusMap.get(siklusId) ?? null) : null,
+            tanggal: a.tanggal,
+            kegiatan: a.kegiatan,
+            jumlah_hari: Number(a.jumlah_hari),
+            upah: Number(a.upah),
+            status_bayar: a.status_bayar,
+            ttd_pekerja: a.ttd_pekerja ?? null,
+          };
+        }),
+      );
+      setTalangan(
+        (talData ?? []).map((t) => ({
+          id: t.id,
+          pemberi: t.pemberi,
+          siklusId: t.siklus_id,
+          siklusNama: t.siklus_id ? (siklusMap.get(t.siklus_id) ?? null) : null,
+          tanggal: t.tanggal,
+          jumlah: Number(t.jumlah),
+          tujuan: t.tujuan,
+          status: t.status,
+          tanggal_lunas: t.tanggal_lunas,
         })),
       );
-      setTalangan(talData ?? []);
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data utang & piutang."));
     } finally {
       setLoading(false);
     }
-  }, [siklusId]);
+  }, []);
 
   useEffect(() => {
     muatData();
@@ -244,14 +252,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
       </TouchableOpacity>
 
-      <Text style={styles.sectionTitle}>Rekap Utang & Piutang</Text>
-
-      {siklusId && (
-        <View style={styles.card}>
-          <Text style={styles.label}>Siklus Aktif</Text>
-          <Text style={styles.value}>ID: {siklusId}</Text>
-        </View>
-      )}
+      <Text style={styles.sectionTitle}>Rekap Utang & Piutang (Global)</Text>
 
       <View style={styles.card}>
         <Text style={styles.muted}>Piutang penjualan belum dibayar: {formatRupiah(totalPiutangBelum)}</Text>
@@ -361,6 +362,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                     </Text>
                   </View>
                 </View>
+                {org.items[0]?.siklusNama && (
+                  <Text style={[styles.muted, { color: "#1976D2", fontWeight: "600" }]}>
+                    🌾 Siklus: {org.items[0].siklusNama}
+                  </Text>
+                )}
                 <Text style={styles.muted}>
                   {org.totalBelum > 0
                     ? `💰 Belum dibayar: ${formatRupiah(org.totalBelum)} (${org.jmlBelum} catatan)`
@@ -431,6 +437,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                         </Text>
                       </View>
                     </View>
+                    {u.siklusNama && (
+                      <Text style={[styles.muted, { color: "#1976D2", fontSize: 12 }]}>
+                        🌾 {u.siklusNama}
+                      </Text>
+                    )}
                     <Text style={styles.muted}>
                       🛠 {u.kegiatan ?? "-"} · ⏱ {u.jumlah_hari} hari · 💰 {formatRupiah(u.upah)}
                     </Text>
@@ -478,6 +489,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                     </Text>
                   </View>
                 </View>
+                {t.siklusNama && (
+                  <Text style={[styles.muted, { color: "#1976D2", fontWeight: "600" }]}>
+                    🌾 Siklus: {t.siklusNama}
+                  </Text>
+                )}
                 <Text style={styles.muted}>
                   💰 {formatRupiah(Number(t.jumlah))}
                 </Text>
