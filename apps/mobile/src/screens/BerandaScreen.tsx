@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
 import { formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
+import { fetchSiklusAktif, setStoredSiklusId } from "../lib/siklusAktif";
 import { hitungHst } from "../lib/utils";
 
 interface PetikanSingkat {
@@ -36,22 +37,38 @@ export default function BerandaScreen({
 }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<RingkasanBeranda | null>(null);
+  const [daftarSiklus, setDaftarSiklus] = useState<Array<{ id: string; nama: string }>>([]);
+  const [siklusTerpilihId, setSiklusTerpilihId] = useState<string | null>(siklusId ?? null);
 
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      let query = supabase
+      const { data: semuaSiklus } = await supabase
         .from("siklus")
-        .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai")
-        .is("ditutup_at", null);
-      if (siklusId) {
-        query = query.eq("id", siklusId);
-      } else {
-        query = query.order("created_at", { ascending: false }).limit(1);
-      }
-      const { data: siklusList } = await query;
+        .select("id, nama")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false });
+      setDaftarSiklus((semuaSiklus ?? []) as Array<{ id: string; nama: string }>);
 
-      const s = siklusList?.[0];
+      let s: {
+        id: string;
+        nama: string;
+        tanggal_mulai: string;
+        kebutuhan_modal: number;
+        aset_nilai: number;
+      } | null = null;
+
+      if (siklusId) {
+        const { data: siklusList } = await supabase
+          .from("siklus")
+          .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai")
+          .eq("id", siklusId)
+          .limit(1);
+        s = siklusList?.[0] ?? null;
+      } else {
+        s = await fetchSiklusAktif("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai");
+      }
+      if (s) setSiklusTerpilihId(s.id);
       if (!s) {
         setData(null);
         return;
@@ -156,6 +173,35 @@ export default function BerandaScreen({
 
   return (
     <View style={styles.stack}>
+      {daftarSiklus.length > 1 && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 4 }}>
+          {daftarSiklus.map((sk) => {
+            const aktif = sk.id === siklusTerpilihId;
+            return (
+              <TouchableOpacity
+                key={sk.id}
+                onPress={() => {
+                  setStoredSiklusId(sk.id);
+                  setSiklusTerpilihId(sk.id);
+                  muat();
+                }}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: aktif ? "#1B5E20" : "#D1D5DB",
+                  backgroundColor: aktif ? "#1B5E20" : "#FFFFFF",
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: "600", color: aktif ? "#FFFFFF" : "#374151" }}>
+                  {sk.nama}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
       <View style={styles.card}>
         <Text style={styles.label}>Siklus aktif</Text>
         <Text style={styles.value}>
