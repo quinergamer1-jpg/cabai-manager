@@ -197,8 +197,14 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
           <View key={i} style={styles.itemRow}>
             <Text style={styles.itemText}>
               • {it.tanggal} · {it.kegiatan ?? "-"} ({it.jumlah_hari} hari)
+              {it.dibayar != null && it.dibayar < it.upah ? ` — upah ${formatRupiah(it.upah)}` : ""}
             </Text>
-            <Text style={styles.itemUpah}>{formatRupiah(Number(it.upah))}</Text>
+            <Text style={styles.itemUpah}>
+              {formatRupiah(Number(it.dibayar ?? it.upah))}
+              {it.dibayar != null && it.dibayar < it.upah
+                ? ` (sisa ${formatRupiah(Number(it.sisa_setelah ?? it.upah - it.dibayar))})`
+                : ""}
+            </Text>
           </View>
         ))}
 

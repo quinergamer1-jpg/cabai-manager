@@ -38,6 +38,7 @@ interface UpahItem {
   kegiatan: string | null;
   jumlah_hari: number;
   upah: number;
+  terbayar: number;
   status_bayar: "belum" | "lunas";
   ttd_pekerja: string | null;
   slip_pembayaran_id: string | null;
@@ -77,6 +78,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [akunList, setAkunList] = useState<AkunDana[]>([]);
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [slipItems, setSlipItems] = useState<UpahItem[] | null>(null);
+  const [slipBayar, setSlipBayar] = useState<Record<string, string>>({});
   const [slipTersimpan, setSlipTersimpan] = useState<{ token: string; nama: string; total: number; noHp: string | null } | null>(null);
   const [metodeBayar, setMetodeBayar] = useState<"tunai" | "transfer">("tunai");
   const [sumberDana, setSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
@@ -141,7 +143,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           pekIds.length > 0
             ? supabase
                 .from("absensi")
-                .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar, ttd_pekerja, slip_pembayaran_id, dibayar_at")
+                .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar, ttd_pekerja, slip_pembayaran_id, dibayar_at")
                 .in("pekerja_id", pekIds)
                 .order("status_bayar", { ascending: true })
                 .order("tanggal", { ascending: false })
@@ -204,6 +206,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             kegiatan: a.kegiatan,
             jumlah_hari: Number(a.jumlah_hari),
             upah: Number(a.upah),
+            terbayar: Number((a as any).terbayar ?? 0),
             status_bayar: a.status_bayar,
             ttd_pekerja: a.ttd_pekerja ?? null,
             slip_pembayaran_id: a.slip_pembayaran_id ?? null,
@@ -344,21 +347,42 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   async function buatSlip() {
     const targets = slipItems ?? [];
     if (targets.length === 0) return;
-    const totalBayarSlip = targets.reduce((a, b) => a + b.upah, 0);
+    const bayarPerItem = targets.map((t) => ({
+      item: t,
+      bayar: Number((slipBayar[t.id] ?? "").replace(/\D/g, "") || "0"),
+    }));
+    const invalid = bayarPerItem.find((b) => b.bayar <= 0 || b.bayar > sisaUpah(b.item));
+    if (invalid) {
+      Alert.alert(
+        "Validasi",
+        `Nominal bayar untuk ${invalid.item.tanggal} ${invalid.item.kegiatan ?? ""} harus antara Rp1 dan ${formatRupiah(sisaUpah(invalid.item))}.`,
+      );
+      return;
+    }
+    const totalBayarSlip = bayarPerItem.reduce((a, b) => a + b.bayar, 0);
+    const adaParsial = bayarPerItem.some((b) => b.bayar < sisaUpah(b.item));
+    const rincianRingkas = bayarPerItem
+      .map(
+        (b) =>
+          `${b.item.tanggal} · ${b.item.kegiatan ?? "-"}: ${formatRupiah(b.bayar)}${b.bayar < sisaUpah(b.item) ? " (sebagian)" : ""}`,
+      )
+      .join("\n");
     konfirmasiSimpan(
       "Buat Slip Pembayaran Upah",
-      `Pekerja: ${targets[0].pekerjaNama}\nJumlah catatan: ${targets.length}\nTotal upah: ${formatRupiah(totalBayarSlip)}\nMetode: ${metodeBayar.toUpperCase()}\nSumber dana: ${sumberDana}${slipAkunId ? ` · ${akunList.find((a) => a.id === slipAkunId)?.nama ?? ""}` : ""}`,
+      `Pekerja: ${targets[0].pekerjaNama}\nJumlah catatan: ${targets.length}\nTotal dibayar: ${formatRupiah(totalBayarSlip)}${adaParsial ? " (ada pembayaran sebagian)" : ""}\nMetode: ${metodeBayar.toUpperCase()}\nSumber dana: ${sumberDana}${slipAkunId ? ` · ${akunList.find((a) => a.id === slipAkunId)?.nama ?? ""}` : ""}\n\n${rincianRingkas}`,
       async () => {
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const totalBayar = targets.reduce((a, b) => a + b.upah, 0);
-      const rincian = targets.map((t) => ({
-        absensi_id: t.id,
-        tanggal: t.tanggal,
-        kegiatan: t.kegiatan,
-        jumlah_hari: t.jumlah_hari,
-        upah: t.upah,
+      const rincian = bayarPerItem.map((b) => ({
+        absensi_id: b.item.id,
+        tanggal: b.item.tanggal,
+        kegiatan: b.item.kegiatan,
+        jumlah_hari: b.item.jumlah_hari,
+        upah: b.item.upah,
+        terbayar_sebelum: b.item.terbayar,
+        dibayar: b.bayar,
+        sisa_setelah: sisaUpah(b.item) - b.bayar,
       }));
 
       const { data: slipBaru, error: errSlip } = await supabase
@@ -367,7 +391,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           pekerja_id: targets[0].pekerja_id,
           nama_pekerja: targets[0].pekerjaNama,
           siklus_id: targets[0].siklusId,
-          total_upah: totalBayar,
+          total_upah: totalBayarSlip,
           jumlah_catatan: targets.length,
           rincian,
           metode_bayar: metodeBayar,
@@ -378,22 +402,26 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         .single();
       if (errSlip) throw errSlip;
 
-      const ids = targets.map((t) => t.id);
-      const { error } = await supabase
-        .from("absensi")
-        .update({
-          status_bayar: "lunas",
-          slip_pembayaran_id: slipBaru.id,
-          dibayar_at: new Date().toISOString(),
-        })
-        .in("id", ids);
-      if (error) throw error;
+      // Update per catatan: akumulasi terbayar, lunas hanya bila terbayar penuh
+      for (const b of bayarPerItem) {
+        const lunas = b.item.terbayar + b.bayar >= b.item.upah;
+        const { error } = await supabase
+          .from("absensi")
+          .update({
+            terbayar: b.item.terbayar + b.bayar,
+            status_bayar: lunas ? "lunas" : "belum",
+            slip_pembayaran_id: slipBaru.id,
+            dibayar_at: lunas ? new Date().toISOString() : null,
+          })
+          .eq("id", b.item.id);
+        if (error) throw error;
+      }
 
-      // Catat pengeluaran per siklus yang terkait
+      // Catat pengeluaran per siklus yang terkait (nominal aktual dibayar)
       const perSiklus = new Map<string, number>();
-      for (const t of targets) {
-        if (!t.siklusId) continue;
-        perSiklus.set(t.siklusId, (perSiklus.get(t.siklusId) ?? 0) + t.upah);
+      for (const b of bayarPerItem) {
+        if (!b.item.siklusId) continue;
+        perSiklus.set(b.item.siklusId, (perSiklus.get(b.item.siklusId) ?? 0) + b.bayar);
       }
       for (const [sid, total] of perSiklus) {
         const { error: errPeng } = await supabase.from("pengeluaran").insert({
@@ -401,7 +429,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           siklus_id: sid,
           tanggal: todayIso(),
           kategori: "tenaga_kerja",
-          barang_jasa: `Pelunasan Upah ${targets[0].pekerjaNama} (${targets.length} catatan, slip, ${metodeBayar.toUpperCase()})`,
+          barang_jasa: `Pelunasan Upah ${targets[0].pekerjaNama} (${targets.length} catatan, slip, ${metodeBayar.toUpperCase()})${adaParsial ? " [sebagian]" : ""}`,
           total,
           sumber_dana: sumberDana,
           akun_id: slipAkunId,
@@ -415,7 +443,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       setSlipTersimpan({
         token: slipBaru.token_akses,
         nama: targets[0].pekerjaNama,
-        total: totalBayar,
+        total: totalBayarSlip,
         noHp: targets[0].pekerjaNoHp,
       });
       setTerpilih(new Set());
@@ -510,9 +538,13 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const totalPiutangBelum = piutang
     .filter((p) => p.status === "belum")
     .reduce((a, b) => a + Number(b.jumlah), 0);
+  function sisaUpah(u: UpahItem) {
+    return Math.max(0, u.upah - u.terbayar);
+  }
+
   const totalUpahBelum = upah
     .filter((u) => u.status_bayar === "belum")
-    .reduce((a, b) => a + Number(b.upah), 0);
+    .reduce((a, b) => a + sisaUpah(b), 0);
   const totalTalanganBelum = talangan
     .filter((t) => t.status === "belum_lunas")
     .reduce((a, b) => a + Math.max(0, Number(b.jumlah) - b.terbayar), 0);
@@ -617,7 +649,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                 items: [],
               };
               if (u.status_bayar === "belum") {
-                entry.totalBelum += u.upah;
+                entry.totalBelum += sisaUpah(u);
                 entry.jmlBelum += 1;
               }
               entry.items.push(u);
@@ -680,13 +712,16 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                     {(() => {
                       const dipilih = org.items.filter((i) => i.status_bayar === "belum" && terpilih.has(i.id));
                       if (dipilih.length === 0) return null;
-                      const total = dipilih.reduce((a, b) => a + b.upah, 0);
+                      const total = dipilih.reduce((a, b) => a + sisaUpah(b), 0);
                       return (
                         <TouchableOpacity
                           style={[styles.secondaryBtn, { marginTop: 6, backgroundColor: "#1B5E20" }]}
                           onPress={() => {
                             setSlipItems(dipilih);
                             setSlipAkunId(akunDefault("tunai"));
+                            setSlipBayar(
+                              Object.fromEntries(dipilih.map((d) => [d.id, formatInputRibuan(String(sisaUpah(d)))])),
+                            );
                           }}
                         >
                           <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
@@ -753,7 +788,10 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                       </Text>
                     )}
                     <Text style={styles.muted}>
-                      🛠 {u.kegiatan ?? "-"} · ⏱ {u.jumlah_hari} hari · 💰 {formatRupiah(u.upah)}
+                      🛠 {u.kegiatan ?? "-"} · ⏱ {u.jumlah_hari} hari · 💰{" "}
+                      {u.terbayar > 0
+                        ? `Sisa ${formatRupiah(sisaUpah(u))} (dari ${formatRupiah(u.upah)}, terbayar ${formatRupiah(u.terbayar)})`
+                        : formatRupiah(u.upah)}
                     </Text>
                     {u.ttd_pekerja ? (
                       <Text style={[styles.muted, { color: "#1B5E20", fontStyle: "italic" }]}>
@@ -924,14 +962,34 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Buat Slip Pembayaran Upah</Text>
             <Text style={styles.muted}>
-              {slipItems?.[0]?.pekerjaNama} · {slipItems?.length ?? 0} catatan ·{" "}
-              {formatRupiah((slipItems ?? []).reduce((a, b) => a + b.upah, 0))}
+              {slipItems?.[0]?.pekerjaNama} · {slipItems?.length ?? 0} catatan · Total dibayar:{" "}
+              {formatRupiah(
+                (slipItems ?? []).reduce(
+                  (a, b) => a + Number((slipBayar[b.id] ?? "").replace(/\D/g, "") || "0"),
+                  0,
+                ),
+              )}
             </Text>
-            {(slipItems ?? []).map((it) => (
-              <Text key={it.id} style={[styles.muted, { marginTop: 2 }]}>
-                • {it.tanggal} · {it.kegiatan ?? "-"} ({it.jumlah_hari} hari) = {formatRupiah(it.upah)}
-              </Text>
-            ))}
+            {(slipItems ?? []).map((it) => {
+              const sisa = sisaUpah(it);
+              return (
+                <View key={it.id} style={{ marginTop: 8 }}>
+                  <Text style={[styles.muted, { marginTop: 2 }]}>
+                    • {it.tanggal} · {it.kegiatan ?? "-"} ({it.jumlah_hari} hari) — upah {formatRupiah(it.upah)}
+                    {it.terbayar > 0 ? ` · terbayar ${formatRupiah(it.terbayar)}` : ""} · sisa {formatRupiah(sisa)}
+                  </Text>
+                  <TextInput
+                    style={[styles.input, { marginTop: 4 }]}
+                    value={slipBayar[it.id] ?? ""}
+                    onChangeText={(t) =>
+                      setSlipBayar((prev) => ({ ...prev, [it.id]: formatInputRibuan(t) }))
+                    }
+                    placeholder={`Nominal dibayar (maks ${formatRupiah(sisa)})`}
+                    keyboardType="numeric"
+                  />
+                </View>
+              );
+            })}
             <Text style={[styles.muted, { marginTop: 8 }]}>Metode Pembayaran:</Text>
             <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
               {(["tunai", "transfer"] as const).map((m) => (
@@ -1004,8 +1062,8 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
               </>
             ) : null}
             <Text style={[styles.muted, { marginTop: 8, color: "#8D6E63" }]}>
-              Setelah slip dibuat, upah ditandai lunas & tercatat sebagai pengeluaran. Pekerja menandatangani
-              lewat link nota — item yang tidak dicentang tetap menjadi hutang.
+              Setelah slip dibuat, pembayaran dicatat per catatan — catatan lunas hanya bila terbayar penuh,
+              sisanya tetap hutang. Ubah nominal di atas untuk bayar sebagian. Pekerja menandatangani lewat link nota.
             </Text>
             <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
               <TouchableOpacity

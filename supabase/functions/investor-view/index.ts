@@ -159,7 +159,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("absensi")
-          .select("pekerja_id, tanggal, kegiatan, jenis_kegiatan, kg_pekerja, jumlah_hari, upah, status_bayar")
+          .select("pekerja_id, tanggal, kegiatan, jenis_kegiatan, kg_pekerja, jumlah_hari, upah, terbayar, status_bayar")
           .eq("siklus_id", inv.siklus_id)
           .order("tanggal", { ascending: false })
           .limit(2000),
@@ -246,10 +246,12 @@ Deno.serve(async (req) => {
     const upahLunasPerPekerja = new Map<string, number>();
     const riwayatPerPekerja = new Map<string, any[]>();
     for (const a of absRows as any[]) {
-      if (a.status_bayar === "lunas") {
+      const terbayarRow =
+        a.status_bayar === "lunas" ? Number(a.upah ?? 0) : Number(a.terbayar ?? 0);
+      if (terbayarRow > 0) {
         upahLunasPerPekerja.set(
           a.pekerja_id,
-          (upahLunasPerPekerja.get(a.pekerja_id) ?? 0) + Number(a.upah ?? 0),
+          (upahLunasPerPekerja.get(a.pekerja_id) ?? 0) + terbayarRow,
         );
       }
       const list = riwayatPerPekerja.get(a.pekerja_id) ?? [];
@@ -259,6 +261,7 @@ Deno.serve(async (req) => {
         jumlah_hari: Number(a.jumlah_hari ?? 0),
         kg_pekerja: a.kg_pekerja != null ? Number(a.kg_pekerja) : null,
         upah: Number(a.upah ?? 0),
+        terbayar: Number(a.terbayar ?? 0),
         status_bayar: a.status_bayar,
       });
       riwayatPerPekerja.set(a.pekerja_id, list);

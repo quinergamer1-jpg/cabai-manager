@@ -108,6 +108,7 @@ interface InvestorData {
         jumlah_hari: number;
         kg_pekerja: number | null;
         upah: number;
+        terbayar: number;
         status_bayar: string;
       }[];
     }[];
@@ -755,7 +756,11 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                                 {r.jumlah_hari ? ` · ${r.jumlah_hari} hari` : ""}
                               </Text>
                               <Text style={styles.muted}>
-                                {formatRupiah(r.upah)} · {r.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
+                                {formatRupiah(r.upah)}
+                                {Number(r.terbayar ?? 0) > 0 && r.status_bayar !== "lunas"
+                                  ? ` · terbayar ${formatRupiah(Number(r.terbayar))}, sisa ${formatRupiah(r.upah - Number(r.terbayar))}`
+                                  : ""}{" "}
+                                · {r.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
                               </Text>
                             </View>
                           ))

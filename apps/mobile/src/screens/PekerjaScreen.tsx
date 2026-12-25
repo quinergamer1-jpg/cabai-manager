@@ -34,6 +34,7 @@ interface AbsensiRow {
   kegiatan: string | null;
   jumlah_hari: number;
   upah: number;
+  terbayar?: number;
   status_bayar: "belum" | "lunas";
 }
 
@@ -88,7 +89,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       if (ids.length > 0) {
         const { data: absData, error: errA } = await supabase
           .from("absensi")
-          .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar")
+          .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
           .in("pekerja_id", ids)
           .order("tanggal", { ascending: false })
           .limit(50);
@@ -214,7 +215,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     try {
       const { data } = await supabase
         .from("absensi")
-        .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar")
+        .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
         .eq("pekerja_id", pekerjaId)
         .order("tanggal", { ascending: false })
         .limit(30);
@@ -238,7 +239,8 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     if (a.status_bayar === "belum") {
       utangPerPekerja.set(
         a.pekerja_id,
-        (utangPerPekerja.get(a.pekerja_id) ?? 0) + Number(a.upah),
+        (utangPerPekerja.get(a.pekerja_id) ?? 0) +
+          Math.max(0, Number(a.upah) - Number(a.terbayar ?? 0)),
       );
     }
   }
@@ -401,7 +403,10 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                     📅 {a.tanggal} · ⏱ {a.jumlah_hari} hari
                   </Text>
                   <Text style={styles.muted}>
-                    🛠 {a.kegiatan ?? "-"} · 💰 {formatRupiah(Number(a.upah))}
+                    🛠 {a.kegiatan ?? "-"} · 💰{" "}
+                    {Number(a.terbayar ?? 0) > 0 && a.status_bayar === "belum"
+                      ? `Sisa ${formatRupiah(Math.max(0, Number(a.upah) - Number(a.terbayar)))} (terbayar ${formatRupiah(Number(a.terbayar))})`
+                      : formatRupiah(Number(a.upah))}
                   </Text>
                 </View>
               </View>
@@ -575,7 +580,10 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               {detailPekerjaAbsensi.map((a) => (
                 <View key={a.id} style={styles.card}>
                   <Text style={styles.muted}>
-                    {a.tanggal} · {a.jumlah_hari} hari · {formatRupiah(Number(a.upah))}
+                    {a.tanggal} · {a.jumlah_hari} hari ·{" "}
+                    {Number(a.terbayar ?? 0) > 0 && a.status_bayar === "belum"
+                      ? `Sisa ${formatRupiah(Math.max(0, Number(a.upah) - Number(a.terbayar)))}`
+                      : formatRupiah(Number(a.upah))}
                   </Text>
                   <Text style={styles.muted}>
                     {a.kegiatan ?? "-"} · {a.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}

@@ -129,6 +129,8 @@ export interface RincianSlipItem {
   kegiatan: string | null;
   jumlah_hari: number;
   upah: number;
+  dibayar?: number;
+  sisa_setelah?: number;
 }
 
 export function cetakNotaSlip(params: {
@@ -149,7 +151,7 @@ export function cetakNotaSlip(params: {
         <td>${r.tanggal}</td>
         <td>${r.kegiatan ?? "-"}</td>
         <td style="text-align:center">${r.jumlah_hari}</td>
-        <td style="text-align:right">${formatRupiah(r.upah)}</td>
+        <td style="text-align:right">${formatRupiah(r.dibayar ?? r.upah)}${r.dibayar != null && r.dibayar < r.upah ? `<br/><small>(sisa ${formatRupiah(r.sisa_setelah ?? r.upah - r.dibayar)})</small>` : ""}</td>
       </tr>`,
     )
     .join("");
