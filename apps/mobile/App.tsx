@@ -127,6 +127,10 @@ export default function App() {
     if (key === "catat" || key === "lainnya") {
       setSeenCounts((prev) => ({ ...prev, [key]: badgeCounts[key] }));
     }
+    if (key === "lainnya") {
+      // Selalu kembali ke menu utama Lainnya, bukan sub-menu terakhir
+      setSubLainnya(null);
+    }
     setTab(key);
   }
 
