@@ -942,14 +942,14 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#25D366" }]}
-                  disabled={kirimUpdateLoading}
+                  style={[
+                    styles.secondaryBtn,
+                    { marginTop: 8, borderColor: "#25D366" },
+                    (!detailInvestor.no_hp || kirimUpdateLoading) && { opacity: 0.45 },
+                  ]}
+                  disabled={!detailInvestor.no_hp || kirimUpdateLoading}
                   onPress={async () => {
                     if (!detailInvestor) return;
-                    if (!detailInvestor.no_hp) {
-                      Alert.alert("No. HP belum ada", "Isi No. HP/WhatsApp investor lewat tombol Edit dulu.");
-                      return;
-                    }
                     setKirimUpdateLoading(true);
                     try {
                       const { data, error } = await supabase.functions.invoke(
@@ -970,7 +970,11 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                   }}
                 >
                   <Text style={[styles.secondaryBtnText, { color: "#128C7E" }]}>
-                    {kirimUpdateLoading ? "Menyiapkan..." : "💬 Kirim via WhatsApp ke Investor"}
+                    {kirimUpdateLoading
+                      ? "Menyiapkan..."
+                      : detailInvestor.no_hp
+                        ? "💬 Kirim via WhatsApp ke Investor"
+                        : "💬 Kirim via WhatsApp (isi No. HP dulu)"}
                   </Text>
                 </TouchableOpacity>
 
