@@ -56,6 +56,34 @@ export function hitungKeluarCadangan(
 }
 
 /**
+ * Nilai sisa stok/aset setelah penyusutan.
+ * Kesepakatan baru: estimasi nilai sisa x persenNilaiBps (default 80% = susut 20%).
+ * Rujukan: docs/keputusan.md No. 3 (revisi MoU/proposal)
+ */
+export function hitungNilaiStokAkhir(
+  estimasiNilai: number,
+  persenNilaiBps: number = 8000,
+): number {
+  assertIntegerRupiah(estimasiNilai, "estimasiNilai");
+  return Math.round((estimasiNilai * persenNilaiBps) / BASIS_PERSEN);
+}
+
+/**
+ * Alokasi nilai stok akhir saat tutup siklus:
+ * uangnya masuk kas akhir → dipakai menutup sisa modal dulu → sisanya menjadi laba.
+ * Hanya terbagi 60/40 bila modal sudah kembali penuh.
+ */
+export function hitungAlokasiStokAkhir(
+  nilaiStok: number,
+  sisaModalSetelahCadangan: number,
+): { untukModal: number; untukLaba: number } {
+  assertIntegerRupiah(nilaiStok, "nilaiStok");
+  assertIntegerRupiah(sisaModalSetelahCadangan, "sisaModalSetelahCadangan");
+  const untukModal = Math.min(Math.max(0, nilaiStok), Math.max(0, sisaModalSetelahCadangan));
+  return { untukModal, untukLaba: Math.max(0, nilaiStok) - untukModal };
+}
+
+/**
  * Simulasi satu siklus penuh (multi-petikan + tutup siklus) sesuai docs/aturan-bisnis.md C, D, E.
  */
 export function simulasiSiklus(input: InputSimulasiSiklus): HasilSimulasiSiklus {

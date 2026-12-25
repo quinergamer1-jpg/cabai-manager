@@ -147,10 +147,11 @@ Prinsip UI:
 - Stok bisa bernilai negatif? Tidak. Pemakaian yang melebihi stok ditolak dengan peringatan.
 
 **Sisa pupuk, obat, dan aset di akhir siklus (kesepakatan baru — revisi MoU/proposal)**
-- Default: dinilai 50% dari nilai beli asli (tanpa ongkir) dan dijual ke Pengelola.
-- Hasil penjualan masuk kas akhir sebelum pembagian laba.
+- Estimasi nilai sisa disusutkan 20% — dihitung 80% dari estimasi.
+- Alternatif: dijual ke Pengelola dengan harga negosiasi (boleh dipotong lebih rendah).
+- Nilai masuk kas akhir → menutup sisa modal investor dulu → sisanya menjadi laba.
+- Laba dari nilai stok hanya terbagi 60/40 bila modal sudah kembali penuh.
 - Bila disepakati tertulis, sisa stok dapat dipakai di siklus berikutnya.
-- Nilai sisa aset ikut dalam perhitungan laba akhir dan dibagi sesuai porsi (40% investor, 60% pengelola).
 
 ### 4.6 Aktivitas lapangan (Prop 6, G)
 
@@ -647,7 +648,7 @@ Estimasi realistis: 2–3 minggu untuk MVP lengkap.
 |---|---|---|---|
 | 1 | Periode | Satu rekap = satu periode, sekitar 14 hari atau saat kas surplus | MoU 6 ayat 1 |
 | 2 | Dasar porsi | Sementara dari kebutuhan modal sebelum 7 Feb 2027, final dari uang diterima sesudahnya | MoU 15 ayat 3 |
-| 3 | Sisa pupuk, obat, dan aset | Dinilai 50% nilai beli asli (tanpa ongkir), dijual ke Pengelola; atau dipakai siklus berikutnya bila disepakati | Kesepakatan baru (revisi MoU/proposal) |
+| 3 | Sisa pupuk, obat, dan aset | Estimasi disusutkan 20% (hitung 80%), atau jual ke Pengelola harga negosiasi; nilai masuk kas akhir → tutup modal → sisa jadi laba 60/40 | Kesepakatan baru (revisi MoU/proposal) |
 | 4 | Talangan | Wajib persetujuan tertulis investor | MoU 14 |
 | 5 | Penghentian panen | Peringatan otomatis, keputusan di Pengelola | MoU 8 |
 | 6 | Gagal total dan pembatalan | Status khusus, sisa dibagi sesuai porsi | MoU 7 ayat 3, MoU 15 ayat 7 |
@@ -687,7 +688,7 @@ Estimasi realistis: 2–3 minggu untuk MVP lengkap.
 - Pengelola tidak wajib mengganti kerugian, kecuali terbukti kecurangan, penyalahgunaan dana, atau kelalaian berat (MoU Pasal 7 ayat 2). Berlaku juga untuk pembatalan (Pasal 15 ayat 7), dengan syarat yang sama.
 - Penundaan tanam, pengurangan tanaman, dan turunnya hasil akibat setoran terlambat bukan kelalaian Pengelola (MoU Pasal 15 ayat 6). Aplikasi menyimpan catatan ini sebagai alasan.
 - Bukti setoran: kuitansi yang ditandatangani Pengelola, atau transfer yang sudah masuk rekening usaha (MoU Pasal 15 ayat 2).
-- Keputusan sisa pupuk dan obat (4.5) mengikuti kesepakatan baru: dinilai 50% nilai beli asli tanpa ongkir, dijual ke Pengelola; atau dipakai siklus berikutnya bila disepakati tertulis. Perlu dituangkan dalam MoU/proposal yang ditandatangani investor.
+- Keputusan sisa pupuk dan obat (4.5) mengikuti kesepakatan baru: estimasi disusutkan 20% (hitung 80%) atau dijual ke Pengelola harga negosiasi; nilai masuk kas akhir → tutup modal → sisa jadi laba 60/40. Perlu dituangkan dalam MoU/proposal yang ditandatangani investor.
 - Skema database awal sudah dibuat di `supabase/migrations/0001_init.sql`. Sesuai PRD bagian 7. Belum diuji dijalankan di Supabase.
 
 ## 20. Revisi v1.1.2

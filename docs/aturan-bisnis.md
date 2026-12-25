@@ -56,7 +56,7 @@ pembayaran_pihak  = pengembalian × porsi_pihak
    - Pengelola = 60% × laba_bersih
    - Pemilik modal = 40% × laba_bersih, dibagi sesuai porsi
    - Aset non-tunai ikut dalam 40% sesuai porsinya
-4. Sisa pupuk, obat, dan aset (kesepakatan baru, revisi MoU/proposal): dinilai 50% dari nilai beli asli tanpa ongkir dan dijual ke Pengelola — hasilnya masuk kas akhir sebelum pembagian. Bila disepakati tertulis, stok dapat dipakai di siklus berikutnya. Nilai sisa aset ikut dalam perhitungan laba akhir dan dibagi sesuai porsi.
+4. Sisa pupuk, obat, dan aset (kesepakatan baru, revisi MoU/proposal): estimasi nilai disusutkan 20% — dihitung 80% dari estimasi (`hitungNilaiStokAkhir`). Alternatif: dijual ke Pengelola dengan harga negosiasi (boleh dipotong lebih rendah). Nilai masuk kas akhir → dipakai menutup sisa modal dulu (`hitungAlokasiStokAkhir`) → sisanya menjadi laba dan hanya terbagi 60/40 bila modal sudah kembali penuh. Bila disepakati tertulis, stok dapat dipakai di siklus berikutnya.
 
 ## F. Penghentian panen (MoU 8)
 - Bila 2 petik berturut-turut nilai hasil (omzet) di bawah biaya panen dan perawatan, muncul status "perlu keputusan". Keputusan dicatat pengelola.

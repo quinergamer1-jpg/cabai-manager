@@ -5,6 +5,7 @@ import {
   Platform,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -12,8 +13,10 @@ import {
   BASIS_PERSEN,
   DEFAULT_PEMBAGIAN_PEMILIK_BPS,
   DEFAULT_PEMBAGIAN_PENGELOLA_BPS,
+  hitungAlokasiStokAkhir,
+  hitungNilaiStokAkhir,
 } from "@cabai/core";
-import { formatRupiah } from "../lib/format";
+import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { cetakLaporanTutupSiklus } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId } from "../lib/utils";
@@ -42,7 +45,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [langkah, setLangkah] = useState<1 | 2 | 3 | 4 | 5>(1);
-  const [opsiStok, setOpsiStok] = useState<"pakai_berikut" | "beli_pengelola">("pakai_berikut");
+  const [keputusanStok, setKeputusanStok] = useState<"bagi_hasil" | "jual_pengelola" | "pakai_berikut">("bagi_hasil");
+  const [estimasiStokStr, setEstimasiStokStr] = useState("");
+  const [hargaJualStr, setHargaJualStr] = useState("");
   const [data, setData] = useState<RingkasanTutup | null>(null);
 
   const muatData = useCallback(async () => {
@@ -161,12 +166,26 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
+      const estimasiStok = Number(estimasiStokStr.replace(/\D/g, "") || "0");
+      const hargaJual = Number(hargaJualStr.replace(/\D/g, "") || "0");
+      const nilaiSusutStok = estimasiStok > 0 ? hitungNilaiStokAkhir(estimasiStok) : 0;
+      const nilaiStok =
+        keputusanStok === "bagi_hasil"
+          ? nilaiSusutStok
+          : keputusanStok === "jual_pengelola"
+            ? hargaJual
+            : 0;
       const { error } = await supabase
         .from("siklus")
         .update({
           status: "ditutup",
           ditutup_at: new Date().toISOString(),
           ditutup_oleh: penggunaId,
+          stok_akhir_keputusan: keputusanStok,
+          stok_akhir_estimasi: estimasiStok > 0 ? estimasiStok : null,
+          stok_akhir_nilai: nilaiStok > 0 ? nilaiStok : null,
+          stok_akhir_harga_jual:
+            keputusanStok === "jual_pengelola" && hargaJual > 0 ? hargaJual : null,
         })
         .eq("id", data.siklusId);
       if (error) throw error;
@@ -175,7 +194,12 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           tabel: "siklus",
           record_id: data.siklusId,
           aksi: "tutup",
-          sesudah: { opsi_stok: opsiStok },
+          sesudah: {
+            stok_keputusan: keputusanStok,
+            stok_estimasi: estimasiStok,
+            stok_nilai: nilaiStok,
+            stok_harga_jual: hargaJual,
+          },
           oleh: penggunaId,
         });
       } catch {
@@ -195,10 +219,12 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
     const pesan =
       "Siklus akan ditutup dan dikunci permanen.\n\n" +
       "Setelah ini semua data siklus tidak bisa diubah — koreksi hanya bisa lewat entri baru.\n\n" +
-      "Keputusan sisa pupuk/obat: " +
-      (opsiStok === "pakai_berikut"
+      "Keputusan sisa stok: " +
+      (keputusanStok === "pakai_berikut"
         ? "dipakai di siklus berikutnya (wajib ada kesepakatan tertulis)."
-        : "dijual ke Pengelola sebesar 50% nilai beli asli, tanpa ongkir — hasilnya masuk kas akhir.");
+        : keputusanStok === "jual_pengelola"
+          ? `dijual ke Pengelola seharga ${formatRupiah(nilaiStokFinal)} (negosiasi).`
+          : `dihitung ${formatRupiah(nilaiStokFinal)} setelah susut 20% — masuk kas akhir, tutup modal dulu, sisanya dibagi 60/40.`);
     if (Platform.OS === "web" && typeof window !== "undefined") {
       if (window.confirm("Kunci Siklus?\n\n" + pesan)) void doKunci();
       return;
@@ -231,10 +257,23 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
     );
   }
 
+  const estimasiStok = Number(estimasiStokStr.replace(/\D/g, "") || "0");
+  const hargaJual = Number(hargaJualStr.replace(/\D/g, "") || "0");
+  const nilaiSusutStok = estimasiStok > 0 ? hitungNilaiStokAkhir(estimasiStok) : 0;
+  const nilaiStokFinal =
+    keputusanStok === "bagi_hasil"
+      ? nilaiSusutStok
+      : keputusanStok === "jual_pengelola"
+        ? hargaJual
+        : 0;
+
   const cadanganUntukModal = Math.min(data.saldoCadangan, data.sisaModalSebelum);
   const cadanganSisa = data.saldoCadangan - cadanganUntukModal;
-  const sisaModalAkhir = data.sisaModalSebelum - cadanganUntukModal;
-  const labaBersih = sisaModalAkhir === 0 ? data.totalLabaPeriode + cadanganSisa : 0;
+  const sisaModalSetelahCadangan = data.sisaModalSebelum - cadanganUntukModal;
+  const alokasiStok = hitungAlokasiStokAkhir(nilaiStokFinal, sisaModalSetelahCadangan);
+  const sisaModalAkhir = sisaModalSetelahCadangan - alokasiStok.untukModal;
+  const labaBersih =
+    sisaModalAkhir === 0 ? data.totalLabaPeriode + cadanganSisa + alokasiStok.untukLaba : 0;
   const bagianPengelola60 = Math.round(
     (labaBersih * DEFAULT_PEMBAGIAN_PENGELOLA_BPS) / BASIS_PERSEN,
   );
@@ -270,27 +309,62 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
 
       {langkah === 2 && (
         <View style={styles.card}>
-          <Text style={styles.value}>2. Sisa Pupuk & Obat (MoU 11 ayat 2)</Text>
+          <Text style={styles.value}>2. Sisa Pupuk, Obat & Aset</Text>
           <Text style={styles.muted}>
-            Ini hanya untuk stok yang tersisa di akhir siklus — pupuk/obat yang dibeli di tengah
-            siklus (termasuk susulan) tidak termasuk aturan ini. Sesuai kesepakatan: sisa stok
-            dinilai 50% dari nilai beli asli (tanpa ongkir) dan dijual ke Pengelola, atau dipakai
-            di siklus berikutnya bila disepakati tertulis. Pilih salah satu:
+            Hanya untuk stok/aset yang tersisa di akhir siklus — pembelian rutin di tengah siklus
+            tidak termasuk. Nilai estimasi disusutkan 20% (dihitung 80%), lalu masuk kas akhir:
+            dipakai menutup modal investor dulu, sisanya baru dibagi 60/40.
           </Text>
+          <Text style={styles.label}>Estimasi nilai sisa stok/aset (Rp)</Text>
+          <TextInput
+            style={styles.input}
+            value={estimasiStokStr}
+            onChangeText={(t) => setEstimasiStokStr(formatInputRibuan(t))}
+            placeholder="Contoh: 1.000.000"
+            keyboardType="numeric"
+          />
+          {estimasiStok > 0 ? (
+            <Text style={styles.muted}>
+              Nilai setelah susut 20%: <Text style={{ fontWeight: "700" }}>{formatRupiah(nilaiSusutStok)}</Text>
+            </Text>
+          ) : null}
           <TouchableOpacity
-            style={[styles.chip, opsiStok === "pakai_berikut" && styles.chipActive]}
-            onPress={() => setOpsiStok("pakai_berikut")}
+            style={[styles.chip, keputusanStok === "bagi_hasil" && styles.chipActive]}
+            onPress={() => setKeputusanStok("bagi_hasil")}
           >
-            <Text style={[styles.chipText, opsiStok === "pakai_berikut" && styles.chipTextActive]}>
-              Dipakai siklus berikutnya (kesepakatan tertulis)
+            <Text style={[styles.chipText, keputusanStok === "bagi_hasil" && styles.chipTextActive]}>
+              Bagi hasil — nilai {formatRupiah(nilaiSusutStok)} masuk kas akhir (modal dulu, sisa 60/40)
             </Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.chip, opsiStok === "beli_pengelola" && styles.chipActive]}
-            onPress={() => setOpsiStok("beli_pengelola")}
+            style={[styles.chip, keputusanStok === "jual_pengelola" && styles.chipActive]}
+            onPress={() => setKeputusanStok("jual_pengelola")}
           >
-            <Text style={[styles.chipText, opsiStok === "beli_pengelola" && styles.chipTextActive]}>
-              Dijual ke Pengelola (50% nilai asli, tanpa ongkir)
+            <Text style={[styles.chipText, keputusanStok === "jual_pengelola" && styles.chipTextActive]}>
+              Jual ke Pengelola — harga negosiasi (bisa dipotong lagi)
+            </Text>
+          </TouchableOpacity>
+          {keputusanStok === "jual_pengelola" ? (
+            <View>
+              <Text style={styles.label}>Harga jual ke Pengelola (Rp)</Text>
+              <TextInput
+                style={styles.input}
+                value={hargaJualStr}
+                onChangeText={(t) => setHargaJualStr(formatInputRibuan(t))}
+                placeholder={`Maks ±${formatRupiah(Math.round(nilaiSusutStok * 0.7))} (diskon 30%)`}
+                keyboardType="numeric"
+              />
+              <Text style={[styles.muted, { fontSize: 12 }]}>
+                Hasil penjualan tetap masuk kas akhir → tutup modal dulu → sisa dibagi 60/40.
+              </Text>
+            </View>
+          ) : null}
+          <TouchableOpacity
+            style={[styles.chip, keputusanStok === "pakai_berikut" && styles.chipActive]}
+            onPress={() => setKeputusanStok("pakai_berikut")}
+          >
+            <Text style={[styles.chipText, keputusanStok === "pakai_berikut" && styles.chipTextActive]}>
+              Pakai di siklus berikutnya (wajib kesepakatan tertulis)
             </Text>
           </TouchableOpacity>
         </View>
@@ -330,8 +404,22 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
               ? ` (sisanya ${formatRupiah(cadanganSisa)} masuk hitungan laba)`
               : ""}
           </Text>
+          {nilaiStokFinal > 0 ? (
+            <>
+              <Text style={styles.muted}>
+                Nilai stok/aset ({keputusanStok === "jual_pengelola" ? "hasil jual" : "setelah susut"}):{" "}
+                {formatRupiah(nilaiStokFinal)}
+              </Text>
+              <Text style={styles.muted}>
+                • Menutup sisa modal: {formatRupiah(alokasiStok.untukModal)}
+              </Text>
+              <Text style={styles.muted}>
+                • Masuk laba (bila modal sudah kembali): {formatRupiah(alokasiStok.untukLaba)}
+              </Text>
+            </>
+          ) : null}
           <Text style={styles.muted}>
-            Sisa modal yang masih belum tertutup setelah cadangan habis dipakai:{" "}
+            Sisa modal yang masih belum tertutup:{" "}
             {formatRupiah(sisaModalAkhir)}
             {sisaModalAkhir > 0 ? " — laba belum bisa dibagi" : " — modal sudah kembali penuh"}
           </Text>
@@ -463,4 +551,14 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
   chipText: { fontSize: 14, color: "#424242" },
   chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  label: { fontSize: 14, color: "#616161", fontWeight: "600" },
+  input: {
+    borderWidth: 1,
+    borderColor: "#BDBDBD",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 15,
+    backgroundColor: "#FFFFFF",
+  },
 });

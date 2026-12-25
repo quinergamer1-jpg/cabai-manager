@@ -22,6 +22,8 @@ import {
   hitungRingkasanPanen,
   hitungTargetPanenKg,
   hitungPangsaKategori,
+  hitungNilaiStokAkhir,
+  hitungAlokasiStokAkhir,
 } from "../src/index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -187,5 +189,32 @@ describe("Rumus operasional: pembelian, stok, dan petikan", () => {
       [6000, 2000, 2000],
     );
     assert.deepEqual(hitungPangsaKategori([{ kategori: "a", total: 0 }]), []);
+  });
+});
+
+describe("Nilai sisa stok/aset saat tutup siklus (kesepakatan baru)", () => {
+  it("menghitung nilai stok setelah penyusutan 80% dari estimasi", () => {
+    assert.equal(hitungNilaiStokAkhir(1_000_000), 800_000);
+    assert.equal(hitungNilaiStokAkhir(1_000_001), 800_001);
+    assert.equal(hitungNilaiStokAkhir(0), 0);
+    assert.equal(hitungNilaiStokAkhir(500_000, 5000), 250_000);
+  });
+
+  it("mengalokasikan nilai stok: tutup modal dulu, sisa jadi laba", () => {
+    // Modal belum kembali: semua nilai stok menutup modal
+    assert.deepEqual(hitungAlokasiStokAkhir(800_000, 1_000_000), {
+      untukModal: 800_000,
+      untukLaba: 0,
+    });
+    // Modal sudah kembali: seluruh nilai stok jadi laba (untuk dibagi 60/40)
+    assert.deepEqual(hitungAlokasiStokAkhir(800_000, 0), {
+      untukModal: 0,
+      untukLaba: 800_000,
+    });
+    // Sebagian menutup modal, sisanya laba
+    assert.deepEqual(hitungAlokasiStokAkhir(800_000, 500_000), {
+      untukModal: 500_000,
+      untukLaba: 300_000,
+    });
   });
 });

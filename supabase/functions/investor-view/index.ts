@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
       await Promise.all([
         supabase
           .from("siklus")
-          .select("id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, status")
+          .select("id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, status, stok_akhir_keputusan, stok_akhir_estimasi, stok_akhir_nilai, stok_akhir_harga_jual")
           .eq("id", inv.siklus_id)
           .single(),
         supabase.from("investor").select("id").eq("siklus_id", inv.siklus_id).is("deleted_at", null),
@@ -429,7 +429,14 @@ Deno.serve(async (req) => {
     const totalBeli = (pbAllRows as any[]).reduce((a, r) => a + Number(r.total ?? 0), 0);
     const totalKeluar = (pgAllRows as any[]).reduce((a, r) => a + Number(r.total ?? 0), 0);
     const totalOmzet = (petAll as any[]).reduce((a, p) => a + Number(p.omzet ?? 0), 0);
-    const labaBersih = sisaModalAkhir === 0 ? totalLabaPeriode + cadanganSisa : 0;
+    // Nilai stok/aset akhir (kesepakatan baru): sudah dihitung di siklus.stok_akhir_nilai
+    // untuk siklus yang ditutup; untuk siklus berjalan tetap 0 (belum diputuskan).
+    const nilaiStokAkhir = Number(siklus?.stok_akhir_nilai ?? 0);
+    const stokUntukModal = Math.min(nilaiStokAkhir, sisaModalAkhir);
+    const sisaModalSetelahStok = sisaModalAkhir - stokUntukModal;
+    const stokUntukLaba = nilaiStokAkhir - stokUntukModal;
+    const sisaModalAkhirFinal = sisaModalSetelahStok;
+    const labaBersih = sisaModalAkhirFinal === 0 ? totalLabaPeriode + cadanganSisa + stokUntukLaba : 0;
     const hakInvestorTotal = Math.round((labaBersih * 4000) / 10000);
     const hakPengelolaTotal = labaBersih - hakInvestorTotal;
     const hakInvestorSendiri = Math.round((hakInvestorTotal * porsiBps) / 10000);
@@ -502,7 +509,12 @@ Deno.serve(async (req) => {
           cadangan_untuk_modal: cadanganUntukModal,
           cadangan_sisa: cadanganSisa,
           sisa_modal_sebelum: sisaModal,
-          sisa_modal_akhir: sisaModalAkhir,
+          sisa_modal_akhir: sisaModalAkhirFinal,
+          stok_keputusan: siklus?.stok_akhir_keputusan ?? null,
+          stok_estimasi: siklus?.stok_akhir_estimasi != null ? Number(siklus.stok_akhir_estimasi) : null,
+          stok_nilai: nilaiStokAkhir > 0 ? nilaiStokAkhir : null,
+          stok_untuk_modal: stokUntukModal,
+          stok_untuk_laba: stokUntukLaba,
           modal_kembali: modalKembali,
           total_laba_periode: totalLabaPeriode,
           laba_bersih: labaBersih,

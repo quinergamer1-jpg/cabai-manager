@@ -143,6 +143,11 @@ interface InvestorData {
     cadangan_sisa: number;
     sisa_modal_sebelum: number;
     sisa_modal_akhir: number;
+    stok_keputusan: string | null;
+    stok_estimasi: number | null;
+    stok_nilai: number | null;
+    stok_untuk_modal: number;
+    stok_untuk_laba: number;
     modal_kembali: number;
     total_laba_periode: number;
     laba_bersih: number;
@@ -287,6 +292,7 @@ ${baris(`Total panen (${penutupan.total_kg} kg)`, formatRupiah(penutupan.total_o
 ${baris("Saldo dana pemeliharaan (cadangan)", formatRupiah(penutupan.saldo_cadangan))}
 ${baris("Cadangan dipakai untuk pengembalian modal", formatRupiah(penutupan.cadangan_untuk_modal))}
 ${baris("Sisa cadangan setelah modal", formatRupiah(penutupan.cadangan_sisa))}
+${(penutupan.stok_nilai ?? 0) > 0 ? baris(`Nilai stok/aset akhir (${penutupan.stok_keputusan === "jual_pengelola" ? "jual Pengelola" : penutupan.stok_keputusan === "pakai_berikut" ? "pakai siklus depan" : "bagi hasil"})`, `${formatRupiah(penutupan.stok_nilai ?? 0)} → modal ${formatRupiah(penutupan.stok_untuk_modal)} · laba ${formatRupiah(penutupan.stok_untuk_laba)}`) : ""}
 ${baris("Sisa modal sebelum penutupan", formatRupiah(penutupan.sisa_modal_sebelum))}
 ${baris("Sisa modal akhir", formatRupiah(penutupan.sisa_modal_akhir))}
 ${baris("Akumulasi laba periode", formatRupiah(penutupan.total_laba_periode))}
@@ -439,6 +445,20 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             Cadangan untuk modal: {formatRupiah(data.penutupan.cadangan_untuk_modal)} · Sisa
             cadangan: {formatRupiah(data.penutupan.cadangan_sisa)}
           </Text>
+          {(data.penutupan.stok_nilai ?? 0) > 0 ? (
+            <Text style={styles.muted}>
+              Stok/aset akhir (
+              {data.penutupan.stok_keputusan === "jual_pengelola"
+                ? "jual ke Pengelola"
+                : data.penutupan.stok_keputusan === "pakai_berikut"
+                  ? "pakai siklus berikutnya"
+                  : "bagi hasil"}
+              {data.penutupan.stok_estimasi ? `, estimasi ${formatRupiah(data.penutupan.stok_estimasi)}` : ""}
+              ): {formatRupiah(data.penutupan.stok_nilai ?? 0)} → tutup modal{" "}
+              {formatRupiah(data.penutupan.stok_untuk_modal)} · laba{" "}
+              {formatRupiah(data.penutupan.stok_untuk_laba)}
+            </Text>
+          ) : null}
           <Text style={styles.muted}>
             Laba bersih: <Text style={{ fontWeight: "700" }}>{formatRupiah(data.penutupan.laba_bersih)}</Text>{" "}
             → Investor 40%: {formatRupiah(data.penutupan.hak_investor_total)} · Pengelola 60%:{" "}
@@ -450,8 +470,9 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             {data.penutupan.status_siklus === "ditutup" ? " (final)" : " (estimasi)"}
           </Text>
           <Text style={[styles.muted, { fontSize: 12 }]}>
-            Nilai sisa pupuk/obat diperhitungkan dalam laba akhir: dijual ke Pengelola sebesar 50%
-            nilai beli asli (tanpa ongkir), atau dipakai siklus berikutnya bila disepakati.
+            Nilai sisa pupuk/obat/aset: estimasi disusutkan 20% (dihitung 80%), atau dijual ke
+            Pengelola dengan harga negosiasi — masuk kas akhir, menutup modal dulu, sisanya dibagi
+            60/40.
           </Text>
           {Platform.OS === "web" ? (
             <TouchableOpacity
