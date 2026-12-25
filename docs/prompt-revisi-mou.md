@@ -1,19 +1,20 @@
-# Prompt revisi MoU & Proposal — aturan sisa stok/aset
+# Prompt revisi MoU & Proposal — aturan sisa stok/aset & penutupan siklus
 
-Prompt siap pakai untuk merevisi dokumen MoU dan Proposal agar sesuai kesepakatan baru di bawah.
+Prompt siap pakai untuk merevisi dokumen MoU dan Proposal sesuai kesepakatan terbaru.
 Simpan hasil revisinya sebagai dokumen resmi sebelum siklus ditutup.
 
 ---
 
-## Aturan baru yang harus masuk ke klausul
+## Aturan yang harus masuk ke klausul
 
-1. **Estimasi nilai sisa** pupuk, obat, dan aset tak bergerak dicatat oleh Pengelola pada saat penutupan siklus.
-2. **Penyusutan**: nilai estimasi dikurangi 20% — yang diperhitungkan adalah 80% dari estimasi.
-3. **Dua opsi untuk investor** (dipilih dalam berita acara / laporan akhir):
-   - **Bagi hasil**: nilai setelah susut masuk kas akhir siklus, dipakai menutup sisa modal investor terlebih dahulu; sisanya menjadi laba dan dibagi sesuai porsi (40% investor, 60% Pengelola) — hanya bila modal sudah kembali penuh.
-   - **Jual ke Pengelola**: harga jual hasil negosiasi tertulis, boleh lebih rendah dari nilai setelah susut. Hasil penjualan masuk kas akhir dengan alur yang sama.
-4. **Alternatif**: bila disepakati tertulis, sisa stok dapat dialihkan/dipakai pada siklus berikutnya tanpa dinilai.
-5. Nilai sisa aset tidak pernah menjadi hak pribadi Pengelola sebelum pembagian laba final; seluruhnya masuk hitungan kas akhir.
+1. **Estimasi nilai sisa** pupuk, obat, dan aset tak bergerak dicatat Pengelola dalam Laporan Akhir.
+2. **Penyusutan**: nilai yang diperhitungkan = **80% dari estimasi** (susut 20%).
+3. **Alokasi nilai stok**: masuk kas akhir siklus → **pertama menutup sisa modal investor** → sisanya menjadi laba.
+4. **Bagi hasil laba**: 40% investor / 60% Pengelola — **hanya berlaku bila modal sudah kembali penuh**.
+5. **Opsi jual ke Pengelola**: investor boleh menyetujui jual dengan **harga negosiasi tertulis** (boleh lebih rendah dari nilai setelah susut). Hasilnya masuk kas akhir dengan alur yang sama.
+6. **Opsi pakai siklus berikutnya**: hanya bila disepakati tertulis, tanpa dinilai.
+7. **Jaminan**: nilai sisa aset tidak pernah menjadi hak pribadi Pengelola sebelum Laporan Akhir disetujui seluruh investor.
+8. **Pembulatan porsi** (untuk investor banyak): hak masing-masing investor dibulatkan ke rupiah penuh; selisih pembulatan dibulatkan ke Pengelola atau dibagi proporsional — pilih satu dan tulis jelas.
 
 ## Usulan klausul (Bahasa Indonesia, bisa langsung ditempel)
 
@@ -28,25 +29,33 @@ Simpan hasil revisinya sebagai dokumen resmi sebelum siklus ditutup.
 > 5. Bila disepakati tertulis oleh para investor dan Pengelola, sisa stok dapat dialihkan dan dipakai pada siklus berikutnya tanpa dinilai.
 > 6. Nilai sisa aset tidak menjadi hak Pengelola sebelum Laporan Akhir disetujui dan dibagikan kepada seluruh investor.
 
+> **Pasal [y] — Pembulatan Bagian Investor**
+>
+> 1. Bagian tiap investor dibulatkan ke rupiah penuh terdekat.
+> 2. Selisih akibat pembulatan [dibulatkan ke Pengelola / dibagi proporsional kepada seluruh investor sesuai porsi].
+
 ## Teks prompt untuk AI/dokumen
 
 ```
 Revisi dokumen MoU dan Proposal investasi cabai sebagai berikut:
 
-Ganti seluruh klausul tentang "sisa pupuk dan obat" (harga 80% segel utuh /
-50% terbuka, atau syarat "jika Pengelola punya biaya") dengan aturan baru:
+1. Ganti seluruh klausul tentang "sisa pupuk dan obat" (harga 80% segel utuh /
+   50% terbuka, atau syarat "jika Pengelola punya biaya") dengan aturan baru:
+   - Estimasi nilai sisa pupuk, obat, dan aset dicatat Pengelola saat tutup siklus.
+   - Nilai diperhitungkan = 80% dari estimasi (penyusutan 20%).
+   - Nilai masuk kas akhir siklus: pertama menutup sisa modal investor, sisanya
+     menjadi laba dan dibagi 40% investor / 60% Pengelola — hanya bila modal
+     sudah kembali penuh.
+   - Alternatif 1: investor boleh menyetujui jual ke Pengelola dengan harga
+     negosiasi tertulis (boleh lebih rendah), hasilnya masuk kas akhir dengan
+     alur yang sama.
+   - Alternatif 2: sisa stok dipakai siklus berikutnya bila disepakati tertulis.
+   - Tegaskan: nilai sisa aset tidak menjadi hak Pengelola sebelum Laporan Akhir
+     disetujui seluruh investor.
 
-- Estimasi nilai sisa pupuk, obat, dan aset dicatat Pengelola saat tutup siklus.
-- Nilai diperhitungkan = 80% dari estimasi (penyusutan 20%).
-- Nilai masuk kas akhir siklus: pertama menutup sisa modal investor, sisanya
-  menjadi laba dan dibagi 40% investor / 60% Pengelola — hanya bila modal
-  sudah kembali penuh.
-- Alternatif 1: investor boleh menyetujui jual ke Pengelola dengan harga
-  negosiasi tertulis (boleh lebih rendah), hasilnya masuk kas akhir dengan
-  alur yang sama.
-- Alternatif 2: sisa stok dipakai siklus berikutnya bila disepakati tertulis.
-- Tegaskan: nilai sisa aset tidak menjadi hak Pengelola sebelum Laporan Akhir
-  disetujui seluruh investor.
+2. Tambahkan klausul pembulatan: hak tiap investor dibulatkan ke rupiah penuh;
+   selisih pembulatan dibulatkan ke Pengelola (atau dibagi proporsional —
+   tentukan satu dan tulis jelas).
 
 Pertahankan semua klausul lain tanpa perubahan. Tulis ulang pasal terkait
 dengan Bahasa Indonesia hukum yang baku, dan sebutkan pasal yang diubah.
@@ -57,5 +66,6 @@ dengan Bahasa Indonesia hukum yang baku, dan sebutkan pasal yang diubah.
 - [ ] Pasal baru tertulis jelas: 80% estimasi, alur modal-dulu-lalu-laba
 - [ ] Opsi jual ke Pengelola mencantumkan kewajiban berita acara tertulis
 - [ ] Opsi pakai siklus berikutnya mencantumkan kewajiban kesepakatan tertulis
+- [ ] Klausul pembulatan porsi ada dan pilihannya jelas
 - [ ] Tidak ada klausul yang menyatakan sisa aset jadi hak Pengelola
 - [ ] Laporan Akhir + Berita Acara Penetapan Modal disiapkan sebelum penandatanganan
