@@ -82,6 +82,7 @@ interface MixItem {
 export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { onBukaPetak?: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [siklusId, setSiklusId] = useState<string | null>(null);
+  const [siklusNama, setSiklusNama] = useState("");
   const [tanggalTanam, setTanggalTanam] = useState<string | null>(null);
   const [kameraTerbuka, setKameraTerbuka] = useState(false);
   const [doubleCheck, setDoubleCheck] = useState<{
@@ -191,23 +192,24 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      let aktif: { id: string; tanggal_mulai: string } | null = null;
+      let aktif: { id: string; nama: string; tanggal_mulai: string } | null = null;
       if (siklusIdProp) {
         const { data: siklusList } = await supabase
           .from("siklus")
-          .select("id, tanggal_mulai")
+          .select("id, nama, tanggal_mulai")
           .eq("id", siklusIdProp)
           .is("ditutup_at", null)
           .limit(1);
         aktif = siklusList?.[0] ?? null;
       }
       if (!aktif) {
-        aktif = await fetchSiklusAktif<{ id: string; tanggal_mulai: string }>("id, tanggal_mulai");
+        aktif = await fetchSiklusAktif<{ id: string; nama: string; tanggal_mulai: string }>("id, nama, tanggal_mulai");
       }
       const aktifId = aktif?.id ?? null;
       setSiklusId(aktifId);
       setTanggalTanam(aktif?.tanggal_mulai ?? null);
       setHst(hitungHst(aktif?.tanggal_mulai));
+      setSiklusNama(aktif?.nama ?? "");
 
       const { data: prodData, error: errP } = await supabase
         .from("produk")
@@ -933,6 +935,15 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
 
   return (
     <View style={styles.stack}>
+      {/* Indikator siklus aktif */}
+      {siklusNama && (
+        <View style={styles.card}>
+          <Text style={styles.label}>Siklus Aktif</Text>
+          <Text style={styles.value}>{siklusNama}</Text>
+          {hst !== null && <Text style={styles.muted}>HST: {hst} hari</Text>}
+        </View>
+      )}
+
       {petakList.length === 0 ? (
         <View style={[styles.card, { borderColor: "#E65100", backgroundColor: "#FFF3E0" }]}>
           <Text style={[styles.muted, { color: "#E65100", fontWeight: "700", marginTop: 0 }]}>

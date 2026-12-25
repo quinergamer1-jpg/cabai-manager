@@ -133,13 +133,19 @@ export default function App() {
 
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
         <View style={styles.header}>
-          <Text style={styles.headerTitle}>Cabai Manager</Text>
-          <Text style={styles.headerSub}>
-            {siklusList.find((s) => s.id === selectedSiklusId)?.nama ?? "Belum ada siklus aktif"}
-          </Text>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <Text style={styles.headerTitle}>Cabai Manager</Text>
+            {siklusList.length > 0 && (
+              <View style={styles.siklusBadge}>
+                <Text style={styles.siklusBadgeText}>
+                  {siklusList.find((s) => s.id === selectedSiklusId)?.nama ?? "-"}
+                </Text>
+              </View>
+            )}
+          </View>
           {siklusList.length > 1 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 8 }}>
-              <View style={{ flexDirection: "row", gap: 6 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ marginTop: 8 }}>
+              <View style={{ flexDirection: "row", gap: 6, paddingBottom: 4 }}>
                 {siklusList.map((s) => (
                   <TouchableOpacity
                     key={s.id}
@@ -147,7 +153,10 @@ export default function App() {
                       styles.siklusChip,
                       selectedSiklusId === s.id && styles.siklusChipActive,
                     ]}
-                    onPress={() => setSelectedSiklusId(s.id)}
+                    onPress={() => {
+                      setSelectedSiklusId(s.id);
+                      setStoredSiklusId(s.id);
+                    }}
                   >
                     <Text
                       style={[
@@ -302,6 +311,13 @@ const styles = StyleSheet.create({
   siklusChipActive: { backgroundColor: "#FFFFFF" },
   siklusChipText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
   siklusChipTextActive: { color: "#1B5E20" },
+  siklusBadge: {
+    backgroundColor: "rgba(255,255,255,0.2)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  siklusBadgeText: { color: "#FFFFFF", fontSize: 12, fontWeight: "600" },
   body: { flex: 1 },
   bodyContent: { padding: 16, width: "100%", maxWidth: 640, alignSelf: "center" },
   stack: { gap: 12 },
