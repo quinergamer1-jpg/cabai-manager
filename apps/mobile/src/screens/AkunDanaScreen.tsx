@@ -22,7 +22,7 @@ const JENIS_LABEL: Record<"kas" | "bank" | "ewallet", string> = {
 };
 const JENIS_LIST = ["kas", "bank", "ewallet"] as const;
 
-export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
+export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [daftar, setDaftar] = useState<SaldoAkun[]>([]);
   const [showForm, setShowForm] = useState(false);
@@ -35,6 +35,7 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
   const [rincianAkunId, setRincianAkunId] = useState<string | null>(null);
   const [rincian, setRincian] = useState<RincianTransaksi[] | null>(null);
   const [rincianLoading, setRincianLoading] = useState(false);
+  const [cadangan, setCadangan] = useState<{ saldo: number; masuk: number; keluar: number } | null>(null);
 
   async function toggleRincian(akunId: string) {
     if (rincianAkunId === akunId) {
@@ -58,12 +59,28 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
     setLoading(true);
     try {
       setDaftar(await hitungSemuaSaldoAkun());
+      if (siklusId) {
+        const { data: mut } = await supabase
+          .from("cadangan_mutasi")
+          .select("jenis, jumlah, saldo_sesudah")
+          .eq("siklus_id", siklusId)
+          .order("created_at", { ascending: false })
+          .limit(500);
+        const rows = mut ?? [];
+        setCadangan({
+          saldo: rows.length > 0 ? Number(rows[0].saldo_sesudah) : 0,
+          masuk: rows.filter((r) => r.jenis === "masuk").reduce((a, r) => a + Number(r.jumlah), 0),
+          keluar: rows.filter((r) => r.jenis === "keluar").reduce((a, r) => a + Number(r.jumlah), 0),
+        });
+      } else {
+        setCadangan(null);
+      }
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal memuat akun dana."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusId]);
 
   useEffect(() => {
     muatData();
@@ -150,6 +167,21 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
             <Text style={styles.muted}>Total Saldo Semua Akun Aktif</Text>
             <Text style={styles.totalSaldo}>{formatRupiah(totalKas)}</Text>
           </View>
+
+          {cadangan ? (
+            <View style={[styles.card, { borderColor: "#8D6E63" }]}>
+              <Text style={styles.value}>💰 Dana Cadangan (cadangan siklus)</Text>
+              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20", fontSize: 16 }]}>
+                Saldo cadangan: {formatRupiah(cadangan.saldo)}
+              </Text>
+              <Text style={styles.muted}>
+                Masuk: {formatRupiah(cadangan.masuk)} · Keluar: {formatRupiah(cadangan.keluar)}
+              </Text>
+              <Text style={styles.muted}>
+                Cadangan diatur otomatis per MoU — rincian &amp; mutasi lengkap ada di tab Periode.
+              </Text>
+            </View>
+          ) : null}
 
           {daftar.map((a) => (
             <View key={a.id} style={[styles.card, !a.aktif && { opacity: 0.55 }]}>

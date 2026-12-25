@@ -324,7 +324,7 @@ export default function App() {
         )}
 
         {tab === "lainnya" && subLainnya === "akun_dana" && (
-          <AkunDanaScreen onBack={() => setSubLainnya(null)} />
+          <AkunDanaScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === null && (
