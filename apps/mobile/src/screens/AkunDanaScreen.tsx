@@ -13,7 +13,7 @@ import {
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { fetchRincianAkun, hitungSemuaSaldoAkun, type RincianTransaksi, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, getPenggunaId } from "../lib/utils";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 const JENIS_LABEL: Record<"kas" | "bank" | "ewallet", string> = {
@@ -37,6 +37,10 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
   const [rincian, setRincian] = useState<RincianTransaksi[] | null>(null);
   const [rincianLoading, setRincianLoading] = useState(false);
   const [cadangan, setCadangan] = useState<{ saldo: number; masuk: number; keluar: number } | null>(null);
+  const [showSetor, setShowSetor] = useState(false);
+  const [setorAkunId, setSetorAkunId] = useState<string | null>(null);
+  const [setorJumlahStr, setSetorJumlahStr] = useState("");
+  const [setorKet, setSetorKet] = useState("");
 
   async function toggleRincian(akunId: string) {
     if (rincianAkunId === akunId) {
@@ -131,6 +135,58 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
     );
   }
 
+  async function simpanSetor() {
+    if (!siklusId || !cadangan) return;
+    const jumlah = Number(setorJumlahStr.replace(/\D/g, "") || "0");
+    if (!setorAkunId) {
+      Alert.alert("Validasi", "Pilih akun sumber dana terlebih dahulu.");
+      return;
+    }
+    if (jumlah <= 0) {
+      Alert.alert("Validasi", "Nominal setoran harus lebih dari 0.");
+      return;
+    }
+    const akun = daftar.find((a) => a.id === setorAkunId);
+    konfirmasiSimpan(
+      "Setor ke Dana Cadangan",
+      `Nominal: ${formatRupiah(jumlah)}\nDari akun: ${akun?.nama ?? "-"}\nSaldo cadangan: ${formatRupiah(cadangan.saldo)} → ${formatRupiah(cadangan.saldo + jumlah)}\n${setorKet.trim() ? `Catatan: ${setorKet.trim()}` : ""}`,
+      async () => {
+        setSaving(true);
+        try {
+          const penggunaId = await getPenggunaId();
+          const { error: errK } = await supabase.from("kas_keluar").insert({
+            id: makeUuid(),
+            siklus_id: siklusId,
+            tanggal: todayIso(),
+            tujuan: "setor_cadangan",
+            jumlah,
+            akun_id: setorAkunId,
+            keterangan: `Setor ke cadangan${setorKet.trim() ? `: ${setorKet.trim()}` : ""}`,
+            created_by: penggunaId,
+          });
+          if (errK) throw errK;
+          const { error: errC } = await supabase.from("cadangan_mutasi").insert({
+            id: makeUuid(),
+            siklus_id: siklusId,
+            tanggal: todayIso(),
+            jenis: "masuk",
+            jumlah,
+            saldo_sesudah: cadangan.saldo + jumlah,
+            keterangan: `Setoran manual dari ${akun?.nama ?? "akun"}`,
+            created_by: penggunaId,
+          });
+          if (errC) throw errC;
+          setShowSetor(false);
+          await muatData();
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan setoran cadangan."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
+  }
+
   async function hapus(a: SaldoAkun) {
     Alert.alert("Hapus akun?", `${a.nama} akan dinonaktifkan (data transaksi tetap tersimpan).`, [
       { text: "Batal", style: "cancel" },
@@ -186,8 +242,20 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
                 Masuk: {formatRupiah(cadangan.masuk)} · Keluar: {formatRupiah(cadangan.keluar)}
               </Text>
               <Text style={styles.muted}>
-                Cadangan diatur otomatis per MoU — rincian &amp; mutasi lengkap ada di tab Periode.
+                Cadangan diatur otomatis per MoU — setor manual di sini dihitung sebagai saldo, sehingga
+                top-up otomatis periode berikutnya menyesuaikan (tidak dobel).
               </Text>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { marginTop: 8 }]}
+                onPress={() => {
+                  setSetorAkunId(daftar.find((a) => a.aktif)?.id ?? null);
+                  setSetorJumlahStr("");
+                  setSetorKet("");
+                  setShowSetor(true);
+                }}
+              >
+                <Text style={styles.secondaryBtnText}>＋ Setor ke Cadangan</Text>
+              </TouchableOpacity>
             </View>
           ) : null}
 
@@ -312,6 +380,66 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
               >
                 <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
                   {saving ? "Menyimpan..." : "Simpan"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+        </View>
+      </Modal>
+
+      <Modal visible={showSetor} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <ScrollView contentContainerStyle={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Setor ke Dana Cadangan</Text>
+            <Text style={styles.muted}>
+              Pindahkan dana dari akun ke brankas cadangan. Top-up otomatis MoU tetap jalan —
+              setoran manual ini mengurangi porsi yang diisi otomatis (tidak dobel).
+            </Text>
+            <Text style={[styles.label, { marginTop: 10 }]}>Dari Akun</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {daftar
+                .filter((a) => a.aktif)
+                .map((a) => (
+                  <TouchableOpacity
+                    key={a.id}
+                    style={[styles.chip, setorAkunId === a.id && styles.chipActive]}
+                    onPress={() => setSetorAkunId(a.id)}
+                  >
+                    <Text style={[styles.chipText, setorAkunId === a.id && styles.chipTextActive]}>
+                      {a.nama} ({formatRupiah(a.saldo)})
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+            </View>
+            <Text style={[styles.label, { marginTop: 10 }]}>Nominal (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={setorJumlahStr}
+              onChangeText={(t) => setSetorJumlahStr(formatInputRibuan(t))}
+              placeholder="0"
+              keyboardType="numeric"
+            />
+            <Text style={[styles.label, { marginTop: 10 }]}>Catatan (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={setorKet}
+              onChangeText={setSetorKet}
+              placeholder="Contoh: setor awal siklus"
+            />
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
+                onPress={() => setShowSetor(false)}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32", opacity: saving ? 0.6 : 1 }]}
+                onPress={simpanSetor}
+                disabled={saving}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
+                  {saving ? "Menyimpan..." : "Setor"}
                 </Text>
               </TouchableOpacity>
             </View>
