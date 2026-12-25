@@ -105,6 +105,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
 
   // Modal detail investor
   const [detailInvestor, setDetailInvestor] = useState<InvestorRow | null>(null);
+  const [kirimUpdateLoading, setKirimUpdateLoading] = useState(false);
   const [editingInvestor, setEditingInvestor] = useState<InvestorRow | null>(null);
   const [tautanBaru, setTautanBaru] = useState<string | null>(null);
 
@@ -913,6 +914,33 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                     })()}
                   </View>
                 ) : null}
+
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { marginTop: 10, borderColor: "#1565C0" }]}
+                  disabled={kirimUpdateLoading}
+                  onPress={async () => {
+                    if (!detailInvestor) return;
+                    setKirimUpdateLoading(true);
+                    try {
+                      // Kirim ke DM pengelola (7951504871) untuk diteruskan manual ke investor
+                      const { data, error } = await supabase.functions.invoke(
+                        "kirim-update-investor",
+                        { body: { investor_id: detailInvestor.id, chat_id: "7951504871" } },
+                      );
+                      if (error) throw error;
+                      if (!data?.ok) throw new Error(data?.error ?? "Gagal mengirim.");
+                      Alert.alert("Terkirim", `Update ${detailInvestor.nama} dikirim ke Telegram Anda. Teruskan manual ke investor bila perlu.`);
+                    } catch (e) {
+                      Alert.alert("Gagal", getErrMsg(e, "Gagal mengirim update ke Telegram."));
+                    } finally {
+                      setKirimUpdateLoading(false);
+                    }
+                  }}
+                >
+                  <Text style={[styles.secondaryBtnText, { color: "#1565C0" }]}>
+                    {kirimUpdateLoading ? "Mengirim..." : "📩 Kirim Update ke Telegram (DM saya)"}
+                  </Text>
+                </TouchableOpacity>
 
                 <View style={[styles.rowBtns, { marginTop: 14 }]}>
                   <TouchableOpacity
