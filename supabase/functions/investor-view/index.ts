@@ -160,7 +160,19 @@ Deno.serve(async (req) => {
       tanggal_bayar: p.tanggal_bayar,
     }));
 
-    const setoranSendiri = (setList ?? []).filter((s) => s.investor_id === inv.id);
+    const setoranSendiri = (setList ?? [])
+      .filter((s) => s.investor_id === inv.id)
+      .map((s) => {
+        const akun = (akunRows as any[]).find((a) => a.id === s.akun_id);
+        const cara = s.cara_bayar === "transfer" ? "Transfer" : "Tunai";
+        return {
+          tahap: s.tahap,
+          tanggal: s.tanggal,
+          jumlah: Number(s.jumlah),
+          cara_bayar: s.cara_bayar,
+          metode_label: akun ? `${cara} · ${akun.nama}` : cara,
+        };
+      });
     const totalSetoranSendiri = setoranSendiri.reduce((a, s) => a + Number(s.jumlah), 0);
     const totalSetoranSemua = (setList ?? []).reduce((a, s) => a + Number(s.jumlah), 0);
 

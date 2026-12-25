@@ -18,7 +18,7 @@ interface InvestorData {
     modal_kembali_anda?: number;
     bagian_laba_anda?: number;
   };
-  setoran_sendiri: { tahap: number; tanggal: string; jumlah: number; cara_bayar: string }[];
+  setoran_sendiri: { tahap: number; tanggal: string; jumlah: number; cara_bayar: string; metode_label?: string }[];
   petikan_terakhir: { tanggal: string; kg: number; omzet: number }[];
   posisi_kas?: {
     total: number;
@@ -204,7 +204,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                 Tahap {s.tahap} · {s.tanggal}
               </Text>
               <Text style={styles.muted}>
-                {formatRupiah(Number(s.jumlah))} ({s.cara_bayar})
+                {formatRupiah(Number(s.jumlah))} ({s.metode_label ?? s.cara_bayar})
               </Text>
             </View>
           ))
