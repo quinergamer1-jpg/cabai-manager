@@ -97,7 +97,20 @@ interface InvestorData {
       total: number;
       sumber_dana: string;
     }[];
-    pekerja: { nama: string; status: string; upah_default: number; upah_terbayar: number }[];
+    pekerja: {
+      nama: string;
+      status: string;
+      upah_default: number;
+      upah_terbayar: number;
+      riwayat: {
+        tanggal: string;
+        kegiatan: string;
+        jumlah_hari: number;
+        kg_pekerja: number | null;
+        upah: number;
+        status_bayar: string;
+      }[];
+    }[];
     petak: { nama: string; luas_m2: number | null }[];
     talangan: { tanggal: string; pemberi: string; jumlah: number; status: string; tujuan: string }[];
     cadangan_mutasi: {
@@ -228,6 +241,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<InvestorData | null>(null);
   const [asumsiHargaStr, setAsumsiHargaStr] = useState("");
+  const [pekerjaTerbuka, setPekerjaTerbuka] = useState<number | null>(null);
 
   useEffect(() => {
     const baseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
@@ -717,15 +731,40 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                   Petak: {data.transparansi.petak.map((p) => `${p.nama}${p.luas_m2 ? ` (${p.luas_m2} m²)` : ""}`).join(", ")}
                 </Text>
               ) : null}
-              {data.transparansi.pekerja.map((w, i) => (
-                <View key={i} style={styles.rowItem}>
-                  <Text style={styles.muted}>
-                    {w.nama} · {w.status === "borongan" ? "Borongan" : "Harian"} · upah default{" "}
-                    {formatRupiah(w.upah_default)}/hari
-                  </Text>
-                  <Text style={styles.muted}>Sudah dibayar: {formatRupiah(w.upah_terbayar)}</Text>
-                </View>
-              ))}
+              {data.transparansi.pekerja.map((w, i) => {
+                const terbuka = pekerjaTerbuka === i;
+                return (
+                  <View key={i} style={styles.rowItem}>
+                    <TouchableOpacity onPress={() => setPekerjaTerbuka(terbuka ? null : i)}>
+                      <Text style={styles.muted}>
+                        {terbuka ? "▼" : "▶"} {w.nama} · {w.status === "borongan" ? "Borongan" : "Harian"} · upah default{" "}
+                        {formatRupiah(w.upah_default)}/hari
+                      </Text>
+                      <Text style={styles.muted}>Sudah dibayar: {formatRupiah(w.upah_terbayar)}</Text>
+                    </TouchableOpacity>
+                    {terbuka ? (
+                      <View style={{ marginTop: 6 }}>
+                        {(w.riwayat ?? []).length === 0 ? (
+                          <Text style={styles.muted}>Belum ada riwayat kerja.</Text>
+                        ) : (
+                          w.riwayat.map((r, j) => (
+                            <View key={j} style={{ marginTop: 4 }}>
+                              <Text style={styles.muted}>
+                                {r.tanggal} · {r.kegiatan}
+                                {r.kg_pekerja ? ` · ${r.kg_pekerja} kg` : ""}
+                                {r.jumlah_hari ? ` · ${r.jumlah_hari} hari` : ""}
+                              </Text>
+                              <Text style={styles.muted}>
+                                {formatRupiah(r.upah)} · {r.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
+                              </Text>
+                            </View>
+                          ))
+                        )}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
             </Bagian>
           ) : null}
 

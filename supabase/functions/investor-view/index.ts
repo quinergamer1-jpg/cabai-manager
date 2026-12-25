@@ -156,7 +156,14 @@ Deno.serve(async (req) => {
           .eq("siklus_id", inv.siklus_id)
           .is("deleted_at", null),
       ),
-      safe(supabase.from("absensi").select("pekerja_id, upah, status_bayar").limit(2000)),
+      safe(
+        supabase
+          .from("absensi")
+          .select("pekerja_id, tanggal, kegiatan, jenis_kegiatan, kg_pekerja, jumlah_hari, upah, status_bayar")
+          .eq("siklus_id", inv.siklus_id)
+          .order("tanggal", { ascending: false })
+          .limit(2000),
+      ),
       safe(supabase.from("petak").select("nama, luas_m2").eq("siklus_id", inv.siklus_id)),
       safe(
         supabase
@@ -237,6 +244,7 @@ Deno.serve(async (req) => {
 
     // --- Detail transparansi untuk investor ---
     const upahLunasPerPekerja = new Map<string, number>();
+    const riwayatPerPekerja = new Map<string, any[]>();
     for (const a of absRows as any[]) {
       if (a.status_bayar === "lunas") {
         upahLunasPerPekerja.set(
@@ -244,12 +252,23 @@ Deno.serve(async (req) => {
           (upahLunasPerPekerja.get(a.pekerja_id) ?? 0) + Number(a.upah ?? 0),
         );
       }
+      const list = riwayatPerPekerja.get(a.pekerja_id) ?? [];
+      list.push({
+        tanggal: a.tanggal,
+        kegiatan: a.kegiatan ?? a.jenis_kegiatan ?? "-",
+        jumlah_hari: Number(a.jumlah_hari ?? 0),
+        kg_pekerja: a.kg_pekerja != null ? Number(a.kg_pekerja) : null,
+        upah: Number(a.upah ?? 0),
+        status_bayar: a.status_bayar,
+      });
+      riwayatPerPekerja.set(a.pekerja_id, list);
     }
     const pekerjaList = (pekerjaRows as any[]).map((w) => ({
       nama: w.nama ?? "Pekerja",
       status: w.status,
       upah_default: Number(w.upah_default ?? 0),
       upah_terbayar: upahLunasPerPekerja.get(w.id) ?? 0,
+      riwayat: (riwayatPerPekerja.get(w.id) ?? []).slice(0, 30),
     }));
 
     const pengeluaranList = (pgRows as any[]).map((p) => ({
