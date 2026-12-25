@@ -39,6 +39,8 @@ interface RingkasanTutup {
   rincianPetik: Array<{ tanggal: string; kg: number; omzet: number }>;
   rincianSetoran: Array<{ tanggal: string; investor: string; jumlah: number }>;
   rincianUpah: Array<{ nama: string; upah: number; terbayar: number; sisa: number }>;
+  piutangList: Array<{ pembeli: string; jumlah: number; jatuh_tempo: string | null }>;
+  talanganList: Array<{ pemberi: string; jumlah: number; tujuan: string }>;
 }
 
 export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
@@ -48,6 +50,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
   const [keputusanStok, setKeputusanStok] = useState<"bagi_hasil" | "jual_pengelola" | "pakai_berikut">("bagi_hasil");
   const [estimasiStokStr, setEstimasiStokStr] = useState("");
   const [hargaJualStr, setHargaJualStr] = useState("");
+  const [keputusanPiutang, setKeputusanPiutang] = useState<"selesaikan" | "tetap_piutang">("selesaikan");
+  const [keputusanUpah, setKeputusanUpah] = useState<"bayar_kas" | "tetap_utang">("bayar_kas");
+  const [keputusanTalangan, setKeputusanTalangan] = useState<"lunasi" | "tetap_utang">("lunasi");
   const [data, setData] = useState<RingkasanTutup | null>(null);
 
   const muatData = useCallback(async () => {
@@ -78,8 +83,12 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         return;
       }
 
-      const [{ data: piu }, { data: pekerjas }, { data: cad }, { data: per }, { data: beli }, { data: keluar }, { data: petik }, { data: setoran }, { data: inv }] = await Promise.all([
-        supabase.from("penjualan_piutang").select("id").eq("status", "belum"),
+      const [{ data: piu }, { data: pekerjas }, { data: cad }, { data: per }, { data: beli }, { data: keluar }, { data: petik }, { data: setoran }, { data: inv }, { data: tal }] = await Promise.all([
+        supabase
+          .from("penjualan_piutang")
+          .select("pembeli, jumlah, jatuh_tempo, petikan!inner(siklus_id)")
+          .eq("petikan.siklus_id", s.id)
+          .eq("status", "belum"),
         supabase.from("pekerja").select("id, nama").eq("siklus_id", s.id).is("deleted_at", null),
         supabase
           .from("cadangan_mutasi")
@@ -97,6 +106,11 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         supabase.from("petikan").select("tanggal, kg, omzet").eq("siklus_id", s.id).order("tanggal"),
         supabase.from("setoran").select("tanggal, jumlah, investor_id, investor!inner(siklus_id)").eq("investor.siklus_id", s.id).order("tanggal"),
         supabase.from("investor").select("id, nama").eq("siklus_id", s.id),
+        supabase
+          .from("talangan")
+          .select("pemberi, jumlah, tujuan")
+          .eq("siklus_id", s.id)
+          .eq("status", "belum_lunas"),
       ]);
 
       let absBelum = 0;
@@ -149,6 +163,16 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           jumlah: Number(st.jumlah),
         })),
         rincianUpah,
+        piutangList: (piu ?? []).map((p) => ({
+          pembeli: p.pembeli,
+          jumlah: Number(p.jumlah),
+          jatuh_tempo: p.jatuh_tempo,
+        })),
+        talanganList: (tal ?? []).map((t) => ({
+          pemberi: t.pemberi,
+          jumlah: Number(t.jumlah),
+          tujuan: t.tujuan,
+        })),
       });
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data tutup siklus."));
@@ -199,6 +223,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
             stok_estimasi: estimasiStok,
             stok_nilai: nilaiStok,
             stok_harga_jual: hargaJual,
+            piutang_keputusan: keputusanPiutang,
+            upah_keputusan: keputusanUpah,
+            talangan_keputusan: keputusanTalangan,
           },
           oleh: penggunaId,
         });
@@ -216,6 +243,17 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
 
   function kunciSiklus() {
     if (!data) return;
+    const belumSelesai: string[] = [];
+    if (keputusanPiutang === "tetap_piutang" && data.piutangBelumLunas > 0)
+      belumSelesai.push(`${data.piutangBelumLunas} piutang`);
+    if (keputusanUpah === "tetap_utang" && data.absensiBelumLunas > 0)
+      belumSelesai.push("upah belum dibayar");
+    if (keputusanTalangan === "tetap_utang" && data.talanganList.length > 0)
+      belumSelesai.push(`${data.talanganList.length} talangan`);
+    const peringatan =
+      belumSelesai.length > 0
+        ? `\n\nPERHATIAN: ${belumSelesai.join(", ")} akan tetap tercatat sebagai utang/piutang setelah siklus ditutup.`
+        : "";
     const pesan =
       "Siklus akan ditutup dan dikunci permanen.\n\n" +
       "Setelah ini semua data siklus tidak bisa diubah — koreksi hanya bisa lewat entri baru.\n\n" +
@@ -224,7 +262,8 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         ? "dipakai di siklus berikutnya (wajib ada kesepakatan tertulis)."
         : keputusanStok === "jual_pengelola"
           ? `dijual ke Pengelola seharga ${formatRupiah(nilaiStokFinal)} (negosiasi).`
-          : `dihitung ${formatRupiah(nilaiStokFinal)} setelah susut 20% — masuk kas akhir, tutup modal dulu, sisanya dibagi 60/40.`);
+          : `dihitung ${formatRupiah(nilaiStokFinal)} setelah susut 20% — masuk kas akhir, tutup modal dulu, sisanya dibagi 60/40.`) +
+      peringatan;
     if (Platform.OS === "web" && typeof window !== "undefined") {
       if (window.confirm("Kunci Siklus?\n\n" + pesan)) void doKunci();
       return;
@@ -296,14 +335,92 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           <Text style={styles.value}>1. Cek Kelengkapan Data</Text>
           <Text style={styles.muted}>
             Pastikan semua penjualan dan upah pekerja sudah dicatat. Yang masih "belum" berarti
-            uangnya belum masuk kas — akan mengurangi kas akhir siklus.
+            uangnya belum masuk kas — akan mengurangi kas akhir siklus. Untuk tiap kategori,
+            pilih keputusan penanganannya.
           </Text>
-          <Text style={styles.muted}>
-            Piutang penjualan belum lunas: {data.piutangBelumLunas} transaksi
+
+          <Text style={[styles.label, { marginTop: 8 }]}>
+            Piutang penjualan belum lunas ({data.piutangBelumLunas} · total{" "}
+            {formatRupiah(data.piutangList.reduce((a, p) => a + p.jumlah, 0))})
           </Text>
-          <Text style={styles.muted}>
-            Upah pekerja belum lunas: {data.absensiBelumLunas} catatan
+          {data.piutangList.map((p, i) => (
+            <Text key={i} style={styles.muted}>
+              • {p.pembeli} — {formatRupiah(p.jumlah)}
+              {p.jatuh_tempo ? ` (tempo ${p.jatuh_tempo})` : ""}
+            </Text>
+          ))}
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+            <TouchableOpacity
+              style={[styles.chip, keputusanPiutang === "selesaikan" && styles.chipActive]}
+              onPress={() => setKeputusanPiutang("selesaikan")}
+            >
+              <Text style={[styles.chipText, keputusanPiutang === "selesaikan" && styles.chipTextActive]}>
+                Selesaikan dulu (disarankan)
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.chip, keputusanPiutang === "tetap_piutang" && styles.chipActive]}
+              onPress={() => setKeputusanPiutang("tetap_piutang")}
+            >
+              <Text style={[styles.chipText, keputusanPiutang === "tetap_piutang" && styles.chipTextActive]}>
+                Tetap piutang
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={[styles.label, { marginTop: 8 }]}>
+            Upah pekerja belum dibayar ({data.absensiBelumLunas} catatan · sisa{" "}
+            {formatRupiah(
+              data.rincianUpah.reduce((a, u) => a + Math.max(0, u.upah - u.terbayar), 0),
+            )}
+            )
           </Text>
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+            <TouchableOpacity
+              style={[styles.chip, keputusanUpah === "bayar_kas" && styles.chipActive]}
+              onPress={() => setKeputusanUpah("bayar_kas")}
+            >
+              <Text style={[styles.chipText, keputusanUpah === "bayar_kas" && styles.chipTextActive]}>
+                Bayar dari kas akhir
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.chip, keputusanUpah === "tetap_utang" && styles.chipActive]}
+              onPress={() => setKeputusanUpah("tetap_utang")}
+            >
+              <Text style={[styles.chipText, keputusanUpah === "tetap_utang" && styles.chipTextActive]}>
+                Tetap utang
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={[styles.label, { marginTop: 8 }]}>
+            Talangan belum lunas ({data.talanganList.length} · total{" "}
+            {formatRupiah(data.talanganList.reduce((a, t) => a + t.jumlah, 0))})
+          </Text>
+          {data.talanganList.map((t, i) => (
+            <Text key={i} style={styles.muted}>
+              • {t.pemberi} — {formatRupiah(t.jumlah)} ({t.tujuan})
+            </Text>
+          ))}
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+            <TouchableOpacity
+              style={[styles.chip, keputusanTalangan === "lunasi" && styles.chipActive]}
+              onPress={() => setKeputusanTalangan("lunasi")}
+            >
+              <Text style={[styles.chipText, keputusanTalangan === "lunasi" && styles.chipTextActive]}>
+                Lunasi dulu
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.chip, keputusanTalangan === "tetap_utang" && styles.chipActive]}
+              onPress={() => setKeputusanTalangan("tetap_utang")}
+            >
+              <Text style={[styles.chipText, keputusanTalangan === "tetap_utang" && styles.chipTextActive]}>
+                Tetap utang
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       )}
 
