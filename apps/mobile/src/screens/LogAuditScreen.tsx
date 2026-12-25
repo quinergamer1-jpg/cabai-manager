@@ -26,17 +26,26 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
   const [logs, setLogs] = useState<AuditRow[]>([]);
   const [csvText, setCsvText] = useState<string | null>(null);
+  const [namaMap, setNamaMap] = useState<Record<string, string>>({});
 
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("audit_log")
-        .select("id, tabel, record_id, aksi, sebelum, sesudah, oleh, waktu")
-        .order("waktu", { ascending: false })
-        .limit(50);
+      const [{ data, error }, { data: users }] = await Promise.all([
+        supabase
+          .from("audit_log")
+          .select("id, tabel, record_id, aksi, sebelum, sesudah, oleh, waktu")
+          .order("waktu", { ascending: false })
+          .limit(50),
+        supabase.from("pengguna").select("id, nama"),
+      ]);
       if (error) throw error;
       setLogs(data ?? []);
+      const map: Record<string, string> = {};
+      (users ?? []).forEach((u: any) => {
+        map[u.id] = u.nama;
+      });
+      setNamaMap(map);
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal memuat log audit."));
     } finally {
@@ -54,7 +63,7 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
       `${l.id};${l.tabel};${l.record_id};${l.aksi};` +
       `${JSON.stringify(l.sebelum ?? {}).replace(/;/g, ",")};` +
       `${JSON.stringify(l.sesudah ?? {}).replace(/;/g, ",")};` +
-      `${l.oleh ?? "-"};${l.waktu}`
+      `${(l.oleh && namaMap[l.oleh]) || l.oleh || "-"};${l.waktu}`
     );
     const isi = [header, ...rows].join("\n");
     if (Platform.OS === "web" && typeof document !== "undefined") {
@@ -92,6 +101,9 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
         </Text>
         <Text style={styles.muted}>
           • Koreksi data (entry pembalik)
+        </Text>
+        <Text style={styles.muted}>
+          • Generate dokumen PDF (kuitansi, berita acara, laporan)
         </Text>
         <Text style={styles.muted}>
           • Data sebelum dan sesudah tersimpan untuk transparansi
@@ -134,6 +146,7 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
                   l.aksi === "update" ? styles.aksiUpdate :
                   l.aksi === "soft_delete" ? styles.aksiDelete :
                   l.aksi === "kunci" ? styles.aksiKunci :
+                  l.aksi === "generate" ? styles.aksiGenerate :
                   styles.aksiLain
                 ]}>
                   <Text style={styles.aksiText}>{l.aksi.toUpperCase()}</Text>
@@ -147,7 +160,12 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
               </Text>
               {l.oleh ? (
                 <Text style={styles.muted}>
-                  👤 Oleh: {l.oleh}
+                  👤 Oleh: {namaMap[l.oleh] ?? l.oleh}
+                </Text>
+              ) : null}
+              {l.tabel === "dokumen" && l.sesudah?.jenis ? (
+                <Text style={styles.muted}>
+                  📄 Dokumen: {String(l.sesudah.jenis).replace(/_/g, " ")}
                 </Text>
               ) : null}
             </View>
@@ -190,6 +208,7 @@ const styles = StyleSheet.create({
   aksiUpdate: { backgroundColor: "#FFF3E0" },
   aksiDelete: { backgroundColor: "#FFEBEE" },
   aksiKunci: { backgroundColor: "#E3F2FD" },
+  aksiGenerate: { backgroundColor: "#F3E5F5" },
   aksiLain: { backgroundColor: "#F5F5F5" },
   aksiText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5, color: "#424242" },
   primaryBtn: {

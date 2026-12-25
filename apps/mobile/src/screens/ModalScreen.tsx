@@ -565,6 +565,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               asetNilai: siklus.aset_nilai,
               modalProyek,
               daftar,
+              recordId: siklus.id,
             });
           }}
         >
@@ -799,6 +800,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                               tanggal: s.tanggal,
                               jumlah: Number(s.jumlah),
                               caraBayar: s.cara_bayar,
+                              recordId: s.id,
                             })
                           }
                         >

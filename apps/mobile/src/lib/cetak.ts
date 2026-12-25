@@ -1,6 +1,24 @@
 import { Platform } from "react-native";
 import * as Print from "expo-print";
 import { formatPersenBps, formatRupiah } from "./format";
+import { supabase } from "./supabase";
+import { getPenggunaId } from "./utils";
+
+async function catatGenerateDokumen(recordId: string | undefined, jenis: string): Promise<void> {
+  try {
+    if (!recordId) return;
+    const oleh = await getPenggunaId();
+    await supabase.from("audit_log").insert({
+      tabel: "dokumen",
+      record_id: recordId,
+      aksi: "generate",
+      sesudah: { jenis },
+      oleh,
+    });
+  } catch {
+    // Pencatatan audit tidak boleh mengganggu proses cetak.
+  }
+}
 
 function bungkusHtml(judul: string, bodyHtml: string): string {
   return `<!DOCTYPE html>
@@ -46,6 +64,7 @@ export function cetakKuitansiSetoran(params: {
   tanggal: string;
   jumlah: number;
   caraBayar: string;
+  recordId?: string;
 }): void {
   const html = `
     <h1>KUITANSI SETORAN MODAL</h1>
@@ -62,6 +81,7 @@ export function cetakKuitansiSetoran(params: {
       <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
     </div>
   `;
+  void catatGenerateDokumen(params.recordId, "kuitansi_setoran");
   bukaPrintHtml(`Kuitansi - ${params.namaInvestor}`, html);
 }
 
@@ -71,6 +91,7 @@ export function cetakBeritaAcaraPorsi(params: {
   asetNilai: number;
   modalProyek: number;
   daftar: { nama: string; setoran: number; porsiBps: number }[];
+  recordId?: string;
 }): void {
   const rows = params.daftar
     .map(
@@ -99,6 +120,7 @@ export function cetakBeritaAcaraPorsi(params: {
       <div class="ttd-box">Saksi / Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
     </div>
   `;
+  void catatGenerateDokumen(params.recordId, "berita_acara_porsi");
   bukaPrintHtml(`Berita Acara - ${params.siklusNama}`, html);
 }
 
@@ -118,6 +140,7 @@ export function cetakLaporanTutupSiklus(params: {
   rincianBeli: Array<{ tanggal: string; supplier: string | null; total: number }>;
   rincianKeluar: Array<{ tanggal: string; kategori: string; barang_jasa: string; total: number }>;
   rincianPetik: Array<{ tanggal: string; kg: number; omzet: number }>;
+  recordId?: string;
 }) {
   const rowBeli = params.rincianBeli
     .map(
@@ -161,5 +184,6 @@ export function cetakLaporanTutupSiklus(params: {
       <div class="ttd-box">Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
     </div>
   `;
+  void catatGenerateDokumen(params.recordId, "laporan_tutup_siklus");
   bukaPrintHtml(`Laporan Tutup Siklus - ${params.siklusNama}`, html);
 }
