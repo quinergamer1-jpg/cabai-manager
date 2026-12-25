@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
@@ -64,6 +65,9 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [piuTarget, setPiuTarget] = useState<PiutangItem | null>(null);
   const [piuJumlahStr, setPiuJumlahStr] = useState("");
   const [piuMetode, setPiuMetode] = useState<"tunai" | "transfer">("tunai");
+  const [piuAkunId, setPiuAkunId] = useState<string | null>(null);
+  const [slipAkunId, setSlipAkunId] = useState<string | null>(null);
+  const [akunList, setAkunList] = useState<AkunDana[]>([]);
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [slipItems, setSlipItems] = useState<UpahItem[] | null>(null);
   const [slipTersimpan, setSlipTersimpan] = useState<{ token: string; nama: string; total: number } | null>(null);
@@ -96,6 +100,9 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
 
   const muatData = useCallback(async () => {
     setLoading(true);
+    fetchAkunDana()
+      .then(setAkunList)
+      .catch(() => setAkunList([]));
     try {
       // Ambil semua pekerja dari semua siklus
       const { data: pekData } = await supabase
@@ -214,11 +221,22 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     muatData();
   }, [muatData]);
 
+  function akunDefault(metode: "tunai" | "transfer"): string | null {
+    const jenisDicari = metode === "transfer" ? "bank" : "kas";
+    return (
+      akunList.find((a) => a.jenis === jenisDicari)?.id ??
+      akunList.find((a) => a.jenis === "kas")?.id ??
+      akunList[0]?.id ??
+      null
+    );
+  }
+
   function bukaBayarPiutang(p: PiutangItem) {
     const sisa = p.jumlah - p.terbayar;
     setPiuTarget(p);
     setPiuJumlahStr(sisa.toLocaleString("id-ID"));
     setPiuMetode("tunai");
+    setPiuAkunId(akunDefault("tunai"));
   }
 
   async function simpanPelunasanPiutang() {
@@ -256,6 +274,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         referensi_id: pelunasanId,
         jumlah,
         metode: piuMetode,
+        akun_id: piuAkunId,
         keterangan: `Pelunasan piutang ${piuTarget.pembeli}`,
         created_by: penggunaId,
       });
@@ -334,6 +353,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           barang_jasa: `Pelunasan Upah ${targets[0].pekerjaNama} (${targets.length} catatan, slip, ${metodeBayar.toUpperCase()})`,
           total,
           sumber_dana: sumberDana,
+          akun_id: slipAkunId,
           status_anggaran: "dalam_pagu",
           created_by: penggunaId,
         });
@@ -553,7 +573,10 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                       return (
                         <TouchableOpacity
                           style={[styles.secondaryBtn, { marginTop: 6, backgroundColor: "#1B5E20" }]}
-                          onPress={() => setSlipItems(dipilih)}
+                          onPress={() => {
+                            setSlipItems(dipilih);
+                            setSlipAkunId(akunDefault("tunai"));
+                          }}
                         >
                           <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
                             Buat Slip Pembayaran ({dipilih.length} catatan · {formatRupiah(total)})
@@ -711,7 +734,10 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                     { flex: 1 },
                     piuMetode === m && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
                   ]}
-                  onPress={() => setPiuMetode(m)}
+                  onPress={() => {
+                    setPiuMetode(m);
+                    setPiuAkunId(akunDefault(m));
+                  }}
                 >
                   <Text style={[styles.secondaryBtnText, piuMetode === m && { color: "#FFFFFF" }]}>
                     {m === "tunai" ? "Tunai" : "Transfer"}
@@ -719,6 +745,28 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                 </TouchableOpacity>
               ))}
             </View>
+            {akunList.length > 0 ? (
+              <>
+                <Text style={[styles.muted, { marginTop: 8 }]}>Masuk ke Akun:</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+                  {akunList.map((a) => (
+                    <TouchableOpacity
+                      key={a.id}
+                      style={[
+                        styles.secondaryBtn,
+                        { paddingHorizontal: 12, minHeight: 36 },
+                        piuAkunId === a.id && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
+                      ]}
+                      onPress={() => setPiuAkunId(a.id)}
+                    >
+                      <Text style={[styles.secondaryBtnText, piuAkunId === a.id && { color: "#FFFFFF" }]}>
+                        {a.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            ) : null}
             <Text style={[styles.muted, { marginTop: 8, color: "#8D6E63" }]}>
               Pembayaran dicatat sebagai kas masuk. Kalau belum lunas penuh, sisa tetap menjadi piutang.
             </Text>
@@ -763,7 +811,10 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                     { flex: 1 },
                     metodeBayar === m && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
                   ]}
-                  onPress={() => setMetodeBayar(m)}
+                  onPress={() => {
+                    setMetodeBayar(m);
+                    setSlipAkunId(akunDefault(m));
+                  }}
                 >
                   <Text
                     style={[
@@ -799,6 +850,28 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                 </TouchableOpacity>
               ))}
             </View>
+            {akunList.length > 0 ? (
+              <>
+                <Text style={[styles.muted, { marginTop: 8 }]}>Dibayar dari Akun:</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
+                  {akunList.map((a) => (
+                    <TouchableOpacity
+                      key={a.id}
+                      style={[
+                        styles.secondaryBtn,
+                        { paddingHorizontal: 12, minHeight: 36 },
+                        slipAkunId === a.id && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
+                      ]}
+                      onPress={() => setSlipAkunId(a.id)}
+                    >
+                      <Text style={[styles.secondaryBtnText, slipAkunId === a.id && { color: "#FFFFFF" }]}>
+                        {a.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            ) : null}
             <Text style={[styles.muted, { marginTop: 8, color: "#8D6E63" }]}>
               Setelah slip dibuat, upah ditandai lunas & tercatat sebagai pengeluaran. Pekerja menandatangani
               lewat link nota — item yang tidak dicentang tetap menjadi hutang.

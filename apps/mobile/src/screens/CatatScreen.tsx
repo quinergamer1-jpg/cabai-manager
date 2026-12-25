@@ -18,6 +18,7 @@ import {
   hitungTotalPembelian,
   validasiPemakaianStok,
 } from "@cabai/core";
+import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
@@ -176,6 +177,8 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const [piuBayar, setPiuBayar] = useState<PiutangRow | null>(null);
   const [piuBayarStr, setPiuBayarStr] = useState("");
   const [piuMetode, setPiuMetode] = useState<"tunai" | "transfer">("tunai");
+  const [piuAkunId, setPiuAkunId] = useState<string | null>(null);
+  const [akunList, setAkunList] = useState<AkunDana[]>([]);
 
   // Form Pengamatan
   const [obsJenis, setObsJenis] = useState<"pertumbuhan" | "hama" | "penyakit">("hama");
@@ -285,6 +288,9 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       }
 
       setStokMap(nextStok);
+      fetchAkunDana()
+        .then(setAkunList)
+        .catch(() => setAkunList([]));
       setPetikanList(
         (petData ?? []).map((p: any) => ({
           id: p.id,
@@ -761,11 +767,22 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
     }
   }
 
+  function akunDefault(metode: "tunai" | "transfer"): string | null {
+    const jenisDicari = metode === "transfer" ? "bank" : "kas";
+    return (
+      akunList.find((a) => a.jenis === jenisDicari)?.id ??
+      akunList.find((a) => a.jenis === "kas")?.id ??
+      akunList[0]?.id ??
+      null
+    );
+  }
+
   function bukaBayarPiutang(piu: PiutangRow) {
     const sisa = piu.jumlah - piu.terbayar;
     setPiuBayar(piu);
     setPiuBayarStr(formatInputRibuan(String(sisa)));
     setPiuMetode("tunai");
+    setPiuAkunId(akunDefault("tunai"));
   }
 
   async function simpanPelunasanPiutang() {
@@ -804,6 +821,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
         referensi_id: pelunasanId,
         jumlah,
         metode: piuMetode,
+        akun_id: piuAkunId,
         keterangan: `Pelunasan piutang ${piuBayar.pembeli}`,
         created_by: penggunaId,
       });
@@ -2474,7 +2492,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                 <TouchableOpacity
                   key={m}
                   style={[styles.chip, piuMetode === m && styles.chipActive]}
-                  onPress={() => setPiuMetode(m)}
+                  onPress={() => {
+                    setPiuMetode(m);
+                    setPiuAkunId(akunDefault(m));
+                  }}
                 >
                   <Text style={[styles.chipText, piuMetode === m && styles.chipTextActive]}>
                     {m === "tunai" ? "Tunai" : "Transfer"}
@@ -2482,6 +2503,24 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                 </TouchableOpacity>
               ))}
             </View>
+            {akunList.length > 0 ? (
+              <>
+                <Text style={[styles.label, { marginTop: 8 }]}>Masuk ke Akun</Text>
+                <View style={styles.chipRow}>
+                  {akunList.map((a) => (
+                    <TouchableOpacity
+                      key={a.id}
+                      style={[styles.chip, piuAkunId === a.id && styles.chipActive]}
+                      onPress={() => setPiuAkunId(a.id)}
+                    >
+                      <Text style={[styles.chipText, piuAkunId === a.id && styles.chipTextActive]}>
+                        {a.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            ) : null}
             <Text style={[styles.muted, { marginTop: 8 }]}>
               Pembayaran dicatat sebagai kas masuk. Kalau belum lunas penuh, sisa tetap menjadi piutang.
             </Text>

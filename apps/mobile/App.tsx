@@ -21,6 +21,7 @@ import LogAuditScreen from "./src/screens/LogAuditScreen";
 import UtangPiutangScreen from "./src/screens/UtangPiutangScreen";
 import StatusDanaScreen from "./src/screens/StatusDanaScreen";
 import GrafikScreen from "./src/screens/GrafikScreen";
+import AkunDanaScreen from "./src/screens/AkunDanaScreen";
 import { PengingatBell } from "./src/components/PengingatBell";
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
@@ -30,7 +31,7 @@ export default function App() {
   const [memuatSesi, setMemuatSesi] = useState(true);
   const [tab, setTab] = useState<TabKey>("beranda");
   const [subLainnya, setSubLainnya] = useState<
-    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik"
+    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik" | "akun_dana"
   >(null);
   const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
   const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
@@ -322,10 +323,17 @@ export default function App() {
           <GrafikScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
+        {tab === "lainnya" && subLainnya === "akun_dana" && (
+          <AkunDanaScreen onBack={() => setSubLainnya(null)} />
+        )}
+
         {tab === "lainnya" && subLainnya === null && (
           <View style={styles.stack}>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("status_dana")}>
               <Text style={styles.menuCardText}>Status Dana (MoU 4)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("akun_dana")}>
+              <Text style={styles.menuCardText}>Akun Dana & Saldo Kas</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("grafik")}>
               <Text style={styles.menuCardText}>Grafik Harga Jual</Text>
