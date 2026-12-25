@@ -25,6 +25,7 @@ interface PiutangItem {
 
 interface UpahItem {
   id: string;
+  pekerja_id: string;
   pekerjaNama: string;
   tanggal: string;
   kegiatan: string | null;
@@ -88,6 +89,7 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
       setUpah(
         (absData ?? []).map((a) => ({
           id: a.id,
+          pekerja_id: a.pekerja_id,
           pekerjaNama: pekMap.get(a.pekerja_id) ?? "Pekerja",
           tanggal: a.tanggal,
           kegiatan: a.kegiatan,
@@ -433,14 +435,16 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
             <TouchableOpacity
               style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#0088CC" }]}
               onPress={() => {
-                const teks = `Konfirmasi Bayar Upah: ${ttdTarget?.pekerjaNama ?? ""} (${formatRupiah(ttdTarget?.upah ?? 0)}) - ${ttdTarget?.kegiatan ?? ""} | TTD/Bukti: ${ttdInput.trim() || "-"}`;
+                const pid = ttdBulkItems?.[0]?.pekerja_id ?? ttdTarget?.pekerja_id ?? "";
+                const linkTtd = `https://quinergamer1-jpg.github.io/cabai-manager/?ttd_pekerja=${encodeURIComponent(pid)}`;
+                const teks = `Silakan buka link ini di HP Anda untuk konfirmasi & TTD penerimaan upah: ${linkTtd}`;
                 void Linking.openURL(
-                  `https://t.me/share/url?url=${encodeURIComponent("https://quinergamer1-jpg.github.io/cabai-manager/")}&text=${encodeURIComponent(teks)}`,
+                  `https://t.me/share/url?url=${encodeURIComponent(linkTtd)}&text=${encodeURIComponent(teks)}`,
                 );
               }}
             >
               <Text style={[styles.secondaryBtnText, { color: "#0088CC" }]}>
-                Bagikan ke Telegram
+                Kirim Link TTD ke HP Pekerja (Telegram)
               </Text>
             </TouchableOpacity>
             <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>

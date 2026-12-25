@@ -154,6 +154,8 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
   const [petikBiayaPikul, setPetikBiayaPikul] = useState("");
   const [petikBiayaKirim, setPetikBiayaKirim] = useState("");
   const [petikSumberDana, setPetikSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
+  const [petikPekerjaIds, setPetikPekerjaIds] = useState<string[]>([]);
+  const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
   const [petikPiutang, setPetikPiutang] = useState(false);
 
   // Form Pengamatan
@@ -580,6 +582,25 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
         if (errBiaya) throw errBiaya;
       }
 
+      if (petikPekerjaIds.length > 0) {
+        const tanggal = todayIso();
+        const bPetik = Number(petikBiayaPetik.replace(/\D/g, "") || "0");
+        const upahPerOrg =
+          bPetik > 0 ? Math.round(bPetik / petikPekerjaIds.length) : 27500;
+        const absRows = petikPekerjaIds.map((pid) => ({
+          id: makeUuid(),
+          pekerja_id: pid,
+          tanggal,
+          kegiatan: `Petik (${petikKg} kg)`,
+          jumlah_hari: 0.5,
+          upah: upahPerOrg,
+          status_bayar: petikUpahStatus,
+          created_by: penggunaId,
+        }));
+        const { error: errAbs } = await supabase.from("absensi").insert(absRows);
+        if (errAbs) throw errAbs;
+      }
+
       setPetikKg("");
       setPetikHargaStr("");
       setPetikPembeli("");
@@ -587,6 +608,7 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
       setPetikBiayaSortir("");
       setPetikBiayaPikul("");
       setPetikBiayaKirim("");
+      setPetikPekerjaIds([]);
       setPetikPiutang(false);
       setMode(null);
       await muatData();
@@ -1627,6 +1649,47 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
                 placeholder="Biaya pengiriman / ongkir (Rp)"
                 keyboardType="numeric"
               />
+              <Text style={[styles.label, { marginTop: 6 }]}>Pekerja Petik (opsional, 1x input ke Absensi/Hutang)</Text>
+              <View style={styles.chipRow}>
+                {pekerjaList.map((p) => {
+                  const aktif = petikPekerjaIds.includes(p.id);
+                  return (
+                    <TouchableOpacity
+                      key={p.id}
+                      style={[styles.chip, aktif && styles.chipActive]}
+                      onPress={() =>
+                        setPetikPekerjaIds((prev) =>
+                          aktif ? prev.filter((id) => id !== p.id) : [...prev, p.id],
+                        )
+                      }
+                    >
+                      <Text style={[styles.chipText, aktif && styles.chipTextActive]}>{p.nama}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              {petikPekerjaIds.length > 0 && (
+                <View style={styles.chipRow}>
+                  {(
+                    [
+                      { key: "belum", label: "Upah Belum Dibayar (Hutang)" },
+                      { key: "sudah", label: "Upah Sudah Dibayar" },
+                    ] as const
+                  ).map((st) => (
+                    <TouchableOpacity
+                      key={st.key}
+                      style={[styles.chip, petikUpahStatus === st.key && styles.chipActive]}
+                      onPress={() => setPetikUpahStatus(st.key)}
+                    >
+                      <Text
+                        style={[styles.chipText, petikUpahStatus === st.key && styles.chipTextActive]}
+                      >
+                        {st.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              )}
               <Text style={[styles.label, { marginTop: 6 }]}>Sumber Dana Biaya Panen</Text>
               <View style={styles.chipRow}>
                 {(["kas", "aset", "cadangan"] as const).map((s) => (

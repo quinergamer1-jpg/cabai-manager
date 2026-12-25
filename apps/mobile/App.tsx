@@ -17,6 +17,7 @@ import BerandaScreen from "./src/screens/BerandaScreen";
 import PeriodeScreen from "./src/screens/PeriodeScreen";
 import PetakScreen from "./src/screens/PetakScreen";
 import InvestorViewScreen from "./src/screens/InvestorViewScreen";
+import TtdPekerjaLinkScreen from "./src/screens/TtdPekerjaLinkScreen";
 import PekerjaScreen from "./src/screens/PekerjaScreen";
 import TutupSiklusScreen from "./src/screens/TutupSiklusScreen";
 import KhususScreen from "./src/screens/KhususScreen";
@@ -59,6 +60,21 @@ export default function App() {
     Platform.OS === "web" && typeof window !== "undefined"
       ? new URLSearchParams(window.location.search).get("investor_token")
       : null;
+
+  const ttdPekerjaId =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("ttd_pekerja")
+      : null;
+
+  if (ttdPekerjaId) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.root}>
+          <TtdPekerjaLinkScreen pekerjaId={ttdPekerjaId} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
 
   if (investorToken) {
     return (
