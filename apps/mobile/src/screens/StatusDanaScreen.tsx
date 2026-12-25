@@ -33,7 +33,13 @@ interface SetoranRow {
   jumlah: number;
 }
 
-export default function StatusDanaScreen({ onBack }: { onBack: () => void }) {
+export default function StatusDanaScreen({
+  onBack,
+  siklusId: siklusIdProp,
+}: {
+  onBack: () => void;
+  siklusId?: string | null;
+}) {
   const [loading, setLoading] = useState(true);
   const [siklus, setSiklus] = useState<SiklusRow | null>(null);
   const [persenBatas, setPersenBatas] = useState("75");
@@ -58,9 +64,20 @@ export default function StatusDanaScreen({ onBack }: { onBack: () => void }) {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<SiklusRow>(
-        "id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana",
-      );
+      const kolomSiklus = "id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana";
+      let aktif: SiklusRow | null = null;
+      if (siklusIdProp) {
+        const { data: list } = await supabase
+          .from("siklus")
+          .select(kolomSiklus)
+          .eq("id", siklusIdProp)
+          .is("ditutup_at", null)
+          .limit(1);
+        aktif = (list?.[0] as SiklusRow | undefined) ?? null;
+      }
+      if (!aktif) {
+        aktif = await fetchSiklusAktif<SiklusRow>(kolomSiklus);
+      }
       if (!aktif) {
         setSiklus(null);
         return;
@@ -101,7 +118,7 @@ export default function StatusDanaScreen({ onBack }: { onBack: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusIdProp]);
 
   useEffect(() => {
     muatData();

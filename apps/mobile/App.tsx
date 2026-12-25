@@ -3,12 +3,6 @@ import { Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View }
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import type { Session } from "@supabase/supabase-js";
-import {
-  DEFAULT_BATAS_CADANGAN,
-  cekStatusDana,
-  hitungKebutuhanTunai,
-} from "@cabai/core";
-import { formatRupiah } from "./src/lib/format";
 import { supabase } from "./src/lib/supabase";
 import { setStoredSiklusId } from "./src/lib/siklusAktif";
 import LoginScreen from "./src/screens/LoginScreen";
@@ -30,9 +24,6 @@ import GrafikScreen from "./src/screens/GrafikScreen";
 import { PengingatBell } from "./src/components/PengingatBell";
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
-
-const KE_MODAL = 12_559_000;
-const ASET_PENGELOLA = 2_259_000;
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -200,9 +191,6 @@ export default function App() {
     );
   }
 
-  const kebutuhanTunai = hitungKebutuhanTunai(KE_MODAL, ASET_PENGELOLA);
-  const statusDana = cekStatusDana(kebutuhanTunai, 0);
-
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.root} edges={["top", "bottom"]}>
@@ -215,6 +203,7 @@ export default function App() {
             <View style={{ flexDirection: "row", alignItems: "center" }}>
               <PengingatBell
                 siklusId={selectedSiklusId}
+                refreshKey={tab}
                 onCount={(n) => setBadgeCounts((prev) => ({ ...prev, catat: n }))}
               />
               {siklusList.length > 0 && (
@@ -295,7 +284,7 @@ export default function App() {
 
         {tab === "modal" && <ModalScreen siklusId={selectedSiklusId} />}
 
-        {tab === "periode" && <PeriodeScreen />}
+        {tab === "periode" && <PeriodeScreen siklusId={selectedSiklusId} />}
 
         {tab === "lainnya" && subLainnya === "petak" && (
           <PetakScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
@@ -326,7 +315,7 @@ export default function App() {
         )}
 
         {tab === "lainnya" && subLainnya === "status_dana" && (
-          <StatusDanaScreen onBack={() => setSubLainnya(null)} />
+          <StatusDanaScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === "grafik" && (
@@ -421,15 +410,6 @@ const styles = StyleSheet.create({
   },
   headerTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "700" },
   headerSub: { color: "#C8E6C9", fontSize: 14, marginTop: 2 },
-  siklusChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: "rgba(255,255,255,0.18)",
-  },
-  siklusChipActive: { backgroundColor: "#FFFFFF" },
-  siklusChipText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
-  siklusChipTextActive: { color: "#1B5E20" },
   pickerOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.4)",

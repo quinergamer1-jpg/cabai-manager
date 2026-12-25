@@ -15,9 +15,11 @@ interface DanaInfo {
 
 export function PengingatBell({
   siklusId,
+  refreshKey,
   onCount,
 }: {
   siklusId: string | null;
+  refreshKey?: unknown;
   onCount?: (jumlah: number) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -106,7 +108,8 @@ export function PengingatBell({
     } finally {
       setLoading(false);
     }
-  }, [siklusId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siklusId, refreshKey]);
 
   useEffect(() => {
     void muat();

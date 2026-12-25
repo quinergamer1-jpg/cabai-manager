@@ -65,7 +65,7 @@ interface TalanganBelumRow {
   tujuan: string;
 }
 
-export default function PeriodeScreen() {
+export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [siklus, setSiklus] = useState<SiklusRow | null>(null);
@@ -97,9 +97,20 @@ export default function PeriodeScreen() {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<SiklusRow>(
-        "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan",
-      );
+      const kolomSiklus = "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan";
+      let aktif: SiklusRow | null = null;
+      if (siklusIdProp) {
+        const { data: list } = await supabase
+          .from("siklus")
+          .select(kolomSiklus)
+          .eq("id", siklusIdProp)
+          .is("ditutup_at", null)
+          .limit(1);
+        aktif = (list?.[0] as SiklusRow | undefined) ?? null;
+      }
+      if (!aktif) {
+        aktif = await fetchSiklusAktif<SiklusRow>(kolomSiklus);
+      }
       setSiklus(aktif);
       if (!aktif) return;
 
@@ -167,7 +178,7 @@ export default function PeriodeScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusIdProp]);
 
   useEffect(() => {
     muatData();
