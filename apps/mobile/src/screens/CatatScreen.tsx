@@ -161,6 +161,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const [petikBiayaSortir, setPetikBiayaSortir] = useState("");
   const [petikBiayaPikul, setPetikBiayaPikul] = useState("");
   const [petikBiayaKirim, setPetikBiayaKirim] = useState("");
+  const [petikBiayaKopi, setPetikBiayaKopi] = useState("");
+  const [petikBiayaRokok, setPetikBiayaRokok] = useState("");
+  const [petikBiayaMakan, setPetikBiayaMakan] = useState("");
+  const [petikBiayaBbm, setPetikBiayaBbm] = useState("");
   const [petikSumberDana, setPetikSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
   const [petikPekerjaIds, setPetikPekerjaIds] = useState<string[]>([]);
   const [petikPetakId, setPetikPetakId] = useState<string | null>(null);
@@ -643,6 +647,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
         { nama: "Biaya Sortir", nilai: Number(petikBiayaSortir.replace(/\D/g, "") || "0"), kat: "tenaga_kerja" },
         { nama: "Biaya Pikul", nilai: Number(petikBiayaPikul.replace(/\D/g, "") || "0"), kat: "tenaga_kerja" },
         { nama: "Biaya Pengiriman", nilai: Number(petikBiayaKirim.replace(/\D/g, "") || "0"), kat: "lain" },
+        { nama: "Kopi", nilai: Number(petikBiayaKopi.replace(/\D/g, "") || "0"), kat: "lain" },
+        { nama: "Rokok", nilai: Number(petikBiayaRokok.replace(/\D/g, "") || "0"), kat: "lain" },
+        { nama: "Makan", nilai: Number(petikBiayaMakan.replace(/\D/g, "") || "0"), kat: "lain" },
+        { nama: "BBM", nilai: Number(petikBiayaBbm.replace(/\D/g, "") || "0"), kat: "lain" },
       ].filter((b) => b.nilai > 0);
 
       if (biayaPanenItems.length > 0) {
@@ -694,6 +702,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       setPetikBiayaSortir("");
       setPetikBiayaPikul("");
       setPetikBiayaKirim("");
+      setPetikBiayaKopi("");
+      setPetikBiayaRokok("");
+      setPetikBiayaMakan("");
+      setPetikBiayaBbm("");
       setPetikPekerjaIds([]);
       setPetikPetakId(null);
       setPetikPiutang(false);
@@ -1787,6 +1799,35 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                 placeholder="Biaya pengiriman / ongkir (Rp)"
                 keyboardType="numeric"
               />
+              <Text style={[styles.label, { marginTop: 6 }]}>Konsumsi (opsional)</Text>
+              <TextInput
+                style={[styles.input, { marginTop: 4 }]}
+                value={petikBiayaKopi}
+                onChangeText={(t) => setPetikBiayaKopi(formatInputRibuan(t))}
+                placeholder="Kopi (Rp)"
+                keyboardType="numeric"
+              />
+              <TextInput
+                style={[styles.input, { marginTop: 6 }]}
+                value={petikBiayaRokok}
+                onChangeText={(t) => setPetikBiayaRokok(formatInputRibuan(t))}
+                placeholder="Rokok (Rp)"
+                keyboardType="numeric"
+              />
+              <TextInput
+                style={[styles.input, { marginTop: 6 }]}
+                value={petikBiayaMakan}
+                onChangeText={(t) => setPetikBiayaMakan(formatInputRibuan(t))}
+                placeholder="Makan (Rp)"
+                keyboardType="numeric"
+              />
+              <TextInput
+                style={[styles.input, { marginTop: 6 }]}
+                value={petikBiayaBbm}
+                onChangeText={(t) => setPetikBiayaBbm(formatInputRibuan(t))}
+                placeholder="BBM (Rp)"
+                keyboardType="numeric"
+              />
               <Text style={[styles.label, { marginTop: 6 }]}>Pekerja Petik (opsional, 1x input ke Absensi/Hutang)</Text>
               <View style={styles.chipRow}>
                 {pekerjaList.map((p) => {
@@ -1854,13 +1895,22 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                   const bSortir = Number(petikBiayaSortir.replace(/\D/g, "") || "0");
                   const bPikul = Number(petikBiayaPikul.replace(/\D/g, "") || "0");
                   const bKirim = Number(petikBiayaKirim.replace(/\D/g, "") || "0");
-                  const totBiaya = bPetik + bSortir + bPikul + bKirim;
+                  const bKonsumsi =
+                    Number(petikBiayaKopi.replace(/\D/g, "") || "0") +
+                    Number(petikBiayaRokok.replace(/\D/g, "") || "0") +
+                    Number(petikBiayaMakan.replace(/\D/g, "") || "0") +
+                    Number(petikBiayaBbm.replace(/\D/g, "") || "0");
+                  const totBiaya = bPetik + bSortir + bPikul + bKirim + bKonsumsi;
                   setDoubleCheck({
                     judul: "Konfirmasi Catat Petikan",
                     baris: [
                       `Berat: ${petikKg || "0"} kg | Grade: ${petikGrade}`,
                       `Omzet Kotor: ${formatRupiah(omzetPreview)}`,
-                      `Total Biaya Panen: ${formatRupiah(totBiaya)} (dari ${petikSumberDana})`,
+                      `Biaya Panen: ${formatRupiah(bPetik + bSortir + bPikul + bKirim)}`,
+                      ...(bKonsumsi > 0
+                        ? [`Konsumsi: ${formatRupiah(bKonsumsi)} (Kopi ${formatRupiah(Number(petikBiayaKopi.replace(/\D/g, "") || "0"))}, Rokok ${formatRupiah(Number(petikBiayaRokok.replace(/\D/g, "") || "0"))}, Makan ${formatRupiah(Number(petikBiayaMakan.replace(/\D/g, "") || "0"))}, BBM ${formatRupiah(Number(petikBiayaBbm.replace(/\D/g, "") || "0"))})`]
+                        : []),
+                      `Total Biaya: ${formatRupiah(totBiaya)} (dari ${petikSumberDana})`,
                       `Status: ${petikPiutang ? "Piutang" : "Tunai / Lunas"}`,
                     ],
                     onConfirm: simpanPetikan,
