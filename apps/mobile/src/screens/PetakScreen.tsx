@@ -20,7 +20,7 @@ interface PetakRow {
   luas_m2: number | null;
 }
 
-export default function PetakScreen({ onBack }: { onBack: () => void }) {
+export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [siklusId, setSiklusId] = useState<string | null>(null);
@@ -34,8 +34,11 @@ export default function PetakScreen({ onBack }: { onBack: () => void }) {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<{ id: string }>("id");
-      const aktifId = aktif?.id ?? null;
+      let aktifId = siklusIdProp ?? null;
+      if (!aktifId) {
+        const aktif = await fetchSiklusAktif<{ id: string }>("id");
+        aktifId = aktif?.id ?? null;
+      }
       setSiklusId(aktifId);
       if (!aktifId) {
         setPetakList([]);
@@ -54,7 +57,7 @@ export default function PetakScreen({ onBack }: { onBack: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusIdProp]);
 
   useEffect(() => {
     muatData();

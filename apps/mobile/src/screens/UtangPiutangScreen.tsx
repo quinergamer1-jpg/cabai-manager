@@ -45,7 +45,7 @@ interface TalanganItem {
   tanggal_lunas: string | null;
 }
 
-export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
+export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [piutang, setPiutang] = useState<PiutangItem[]>([]);
   const [upah, setUpah] = useState<UpahItem[]>([]);
@@ -69,7 +69,34 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ data: piuData }, { data: pekData }, { data: absData }, { data: talData }] =
+      // Get siklus ID jika tidak dikirim
+      let aktifSiklusId = siklusId;
+      if (!aktifSiklusId) {
+        const { data: siklusList } = await supabase
+          .from("siklus")
+          .select("id")
+          .is("ditutup_at", null)
+          .order("created_at", { ascending: false })
+          .limit(1);
+        aktifSiklusId = siklusList?.[0]?.id ?? null;
+      }
+
+      if (!aktifSiklusId) {
+        setPiutang([]);
+        setUpah([]);
+        setTalangan([]);
+        return;
+      }
+
+      // Get pekerja IDs untuk siklus ini
+      const { data: pekData } = await supabase
+        .from("pekerja")
+        .select("id, nama")
+        .eq("siklus_id", aktifSiklusId)
+        .is("deleted_at", null);
+      const pekIds = (pekData ?? []).map((p) => p.id);
+
+      const [{ data: piuData }, { data: absData }, { data: talData }] =
         await Promise.all([
           supabase
             .from("penjualan_piutang")
@@ -77,16 +104,19 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
             .order("status", { ascending: true })
             .order("created_at", { ascending: false })
             .limit(30),
-          supabase.from("pekerja").select("id, nama").is("deleted_at", null),
-          supabase
-            .from("absensi")
-            .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar, ttd_pekerja")
-            .order("status_bayar", { ascending: true })
-            .order("tanggal", { ascending: false })
-            .limit(30),
+          pekIds.length > 0
+            ? supabase
+                .from("absensi")
+                .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar, ttd_pekerja")
+                .in("pekerja_id", pekIds)
+                .order("status_bayar", { ascending: true })
+                .order("tanggal", { ascending: false })
+                .limit(30)
+            : Promise.resolve({ data: [] }),
           supabase
             .from("talangan")
             .select("id, pemberi, tanggal, jumlah, tujuan, status, tanggal_lunas")
+            .eq("siklus_id", aktifSiklusId)
             .order("status", { ascending: true })
             .order("tanggal", { ascending: false })
             .limit(30),
@@ -113,7 +143,7 @@ export default function UtangPiutangScreen({ onBack }: { onBack: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusId]);
 
   useEffect(() => {
     muatData();

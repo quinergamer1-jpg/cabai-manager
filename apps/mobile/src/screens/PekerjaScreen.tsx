@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   StyleSheet,
   Text,
@@ -44,7 +45,7 @@ interface AbsensiRow {
   status_bayar: "belum" | "lunas";
 }
 
-export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
+export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [siklusId, setSiklusId] = useState<string | null>(null);
@@ -79,11 +80,18 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
   const [editStatus, setEditStatus] = useState<"harian" | "borongan">("harian");
   const [editUpahStr, setEditUpahStr] = useState("");
 
+  // Modal detail pekerja
+  const [detailPekerjaTarget, setDetailPekerjaTarget] = useState<PekerjaRow | null>(null);
+  const [detailPekerjaAbsensi, setDetailPekerjaAbsensi] = useState<AbsensiRow[]>([]);
+
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<{ id: string }>("id");
-      const aktifId = aktif?.id ?? null;
+      let aktifId = siklusIdProp ?? null;
+      if (!aktifId) {
+        const aktif = await fetchSiklusAktif<{ id: string }>("id");
+        aktifId = aktif?.id ?? null;
+      }
       setSiklusId(aktifId);
       if (!aktifId) return;
 
@@ -114,7 +122,7 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusIdProp]);
 
   useEffect(() => {
     muatData();
@@ -275,6 +283,38 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
     }
   }
 
+  async function buatLinkTtdPekerja(pekerjaId: string) {
+    const linkTtd = `https://quinergamer1-jpg.github.io/cabai-manager/?ttd_pekerja=${pekerjaId}`;
+    const teks = `Silakan buka link ini di HP Anda untuk konfirmasi & TTD penerimaan upah: ${linkTtd}`;
+    try {
+      await Linking.openURL(
+        `https://t.me/share/url?url=${encodeURIComponent(linkTtd)}&text=${encodeURIComponent(teks)}`,
+      );
+    } catch (e) {
+      Alert.alert("Gagal", "Tidak bisa membuka Telegram share.");
+    }
+  }
+
+  async function muatDetailPekerja(pekerjaId: string) {
+    try {
+      const { data } = await supabase
+        .from("absensi")
+        .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar")
+        .eq("pekerja_id", pekerjaId)
+        .order("tanggal", { ascending: false })
+        .limit(30);
+      setDetailPekerjaAbsensi(data ?? []);
+    } catch (e) {
+      Alert.alert("Gagal", "Gagal memuat detail pekerja.");
+    }
+  }
+
+  useEffect(() => {
+    if (detailPekerjaTarget) {
+      muatDetailPekerja(detailPekerjaTarget.id);
+    }
+  }, [detailPekerjaTarget]);
+
   const pekerjaMap = new Map(pekerjaList.map((p) => [p.id, p.nama ?? "Pekerja"]));
 
   return (
@@ -333,21 +373,34 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
               <View key={p.id} style={styles.card}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                   <Text style={styles.value}>{p.nama ?? "Pekerja"}</Text>
-                  <TouchableOpacity
-                    onPress={() => {
-                      setEditPekerjaTarget(p);
-                      setEditNama(p.nama ?? "");
-                      setEditStatus(p.status);
-                      setEditUpahStr(formatInputRibuan(String(p.upah_default)));
-                    }}
-                  >
-                    <Text style={{ color: "#1B5E20", fontWeight: "700" }}>Edit</Text>
-                  </TouchableOpacity>
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setEditPekerjaTarget(p);
+                        setEditNama(p.nama ?? "");
+                        setEditStatus(p.status);
+                        setEditUpahStr(formatInputRibuan(String(p.upah_default)));
+                      }}
+                    >
+                      <Text style={{ color: "#1B5E20", fontWeight: "700" }}>Edit</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => setDetailPekerjaTarget(p)}
+                    >
+                      <Text style={{ color: "#1976D2", fontWeight: "700" }}>Detail</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
                 <Text style={styles.muted}>
                   {p.status === "borongan" ? "Borongan" : "Harian"} · Upah Pagi–Siang (0.5 hari):{" "}
                   {formatRupiah(Number(p.upah_default))}
                 </Text>
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { marginTop: 8 }]}
+                  onPress={() => buatLinkTtdPekerja(p.id)}
+                >
+                  <Text style={styles.secondaryBtnText}>Buat Link TTD</Text>
+                </TouchableOpacity>
               </View>
             ))
           )}
@@ -778,6 +831,46 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
                 <Text style={styles.primaryBtnText}>Simpan</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal Detail Pekerja */}
+      <Modal visible={detailPekerjaTarget !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Detail Pekerja</Text>
+            <Text style={styles.value}>{detailPekerjaTarget?.nama ?? "Pekerja"}</Text>
+            <Text style={styles.muted}>
+              {detailPekerjaTarget?.status === "borongan" ? "Borongan" : "Harian"} · Upah: {formatRupiah(Number(detailPekerjaTarget?.upah_default ?? 0))}
+            </Text>
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={() => detailPekerjaTarget && buatLinkTtdPekerja(detailPekerjaTarget.id)}
+              >
+                <Text style={styles.primaryBtnText}>Buat Link TTD</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, styles.flexBtn]}
+                onPress={() => setDetailPekerjaTarget(null)}
+              >
+                <Text style={styles.secondaryBtnText}>Tutup</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.sectionTitle}>Riwayat Absensi ({detailPekerjaAbsensi.length})</Text>
+            <ScrollView style={{ maxHeight: 300 }}>
+              {detailPekerjaAbsensi.map((a) => (
+                <View key={a.id} style={styles.card}>
+                  <Text style={styles.muted}>
+                    {a.tanggal} · {a.jumlah_hari} hari · {formatRupiah(Number(a.upah))}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {a.kegiatan ?? "-"} · {a.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
+                  </Text>
+                </View>
+              ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>

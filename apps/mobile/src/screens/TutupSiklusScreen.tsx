@@ -28,7 +28,7 @@ interface RingkasanTutup {
   sisaModalSebelum: number;
 }
 
-export default function TutupSiklusScreen({ onBack }: { onBack: () => void }) {
+export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [langkah, setLangkah] = useState<1 | 2 | 3 | 4 | 5>(1);
@@ -38,15 +38,26 @@ export default function TutupSiklusScreen({ onBack }: { onBack: () => void }) {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: siklusList, error: errS } = await supabase
-        .from("siklus")
-        .select("id, nama, kebutuhan_modal")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (errS) throw errS;
+      let s: { id: string; nama: string; kebutuhan_modal: number } | null = null;
+      if (siklusIdProp) {
+        const { data: siklusList } = await supabase
+          .from("siklus")
+          .select("id, nama, kebutuhan_modal")
+          .eq("id", siklusIdProp)
+          .is("ditutup_at", null)
+          .limit(1);
+        s = siklusList?.[0] ?? null;
+      }
+      if (!s) {
+        const { data: siklusList } = await supabase
+          .from("siklus")
+          .select("id, nama, kebutuhan_modal")
+          .is("ditutup_at", null)
+          .order("created_at", { ascending: false })
+          .limit(1);
+        s = siklusList?.[0] ?? null;
+      }
 
-      const s = siklusList?.[0];
       if (!s) {
         setData(null);
         return;
@@ -97,7 +108,7 @@ export default function TutupSiklusScreen({ onBack }: { onBack: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusIdProp]);
 
   useEffect(() => {
     muatData();

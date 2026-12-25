@@ -189,19 +189,19 @@ export default function App() {
         {tab === "periode" && <PeriodeScreen />}
 
         {tab === "lainnya" && subLainnya === "petak" && (
-          <PetakScreen onBack={() => setSubLainnya(null)} />
+          <PetakScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === "pekerja" && (
-          <PekerjaScreen onBack={() => setSubLainnya(null)} />
+          <PekerjaScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === "tutup_siklus" && (
-          <TutupSiklusScreen onBack={() => setSubLainnya(null)} />
+          <TutupSiklusScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === "khusus" && (
-          <KhususScreen onBack={() => setSubLainnya(null)} />
+          <KhususScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === "pengaturan" && (
@@ -213,7 +213,7 @@ export default function App() {
         )}
 
         {tab === "lainnya" && subLainnya === "utang_piutang" && (
-          <UtangPiutangScreen onBack={() => setSubLainnya(null)} />
+          <UtangPiutangScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === "status_dana" && (

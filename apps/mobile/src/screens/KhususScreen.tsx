@@ -23,7 +23,7 @@ interface TalanganRow {
   status: "belum_lunas" | "lunas";
 }
 
-export default function KhususScreen({ onBack }: { onBack: () => void }) {
+export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [siklusId, setSiklusId] = useState<string | null>(null);
@@ -49,15 +49,17 @@ export default function KhususScreen({ onBack }: { onBack: () => void }) {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: siklusList, error: errS } = await supabase
-        .from("siklus")
-        .select("id")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (errS) throw errS;
-
-      const aktifId = siklusList?.[0]?.id ?? null;
+      let aktifId = siklusIdProp ?? null;
+      if (!aktifId) {
+        const { data: siklusList, error: errS } = await supabase
+          .from("siklus")
+          .select("id")
+          .is("ditutup_at", null)
+          .order("created_at", { ascending: false })
+          .limit(1);
+        if (errS) throw errS;
+        aktifId = siklusList?.[0]?.id ?? null;
+      }
       setSiklusId(aktifId);
       if (!aktifId) return;
 
@@ -73,7 +75,7 @@ export default function KhususScreen({ onBack }: { onBack: () => void }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusIdProp]);
 
   useEffect(() => {
     muatData();
