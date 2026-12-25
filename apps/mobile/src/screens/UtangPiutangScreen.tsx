@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { formatRupiah } from "../lib/format";
+import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
@@ -20,6 +20,10 @@ interface PiutangItem {
   jumlah: number;
   status: "belum" | "lunas";
   tanggal_bayar: string | null;
+  jatuh_tempo: string | null;
+  siklus_id: string | null;
+  siklusNama: string | null;
+  terbayar: number;
 }
 
 interface UpahItem {
@@ -57,6 +61,9 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [piutang, setPiutang] = useState<PiutangItem[]>([]);
   const [upah, setUpah] = useState<UpahItem[]>([]);
   const [talangan, setTalangan] = useState<TalanganItem[]>([]);
+  const [piuTarget, setPiuTarget] = useState<PiutangItem | null>(null);
+  const [piuJumlahStr, setPiuJumlahStr] = useState("");
+  const [piuMetode, setPiuMetode] = useState<"tunai" | "transfer">("tunai");
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [slipItems, setSlipItems] = useState<UpahItem[] | null>(null);
   const [slipTersimpan, setSlipTersimpan] = useState<{ token: string; nama: string; total: number } | null>(null);
@@ -105,11 +112,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       const siklusMap = new Map((siklusData ?? []).map((s) => [s.id, s.nama ?? "Siklus"]));
       const pekMap = new Map((pekData ?? []).map((p) => [p.id, { nama: p.nama ?? "Pekerja", siklusId: p.siklus_id }]));
 
-      const [{ data: piuData }, { data: absData }, { data: talData }, { data: slipData }] =
+      const [{ data: piuData }, { data: absData }, { data: talData }, { data: slipData }, { data: pelData }] =
         await Promise.all([
           supabase
             .from("penjualan_piutang")
-            .select("id, pembeli, jumlah, status, tanggal_bayar")
+            .select("id, siklus_id, pembeli, jumlah, status, tanggal_bayar, jatuh_tempo")
             .order("status", { ascending: true })
             .order("created_at", { ascending: false })
             .limit(50),
@@ -133,13 +140,33 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             .select("id, token_akses, status_ttd")
             .is("deleted_at", null)
             .limit(200),
+          supabase
+            .from("penjualan_piutang_pelunasan")
+            .select("piutang_id, jumlah")
+            .is("deleted_at", null),
         ]);
 
       const slipMap = new Map(
         (slipData ?? []).map((s) => [s.id, { token: s.token_akses, status: s.status_ttd }]),
       );
 
-      setPiutang(piuData ?? []);
+      const terbayarMap = new Map<string, number>();
+      for (const pl of pelData ?? []) {
+        terbayarMap.set(pl.piutang_id, (terbayarMap.get(pl.piutang_id) ?? 0) + Number(pl.jumlah));
+      }
+      setPiutang(
+        (piuData ?? []).map((p) => ({
+          id: p.id,
+          pembeli: p.pembeli,
+          jumlah: Number(p.jumlah),
+          status: p.status,
+          tanggal_bayar: p.tanggal_bayar,
+          jatuh_tempo: p.jatuh_tempo ?? null,
+          siklus_id: p.siklus_id ?? null,
+          siklusNama: p.siklus_id ? (siklusMap.get(p.siklus_id) ?? null) : null,
+          terbayar: terbayarMap.get(p.id) ?? 0,
+        })),
+      );
       setUpah(
         (absData ?? []).map((a) => {
           const pek = pekMap.get(a.pekerja_id);
@@ -187,16 +214,65 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     muatData();
   }, [muatData]);
 
-  async function lunasiPiutang(id: string) {
+  function bukaBayarPiutang(p: PiutangItem) {
+    const sisa = p.jumlah - p.terbayar;
+    setPiuTarget(p);
+    setPiuJumlahStr(sisa.toLocaleString("id-ID"));
+    setPiuMetode("tunai");
+  }
+
+  async function simpanPelunasanPiutang() {
+    if (!piuTarget) return;
+    const jumlah = Number(piuJumlahStr.replace(/\D/g, "") || "0");
+    const sisa = piuTarget.jumlah - piuTarget.terbayar;
+    if (!Number.isFinite(jumlah) || jumlah <= 0) {
+      Alert.alert("Validasi", "Jumlah pembayaran harus lebih dari 0.");
+      return;
+    }
+    if (jumlah > sisa) {
+      Alert.alert("Validasi", `Melebihi sisa tagihan (${formatRupiah(sisa)}).`);
+      return;
+    }
     try {
-      const { error } = await supabase
-        .from("penjualan_piutang")
-        .update({ status: "lunas", tanggal_bayar: todayIso() })
-        .eq("id", id);
+      const penggunaId = await getPenggunaId();
+      const pelunasanId = makeUuid();
+      const { error } = await supabase.from("penjualan_piutang_pelunasan").insert({
+        id: pelunasanId,
+        piutang_id: piuTarget.id,
+        tanggal: todayIso(),
+        jumlah,
+        metode: piuMetode,
+        keterangan: `Pelunasan piutang ${piuTarget.pembeli}`,
+        created_by: penggunaId,
+      });
       if (error) throw error;
+
+      const sidKas = piuTarget.siklus_id ?? siklusId ?? null;
+      const { error: errKas } = await supabase.from("kas_masuk").insert({
+        id: makeUuid(),
+        siklus_id: sidKas,
+        tanggal: todayIso(),
+        sumber: "piutang",
+        referensi_id: pelunasanId,
+        jumlah,
+        metode: piuMetode,
+        keterangan: `Pelunasan piutang ${piuTarget.pembeli}`,
+        created_by: penggunaId,
+      });
+      if (errKas) console.warn("kas_masuk gagal:", errKas.message);
+
+      if (sisa - jumlah <= 0) {
+        const { error: errUpd } = await supabase
+          .from("penjualan_piutang")
+          .update({ status: "lunas", tanggal_bayar: todayIso() })
+          .eq("id", piuTarget.id);
+        if (errUpd) throw errUpd;
+      }
+
+      setPiuTarget(null);
       await muatData();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi piutang."));
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pelunasan piutang."));
     }
   }
 
@@ -332,37 +408,59 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           {piutang.length === 0 ? (
             <View style={styles.card}><Text style={styles.muted}>Belum ada piutang.</Text></View>
           ) : (
-            piutang.map((p) => (
+            piutang.map((p) => {
+              const sisa = p.jumlah - p.terbayar;
+              const terlambat = p.status === "belum" && !!p.jatuh_tempo && p.jatuh_tempo < todayIso();
+              return (
               <View key={p.id} style={styles.card}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                   <Text style={styles.value}>
                     {p.pembeli}
                   </Text>
-                  <View style={[
-                    styles.statusBadge,
-                    p.status === "lunas" ? styles.statusLunas : styles.statusBelum
-                  ]}>
-                    <Text style={[
-                      styles.statusText,
-                      p.status === "lunas" ? styles.statusTextLunas : styles.statusTextBelum
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    {terlambat ? (
+                      <View style={{ backgroundColor: "#FFEBEE", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
+                        <Text style={{ color: "#C62828", fontSize: 11, fontWeight: "700" }}>TERLAMBAT</Text>
+                      </View>
+                    ) : null}
+                    <View style={[
+                      styles.statusBadge,
+                      p.status === "lunas" ? styles.statusLunas : styles.statusBelum
                     ]}>
-                      {p.status === "lunas" ? "LUNAS" : "BELUM"}
-                    </Text>
+                      <Text style={[
+                        styles.statusText,
+                        p.status === "lunas" ? styles.statusTextLunas : styles.statusTextBelum
+                      ]}>
+                        {p.status === "lunas" ? "LUNAS" : "BELUM"}
+                      </Text>
+                    </View>
                   </View>
                 </View>
+                {p.siklusNama && (
+                  <Text style={[styles.muted, { color: "#1976D2", fontWeight: "600" }]}>
+                    🌾 Siklus: {p.siklusNama}
+                  </Text>
+                )}
                 <Text style={styles.muted}>
-                  💰 {formatRupiah(Number(p.jumlah))}
+                  💰 Tagihan {formatRupiah(p.jumlah)}
+                  {p.terbayar > 0 ? ` · Terbayar ${formatRupiah(p.terbayar)}` : ""} · Sisa {formatRupiah(sisa)}
                 </Text>
+                {p.jatuh_tempo ? (
+                  <Text style={[styles.muted, terlambat && { color: "#C62828", fontWeight: "600" }]}>
+                    Jatuh tempo: {p.jatuh_tempo}
+                  </Text>
+                ) : null}
                 <Text style={styles.muted}>
-                  {p.status === "lunas" ? `✅ Lunas pada ${p.tanggal_bayar ?? "-"}` : "⏳ Belum dibayar"}
+                  {p.status === "lunas" ? `✅ Lunas pada ${p.tanggal_bayar ?? "-"}` : "⏳ Belum dibayar penuh"}
                 </Text>
-                {p.status === "belum" ? (
-                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => lunasiPiutang(p.id)}>
-                    <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
+                {p.status === "belum" && sisa > 0 ? (
+                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => bukaBayarPiutang(p)}>
+                    <Text style={styles.secondaryBtnText}>Terima Pembayaran</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>
-            ))
+              );
+            })
           )}
 
           <Text style={styles.sectionTitle}>Utang Upah Pekerja ({upah.length})</Text>
@@ -587,6 +685,61 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           )}
         </>
       )}
+      <Modal visible={piuTarget !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Terima Pembayaran Piutang</Text>
+            <Text style={styles.muted}>
+              {piuTarget?.pembeli} · Tagihan {formatRupiah(piuTarget?.jumlah ?? 0)} · Sisa{" "}
+              {formatRupiah((piuTarget?.jumlah ?? 0) - (piuTarget?.terbayar ?? 0))}
+            </Text>
+            <Text style={[styles.muted, { marginTop: 8 }]}>Jumlah Diterima (Rp):</Text>
+            <TextInput
+              style={styles.input}
+              value={piuJumlahStr}
+              onChangeText={(t) => setPiuJumlahStr(formatInputRibuan(t))}
+              placeholder="0"
+              keyboardType="numeric"
+            />
+            <Text style={[styles.muted, { marginTop: 8 }]}>Metode:</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+              {(["tunai", "transfer"] as const).map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[
+                    styles.secondaryBtn,
+                    { flex: 1 },
+                    piuMetode === m && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
+                  ]}
+                  onPress={() => setPiuMetode(m)}
+                >
+                  <Text style={[styles.secondaryBtnText, piuMetode === m && { color: "#FFFFFF" }]}>
+                    {m === "tunai" ? "Tunai" : "Transfer"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={[styles.muted, { marginTop: 8, color: "#8D6E63" }]}>
+              Pembayaran dicatat sebagai kas masuk. Kalau belum lunas penuh, sisa tetap menjadi piutang.
+            </Text>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
+                onPress={() => setPiuTarget(null)}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32" }]}
+                onPress={simpanPelunasanPiutang}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>Simpan Pembayaran</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={slipItems !== null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>

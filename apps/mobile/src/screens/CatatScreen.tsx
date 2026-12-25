@@ -60,6 +60,8 @@ interface PiutangRow {
   pembeli: string;
   jumlah: number;
   status: "belum" | "lunas";
+  jatuh_tempo: string | null;
+  terbayar: number;
 }
 
 interface AplikasiRow {
@@ -170,6 +172,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const [petikPetakId, setPetikPetakId] = useState<string | null>(null);
   const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
   const [petikPiutang, setPetikPiutang] = useState(false);
+  const [petikJatuhTempoHari, setPetikJatuhTempoHari] = useState<number | null>(null);
+  const [piuBayar, setPiuBayar] = useState<PiutangRow | null>(null);
+  const [piuBayarStr, setPiuBayarStr] = useState("");
+  const [piuMetode, setPiuMetode] = useState<"tunai" | "transfer">("tunai");
 
   // Form Pengamatan
   const [obsJenis, setObsJenis] = useState<"pertumbuhan" | "hama" | "penyakit">("hama");
@@ -233,7 +239,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
 
       if (!aktifId) return;
 
-      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: ptkData }, { data: pekData }] =
+      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData }, { data: pekData }] =
         await Promise.all([
           supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", aktifId),
           supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
@@ -245,9 +251,13 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
             .limit(10),
           supabase
             .from("penjualan_piutang")
-            .select("id, pembeli, jumlah, status")
+            .select("id, pembeli, jumlah, status, jatuh_tempo")
             .eq("status", "belum")
             .order("created_at", { ascending: false }),
+          supabase
+            .from("penjualan_piutang_pelunasan")
+            .select("piutang_id, jumlah")
+            .is("deleted_at", null),
           supabase
             .from("petak")
             .select("id, nama")
@@ -288,7 +298,20 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           petak_nama: (p.petak as { nama: string } | null)?.nama ?? null,
         })),
       );
-      setPiutangList(piuData ?? []);
+      const terbayarMap: Record<string, number> = {};
+      for (const pl of pelData ?? []) {
+        terbayarMap[pl.piutang_id] = (terbayarMap[pl.piutang_id] ?? 0) + Number(pl.jumlah);
+      }
+      setPiutangList(
+        (piuData ?? []).map((p: any) => ({
+          id: p.id,
+          pembeli: p.pembeli,
+          jumlah: Number(p.jumlah),
+          status: p.status,
+          jatuh_tempo: p.jatuh_tempo ?? null,
+          terbayar: terbayarMap[p.id] ?? 0,
+        })),
+      );
       setAplikasiList(appData ?? []);
       setPetakList(ptkData ?? []);
       setPekerjaList((pekData ?? []).map((p) => ({ id: p.id, nama: p.nama ?? "Pekerja" })));
@@ -632,14 +655,33 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       if (error) throw error;
 
       if (petikPiutang && omzet > 0) {
+        const jatuhTempo = petikJatuhTempoHari
+          ? new Date(Date.now() + petikJatuhTempoHari * 86400000).toISOString().slice(0, 10)
+          : null;
         const { error: errPiu } = await supabase.from("penjualan_piutang").insert({
           id: makeUuid(),
+          siklus_id: siklusId,
           petikan_id: petikanId,
           pembeli: petikPembeli.trim() || "Pembeli",
           jumlah: omzet,
+          jatuh_tempo: jatuhTempo,
           status: "belum",
         });
         if (errPiu) throw errPiu;
+      } else if (omzet > 0) {
+        // Penjualan tunai: catat uang masuk ke kas (non-fatal bila tabel belum ada)
+        const { error: errKas } = await supabase.from("kas_masuk").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal: todayIso(),
+          sumber: "penjualan_tunai",
+          referensi_id: petikanId,
+          jumlah: omzet,
+          metode: "tunai",
+          keterangan: `Penjualan tunai ${petikKg} kg`,
+          created_by: penggunaId,
+        });
+        if (errKas) console.warn("kas_masuk gagal (migration 0008?):", errKas.message);
       }
 
       const biayaPanenItems = [
@@ -709,6 +751,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       setPetikPekerjaIds([]);
       setPetikPetakId(null);
       setPetikPiutang(false);
+      setPetikJatuhTempoHari(null);
       setMode(null);
       await muatData();
     } catch (e) {
@@ -718,16 +761,69 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
     }
   }
 
-  async function tandaiPiutangLunas(id: string) {
+  function bukaBayarPiutang(piu: PiutangRow) {
+    const sisa = piu.jumlah - piu.terbayar;
+    setPiuBayar(piu);
+    setPiuBayarStr(formatInputRibuan(String(sisa)));
+    setPiuMetode("tunai");
+  }
+
+  async function simpanPelunasanPiutang() {
+    if (!piuBayar || !siklusId) return;
+    const jumlah = Number(piuBayarStr.replace(/\D/g, "") || "0");
+    const sisa = piuBayar.jumlah - piuBayar.terbayar;
+    if (!Number.isFinite(jumlah) || jumlah <= 0) {
+      Alert.alert("Validasi", "Jumlah pembayaran harus lebih dari 0.");
+      return;
+    }
+    if (jumlah > sisa) {
+      Alert.alert("Validasi", `Melebihi sisa tagihan (${formatRupiah(sisa)}).`);
+      return;
+    }
+    setSaving(true);
     try {
-      const { error } = await supabase
-        .from("penjualan_piutang")
-        .update({ status: "lunas", tanggal_bayar: todayIso() })
-        .eq("id", id);
+      const penggunaId = await getPenggunaId();
+      const pelunasanId = makeUuid();
+      const { error } = await supabase.from("penjualan_piutang_pelunasan").insert({
+        id: pelunasanId,
+        piutang_id: piuBayar.id,
+        tanggal: todayIso(),
+        jumlah,
+        metode: piuMetode,
+        keterangan: `Pelunasan piutang ${piuBayar.pembeli}`,
+        created_by: penggunaId,
+      });
       if (error) throw error;
+
+      // Catat uang masuk (non-fatal bila migration 0008 belum jalan)
+      const { error: errKas } = await supabase.from("kas_masuk").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        sumber: "piutang",
+        referensi_id: pelunasanId,
+        jumlah,
+        metode: piuMetode,
+        keterangan: `Pelunasan piutang ${piuBayar.pembeli}`,
+        created_by: penggunaId,
+      });
+      if (errKas) console.warn("kas_masuk gagal:", errKas.message);
+
+      const sisaBaru = sisa - jumlah;
+      if (sisaBaru <= 0) {
+        const { error: errUpd } = await supabase
+          .from("penjualan_piutang")
+          .update({ status: "lunas", tanggal_bayar: todayIso() })
+          .eq("id", piuBayar.id);
+        if (errUpd) throw errUpd;
+      }
+
+      setPiuBayar(null);
       await muatData();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi piutang."));
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pelunasan piutang."));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -1175,18 +1271,37 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       {piutangList.length > 0 && (
         <>
           <Text style={styles.sectionTitle}>Piutang Belum Lunas ({piutangList.length})</Text>
-          {piutangList.map((piu) => (
-            <View key={piu.id} style={styles.card}>
-              <Text style={styles.value}>{piu.pembeli}</Text>
-              <Text style={styles.muted}>{formatRupiah(Number(piu.jumlah))}</Text>
-              <TouchableOpacity
-                style={[styles.secondaryBtn, { marginTop: 8 }]}
-                onPress={() => tandaiPiutangLunas(piu.id)}
-              >
-                <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
-              </TouchableOpacity>
-            </View>
-          ))}
+          {piutangList.map((piu) => {
+            const sisa = piu.jumlah - piu.terbayar;
+            const terlambat = !!piu.jatuh_tempo && piu.jatuh_tempo < todayIso();
+            return (
+              <View key={piu.id} style={styles.card}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={styles.value}>{piu.pembeli}</Text>
+                  {terlambat ? (
+                    <View style={{ backgroundColor: "#FFEBEE", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
+                      <Text style={{ color: "#C62828", fontSize: 11, fontWeight: "700" }}>TERLAMBAT</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.muted}>
+                  Tagihan {formatRupiah(piu.jumlah)}
+                  {piu.terbayar > 0 ? ` · Terbayar ${formatRupiah(piu.terbayar)}` : ""} · Sisa {formatRupiah(sisa)}
+                </Text>
+                {piu.jatuh_tempo ? (
+                  <Text style={[styles.muted, terlambat && { color: "#C62828", fontWeight: "600" }]}>
+                    Jatuh tempo: {piu.jatuh_tempo}
+                  </Text>
+                ) : null}
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { marginTop: 8 }]}
+                  onPress={() => bukaBayarPiutang(piu)}
+                >
+                  <Text style={styles.secondaryBtnText}>Terima Pembayaran</Text>
+                </TouchableOpacity>
+              </View>
+            );
+          })}
         </>
       )}
 
@@ -1762,12 +1877,45 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
             />
             <TouchableOpacity
               style={[styles.chip, petikPiutang && styles.chipActive, { marginTop: 8 }]}
-              onPress={() => setPetikPiutang((v) => !v)}
+              onPress={() => {
+                setPetikPiutang((v) => !v);
+                if (petikPiutang) setPetikJatuhTempoHari(null);
+              }}
             >
               <Text style={[styles.chipText, petikPiutang && styles.chipTextActive]}>
                 {petikPiutang ? "Dibayar nanti (masuk piutang)" : "Dibayar tunai / lunas"}
               </Text>
             </TouchableOpacity>
+            {petikPiutang ? (
+              <View style={{ marginTop: 8 }}>
+                <Text style={styles.label}>Jatuh Tempo Pembayaran</Text>
+                <View style={styles.chipRow}>
+                  {[
+                    { hari: 7, label: "N+7 hari" },
+                    { hari: 14, label: "N+14 hari" },
+                    { hari: 30, label: "N+30 hari" },
+                  ].map((opt) => (
+                    <TouchableOpacity
+                      key={opt.hari}
+                      style={[styles.chip, petikJatuhTempoHari === opt.hari && styles.chipActive]}
+                      onPress={() => setPetikJatuhTempoHari(opt.hari)}
+                    >
+                      <Text style={[styles.chipText, petikJatuhTempoHari === opt.hari && styles.chipTextActive]}>
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity
+                    style={[styles.chip, petikJatuhTempoHari === null && styles.chipActive]}
+                    onPress={() => setPetikJatuhTempoHari(null)}
+                  >
+                    <Text style={[styles.chipText, petikJatuhTempoHari === null && styles.chipTextActive]}>
+                      Tanpa tempo
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : null}
             <Text style={styles.muted}>Omzet otomatis: {formatRupiah(omzetPreview)}</Text>
             <View style={[styles.subBox, { marginTop: 8 }]}>
               <Text style={styles.label}>Rincian Biaya Panen (opsional, otomatis potong saldo)</Text>
@@ -1911,7 +2059,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                         ? [`Konsumsi: ${formatRupiah(bKonsumsi)} (Kopi ${formatRupiah(Number(petikBiayaKopi.replace(/\D/g, "") || "0"))}, Rokok ${formatRupiah(Number(petikBiayaRokok.replace(/\D/g, "") || "0"))}, Makan ${formatRupiah(Number(petikBiayaMakan.replace(/\D/g, "") || "0"))}, BBM ${formatRupiah(Number(petikBiayaBbm.replace(/\D/g, "") || "0"))})`]
                         : []),
                       `Total Biaya: ${formatRupiah(totBiaya)} (dari ${petikSumberDana})`,
-                      `Status: ${petikPiutang ? "Piutang" : "Tunai / Lunas"}`,
+                      `Status: ${petikPiutang ? `Piutang${petikJatuhTempoHari ? ` (Jatuh tempo N+${petikJatuhTempoHari})` : " (tanpa tempo)"}` : "Tunai / Lunas"}`,
                     ],
                     onConfirm: simpanPetikan,
                   });
@@ -2303,6 +2451,61 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           </View>
         </View>
       </Modal>
+      {/* Modal Terima Pembayaran Piutang */}
+      <Modal visible={piuBayar !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Terima Pembayaran Piutang</Text>
+            <Text style={styles.muted}>
+              {piuBayar?.pembeli} · Tagihan {formatRupiah(piuBayar?.jumlah ?? 0)} · Sisa{" "}
+              {formatRupiah((piuBayar?.jumlah ?? 0) - (piuBayar?.terbayar ?? 0))}
+            </Text>
+            <Text style={styles.label}>Jumlah Diterima (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={piuBayarStr}
+              onChangeText={(t) => setPiuBayarStr(formatInputRibuan(t))}
+              placeholder="0"
+              keyboardType="numeric"
+            />
+            <Text style={[styles.label, { marginTop: 8 }]}>Metode</Text>
+            <View style={styles.chipRow}>
+              {(["tunai", "transfer"] as const).map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.chip, piuMetode === m && styles.chipActive]}
+                  onPress={() => setPiuMetode(m)}
+                >
+                  <Text style={[styles.chipText, piuMetode === m && styles.chipTextActive]}>
+                    {m === "tunai" ? "Tunai" : "Transfer"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={[styles.muted, { marginTop: 8 }]}>
+              Pembayaran dicatat sebagai kas masuk. Kalau belum lunas penuh, sisa tetap menjadi piutang.
+            </Text>
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
+                onPress={() => setPiuBayar(null)}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32", opacity: saving ? 0.6 : 1 }]}
+                onPress={simpanPelunasanPiutang}
+                disabled={saving}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
+                  {saving ? "Menyimpan..." : "Simpan Pembayaran"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal Double Check Konfirmasi Akhir */}
       <Modal visible={doubleCheck !== null} animationType="fade" transparent>
         <View style={styles.modalBackdrop}>
