@@ -390,7 +390,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#2E7D32",
     borderRadius: 10,
     alignItems: "center",
-    justifyContent: center",
+    justifyContent: "center",
   },
   primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
   secondaryBtn: {
@@ -400,7 +400,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#2E7D32",
     alignItems: "center",
-    justifyContent: center",
+    justifyContent: "center",
   },
   secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
   cancelBtn: {
@@ -408,7 +408,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#EEEEEE",
     borderRadius: 10,
     alignItems: "center",
-    justifyContent: center",
+    justifyContent: "center",
   },
   cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
   modalBackdrop: {

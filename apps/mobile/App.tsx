@@ -10,6 +10,7 @@ import {
 } from "@cabai/core";
 import { formatRupiah } from "./src/lib/format";
 import { supabase } from "./src/lib/supabase";
+import { setStoredSiklusId } from "./src/lib/siklusAktif";
 import LoginScreen from "./src/screens/LoginScreen";
 import ModalScreen from "./src/screens/ModalScreen";
 import CatatScreen from "./src/screens/CatatScreen";

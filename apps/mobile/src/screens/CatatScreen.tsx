@@ -51,6 +51,8 @@ interface PetikanRow {
   harga_per_kg: number;
   omzet: number;
   pembeli: string | null;
+  petak_id: string | null;
+  petak_nama: string | null;
 }
 
 interface PiutangRow {
@@ -132,7 +134,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const [jenisAplikasi, setJenisAplikasi] = useState<JenisAplikasi>("semprot");
   const [appProdukId, setAppProdukId] = useState("");
   const [appPetakId, setAppPetakId] = useState<string | null>(null);
-  const [appPekerjaNama, setAppPekerjaNama] = useState<string | null>(null);
+  const [appPekerjaId, setAppPekerjaId] = useState<string | null>(null);
   const [appDosis, setAppDosis] = useState("");
   const [appSatuanDosis, setAppSatuanDosis] = useState("ml/l");
   const [appVolumeAir, setAppVolumeAir] = useState("");
@@ -142,6 +144,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const [mixItems, setMixItems] = useState<MixItem[]>([]);
   const [appBiayaLainKet, setAppBiayaLainKet] = useState("");
   const [appBiayaLainStr, setAppBiayaLainStr] = useState("");
+  const [appBiayaKopiStr, setAppBiayaKopiStr] = useState("");
+  const [appBiayaRokokStr, setAppBiayaRokokStr] = useState("");
+  const [appBiayaMakanStr, setAppBiayaMakanStr] = useState("");
+  const [appBiayaBbmStr, setAppBiayaBbmStr] = useState("");
 
   // Form Petik
   const [petikKg, setPetikKg] = useState("");
@@ -157,12 +163,14 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const [petikBiayaKirim, setPetikBiayaKirim] = useState("");
   const [petikSumberDana, setPetikSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
   const [petikPekerjaIds, setPetikPekerjaIds] = useState<string[]>([]);
+  const [petikPetakId, setPetikPetakId] = useState<string | null>(null);
   const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
   const [petikPiutang, setPetikPiutang] = useState(false);
 
   // Form Pengamatan
   const [obsJenis, setObsJenis] = useState<"pertumbuhan" | "hama" | "penyakit">("hama");
   const [obsTingkat, setObsTingkat] = useState<"ringan" | "sedang" | "berat">("ringan");
+  const [obsPetakId, setObsPetakId] = useState<string | null>(null);
   const [obsTindakan, setObsTindakan] = useState("");
   const [obsBukti, setObsBukti] = useState("");
 
@@ -227,7 +235,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
           supabase
             .from("petikan")
-            .select("id, tanggal, kg, grade, harga_per_kg, omzet, pembeli")
+            .select("id, tanggal, kg, grade, harga_per_kg, omzet, pembeli, petak_id, petak:petak_id(nama)")
             .eq("siklus_id", aktifId)
             .order("tanggal", { ascending: false })
             .limit(10),
@@ -263,7 +271,19 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       }
 
       setStokMap(nextStok);
-      setPetikanList(petData ?? []);
+      setPetikanList(
+        (petData ?? []).map((p: any) => ({
+          id: p.id,
+          tanggal: p.tanggal,
+          kg: Number(p.kg),
+          grade: p.grade,
+          harga_per_kg: Number(p.harga_per_kg),
+          omzet: Number(p.omzet),
+          pembeli: p.pembeli,
+          petak_id: p.petak_id,
+          petak_nama: (p.petak as { nama: string } | null)?.nama ?? null,
+        })),
+      );
       setPiutangList(piuData ?? []);
       setAplikasiList(appData ?? []);
       setPetakList(ptkData ?? []);
@@ -474,7 +494,6 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       const penggunaId = await getPenggunaId();
       const catatanGabung = [
         hst !== null ? `HST ${hst}` : "",
-        appPekerjaNama ? `Pekerja: ${appPekerjaNama}` : "",
         appCatatan.trim(),
       ]
         .filter(Boolean)
@@ -486,6 +505,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
         tanggal: todayIso(),
         jenis: jenisAplikasi,
         petak_id: appPetakId,
+        pekerja_id: appPekerjaId, // Simpan ID pekerja, bukan hanya nama
         produk_id: item.produkId,
         dosis: item.dosis,
         satuan_dosis: appSatuanDosis.trim() || null,
@@ -534,11 +554,39 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
         });
       }
 
+      // Catat biaya tambahan detail (kopi/rokok/makan/BBM)
+      const biayaDetail = [
+        { nama: "Kopi", nilai: Number(appBiayaKopiStr.replace(/\D/g, "") || "0") },
+        { nama: "Rokok", nilai: Number(appBiayaRokokStr.replace(/\D/g, "") || "0") },
+        { nama: "Makan", nilai: Number(appBiayaMakanStr.replace(/\D/g, "") || "0") },
+        { nama: "BBM", nilai: Number(appBiayaBbmStr.replace(/\D/g, "") || "0") },
+      ].filter((b) => b.nilai > 0);
+
+      if (biayaDetail.length > 0) {
+        await supabase.from("pengeluaran").insert(
+          biayaDetail.map((b) => ({
+            id: makeUuid(),
+            siklus_id: siklusId,
+            tanggal: todayIso(),
+            kategori: "lain",
+            barang_jasa: `${b.nama} - ${jenisAplikasi}`,
+            total: b.nilai,
+            sumber_dana: "kas",
+            status_anggaran: "dalam_pagu",
+            created_by: penggunaId,
+          })),
+        );
+      }
+
       setAppJumlahHabis("");
       setAppCatatan("");
       setMixItems([]);
       setAppBiayaLainKet("");
       setAppBiayaLainStr("");
+      setAppBiayaKopiStr("");
+      setAppBiayaRokokStr("");
+      setAppBiayaMakanStr("");
+      setAppBiayaBbmStr("");
       setMode(null);
       await muatData();
     } catch (e) {
@@ -550,6 +598,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
 
   async function simpanPetikan() {
     if (!siklusId) return;
+    if (!petikPetakId) {
+      Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat petikan.");
+      return;
+    }
     const kg = Number(petikKg.replace(",", "."));
     const hargaPerKg = Number(petikHargaStr.replace(/\D/g, "") || "0");
     if (!Number.isFinite(kg) || kg <= 0) {
@@ -565,6 +617,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       const { error } = await supabase.from("petikan").insert({
         id: petikanId,
         siklus_id: siklusId,
+        petak_id: petikPetakId,
         tanggal: todayIso(),
         kg,
         grade: petikGrade.trim() || null,
@@ -613,13 +666,18 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       if (petikPekerjaIds.length > 0) {
         const tanggal = todayIso();
         const bPetik = Number(petikBiayaPetik.replace(/\D/g, "") || "0");
-        const upahPerOrg =
-          bPetik > 0 ? Math.round(bPetik / petikPekerjaIds.length) : 27500;
+        const upahPerOrg = bPetik > 0 ? Math.round(bPetik / petikPekerjaIds.length) : 27500;
+        const kgPerOrg = Math.round((kg / petikPekerjaIds.length) * 100) / 100;
         const absRows = petikPekerjaIds.map((pid) => ({
           id: makeUuid(),
+          siklus_id: siklusId,
           pekerja_id: pid,
+          petak_id: petikPetakId,
+          petikan_id: petikanId,
+          jenis_kegiatan: "petik",
+          kg_pekerja: kgPerOrg,
           tanggal,
-          kegiatan: `Petik (${petikKg} kg)`,
+          kegiatan: `Petik ${kgPerOrg} kg (${petikKg} kg total) di ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "Petak"}`,
           jumlah_hari: 0.5,
           upah: upahPerOrg,
           status_bayar: petikUpahStatus,
@@ -637,6 +695,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       setPetikBiayaPikul("");
       setPetikBiayaKirim("");
       setPetikPekerjaIds([]);
+      setPetikPetakId(null);
       setPetikPiutang(false);
       setMode(null);
       await muatData();
@@ -662,12 +721,17 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
 
   async function simpanPengamatan() {
     if (!siklusId) return;
+    if (!obsPetakId) {
+      Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat pengamatan.");
+      return;
+    }
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
       const { error } = await supabase.from("pengamatan").insert({
         id: makeUuid(),
         siklus_id: siklusId,
+        petak_id: obsPetakId,
         tanggal: todayIso(),
         jenis: obsJenis,
         tingkat: obsTingkat,
@@ -681,6 +745,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       }
       setObsTindakan("");
       setObsBukti("");
+      setObsPetakId(null);
       setMode(null);
       await muatData();
     } catch (e) {
@@ -725,6 +790,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           id: makeUuid(),
           siklus_id: siklusId,
           pekerja_id: pid,
+          jenis_kegiatan: keluarBarang.trim() || "operasional",
           tanggal,
           kegiatan: kegiatanLabel,
           jumlah_hari: lamaHari,
@@ -1481,15 +1547,15 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                   {pekerjaList.map((pk) => (
                     <TouchableOpacity
                       key={pk.id}
-                      style={[styles.chip, appPekerjaNama === pk.nama && styles.chipActive]}
+                      style={[styles.chip, appPekerjaId === pk.id && styles.chipActive]}
                       onPress={() =>
-                        setAppPekerjaNama((prev) => (prev === pk.nama ? null : pk.nama))
+                        setAppPekerjaId((prev) => (prev === pk.id ? null : pk.id))
                       }
                     >
                       <Text
                         style={[
                           styles.chipText,
-                          appPekerjaNama === pk.nama && styles.chipTextActive,
+                          appPekerjaId === pk.id && styles.chipTextActive,
                         ]}
                       >
                         {pk.nama}
@@ -1533,19 +1599,34 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                 ))}
               </View>
             ) : null}
-            <Text style={styles.label}>Biaya lainnya (kopi/rokok/makan, opsional)</Text>
-            <View style={styles.rowBtns}>
+            <Text style={styles.label}>Biaya Tambahan (opsional)</Text>
+            <View style={styles.subBox}>
               <TextInput
-                style={[styles.input, styles.flexBtn]}
-                value={appBiayaLainKet}
-                onChangeText={setAppBiayaLainKet}
-                placeholder="Keterangan"
+                style={styles.input}
+                value={appBiayaKopiStr}
+                onChangeText={(t) => setAppBiayaKopiStr(formatInputRibuan(t))}
+                placeholder="Kopi (Rp)"
+                keyboardType="numeric"
               />
               <TextInput
-                style={[styles.input, { width: 110 }]}
-                value={appBiayaLainStr}
-                onChangeText={(t) => setAppBiayaLainStr(formatInputRibuan(t))}
-                placeholder="Rp"
+                style={[styles.input, { marginTop: 6 }]}
+                value={appBiayaRokokStr}
+                onChangeText={(t) => setAppBiayaRokokStr(formatInputRibuan(t))}
+                placeholder="Rokok (Rp)"
+                keyboardType="numeric"
+              />
+              <TextInput
+                style={[styles.input, { marginTop: 6 }]}
+                value={appBiayaMakanStr}
+                onChangeText={(t) => setAppBiayaMakanStr(formatInputRibuan(t))}
+                placeholder="Makan (Rp)"
+                keyboardType="numeric"
+              />
+              <TextInput
+                style={[styles.input, { marginTop: 6 }]}
+                value={appBiayaBbmStr}
+                onChangeText={(t) => setAppBiayaBbmStr(formatInputRibuan(t))}
+                placeholder="BBM (Rp)"
                 keyboardType="numeric"
               />
             </View>
@@ -1556,12 +1637,18 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
                 onPress={() => {
+                  const biayaKopi = Number(appBiayaKopiStr.replace(/\D/g, "") || "0");
+                  const biayaRokok = Number(appBiayaRokokStr.replace(/\D/g, "") || "0");
+                  const biayaMakan = Number(appBiayaMakanStr.replace(/\D/g, "") || "0");
+                  const biayaBbm = Number(appBiayaBbmStr.replace(/\D/g, "") || "0");
+                  const totalBiaya = biayaKopi + biayaRokok + biayaMakan + biayaBbm;
                   setDoubleCheck({
                     judul: `Konfirmasi Aktivitas (${jenisAplikasi})`,
                     baris: [
                       `Cuaca: ${appCuaca}`,
                       `Jumlah Habis: ${appJumlahHabis || "0"}`,
-                      `Biaya Konsumsi/Lain: ${appBiayaLainStr ? `Rp${appBiayaLainStr}` : "Rp0"}`,
+                      `Biaya Tambahan: ${formatRupiah(totalBiaya)}`,
+                      `Detail: Kopi ${formatRupiah(biayaKopi)}, Rokok ${formatRupiah(biayaRokok)}, Makan ${formatRupiah(biayaMakan)}, BBM ${formatRupiah(biayaBbm)}`,
                     ],
                     onConfirm: simpanAplikasi,
                   });
@@ -1580,6 +1667,20 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Petikan / Panen</Text>
+            <Text style={styles.label}>Petak / Lahan (wajib)</Text>
+            <View style={styles.chipRow}>
+              {petakList.map((pt) => (
+                <TouchableOpacity
+                  key={pt.id}
+                  style={[styles.chip, petikPetakId === pt.id && styles.chipActive]}
+                  onPress={() => setPetikPetakId(pt.id)}
+                >
+                  <Text style={[styles.chipText, petikPetakId === pt.id && styles.chipTextActive]}>
+                    {pt.nama}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
             <Text style={styles.label}>Berat (kg)</Text>
             <TextInput
               style={styles.input}
@@ -1779,6 +1880,20 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Pengamatan Tanaman</Text>
+            <Text style={styles.label}>Petak / Lahan (wajib)</Text>
+            <View style={styles.chipRow}>
+              {petakList.map((pt) => (
+                <TouchableOpacity
+                  key={pt.id}
+                  style={[styles.chip, obsPetakId === pt.id && styles.chipActive]}
+                  onPress={() => setObsPetakId(pt.id)}
+                >
+                  <Text style={[styles.chipText, obsPetakId === pt.id && styles.chipTextActive]}>
+                    {pt.nama}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
             <Text style={styles.label}>Jenis</Text>
             <View style={styles.chipRow}>
               {(["pertumbuhan", "hama", "penyakit"] as const).map((j) => (
@@ -1829,7 +1944,19 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
-                onPress={simpanPengamatan}
+                onPress={() => {
+                  const petakNama = petakList.find((p) => p.id === obsPetakId)?.nama ?? "-";
+                  setDoubleCheck({
+                    judul: "Konfirmasi Pengamatan",
+                    baris: [
+                      `Petak: ${petakNama}`,
+                      `Jenis: ${obsJenis}`,
+                      `Tingkat: ${obsTingkat}`,
+                      `Tindakan: ${obsTindakan.trim() || "-"}`,
+                    ],
+                    onConfirm: simpanPengamatan,
+                  });
+                }}
                 disabled={saving}
               >
                 <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>

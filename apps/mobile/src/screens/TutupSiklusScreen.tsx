@@ -189,7 +189,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
 
       <Text style={styles.sectionTitle}>Tutup Siklus · Langkah {langkah}/5</Text>
       <View style={styles.card}>
-        <Text style={styles.label}>Siklus Aktif</Text>
+        <Text style={styles.muted}>Siklus Aktif</Text>
         <Text style={styles.value}>{data.siklusNama}</Text>
       </View>
 

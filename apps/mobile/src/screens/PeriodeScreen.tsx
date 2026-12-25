@@ -21,6 +21,7 @@ import { getErrMsg, makeUuid, todayIso } from "../lib/utils";
 
 interface SiklusRow {
   id: string;
+  nama: string;
   kebutuhan_modal: number;
   aset_nilai: number;
   pct_cadangan: number;
@@ -96,14 +97,9 @@ export default function PeriodeScreen() {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<{
-        id: string;
-        kebutuhan_modal: number;
-        aset_nilai: number;
-        pct_cadangan: number;
-        batas_cadangan: number;
-        jumlah_tanaman?: number;
-      }>("id, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, jumlah_tanaman");
+      const aktif = await fetchSiklusAktif<SiklusRow>(
+        "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, jumlah_tanaman",
+      );
       setSiklus(aktif);
       if (!aktif) return;
 

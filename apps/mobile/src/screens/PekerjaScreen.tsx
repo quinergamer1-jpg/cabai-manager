@@ -4,6 +4,7 @@ import {
   Alert,
   Linking,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -200,7 +201,9 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       const penggunaId = await getPenggunaId();
       const rows = daftarHadir.map((p) => ({
         id: makeUuid(),
+        siklus_id: siklusId,
         pekerja_id: p.id,
+        jenis_kegiatan: kegiatanMassal,
         tanggal: todayIso(),
         kegiatan: kegiatanMassal,
         jumlah_hari: hari,
