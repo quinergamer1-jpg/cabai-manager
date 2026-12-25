@@ -209,7 +209,7 @@ const LABEL_KATEGORI: Record<string, string> = {
   tenaga_kerja: "Tenaga Kerja",
   lain: "Lainnya",
 };
-const LABEL_SUMBER: Record<string, string> = { kas: "Kas", aset: "Aset", cadangan: "Cadangan" };
+const LABEL_SUMBER: Record<string, string> = { kas: "Kas", aset: "Aset", cadangan: "Cadangan", campuran: "Campuran" };
 
 function Bagian({
   judul,

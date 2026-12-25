@@ -52,6 +52,13 @@ interface PekerjaRow {
   upah_default?: number;
 }
 
+interface BeliPart {
+  jumlahStr: string;
+  sumber: "kas" | "cadangan";
+  metode: "tunai" | "transfer";
+  akunId: string | null;
+}
+
 interface PetikanRow {
   id: string;
   tanggal: string;
@@ -153,9 +160,9 @@ export default function CatatScreen({
     }>
   >([]);
   const [beliOngkirStr, setBeliOngkirStr] = useState("");
-  const [beliSumber, setBeliSumber] = useState<"kas" | "aset" | "cadangan">("kas");
-  const [beliMetode, setBeliMetode] = useState<"tunai" | "transfer">("tunai");
-  const [beliAkunId, setBeliAkunId] = useState<string | null>(null);
+  const [beliParts, setBeliParts] = useState<BeliPart[]>([
+    { jumlahStr: "", sumber: "kas", metode: "tunai", akunId: null },
+  ]);
   const [beliBukti, setBeliBukti] = useState("");
 
   // Form Aplikasi (Semprot / Kocor / Pupuk)
@@ -182,7 +189,7 @@ export default function CatatScreen({
   const [appUpahNilai, setAppUpahNilai] = useState<Record<string, string>>({});
   const [appUpahStatus, setAppUpahStatus] = useState<"sudah" | "belum">("belum");
   const [appUpahHariStr, setAppUpahHariStr] = useState("1");
-  const [appSumber, setAppSumber] = useState<"kas" | "aset" | "cadangan">("kas");
+  const [appSumber, setAppSumber] = useState<"kas" | "cadangan">("kas");
   const [appMetode, setAppMetode] = useState<"tunai" | "transfer">("tunai");
   const [appAkunId, setAppAkunId] = useState<string | null>(null);
 
@@ -202,7 +209,7 @@ export default function CatatScreen({
   const [petikBiayaRokok, setPetikBiayaRokok] = useState("");
   const [petikBiayaMakan, setPetikBiayaMakan] = useState("");
   const [petikBiayaBbm, setPetikBiayaBbm] = useState("");
-  const [petikSumberDana, setPetikSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
+  const [petikSumberDana, setPetikSumberDana] = useState<"kas" | "cadangan">("kas");
   const [petikPekerjaIds, setPetikPekerjaIds] = useState<string[]>([]);
   const [petikPetakId, setPetikPetakId] = useState<string | null>(null);
   const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
@@ -226,7 +233,7 @@ export default function CatatScreen({
   >("lain");
   const [keluarBarang, setKeluarBarang] = useState("");
   const [keluarTotalStr, setKeluarTotalStr] = useState("");
-  const [keluarSumber, setKeluarSumber] = useState<"kas" | "aset" | "cadangan">("kas");
+  const [keluarSumber, setKeluarSumber] = useState<"kas" | "cadangan">("kas");
   const [keluarPekerjaIds, setKeluarPekerjaIds] = useState<string[]>([]);
   const [keluarLamaHari, setKeluarLamaHari] = useState("0.5");
   const [keluarUpahPerOrang, setKeluarUpahPerOrang] = useState("55.000");
@@ -472,6 +479,31 @@ export default function CatatScreen({
 
     const hasilNota = hitungNotaPembelianProporsional(itemsToSave, ongkir);
 
+    const parts = beliParts
+      .map((p) => ({
+        jumlah: Number(p.jumlahStr.replace(/\D/g, "") || "0"),
+        sumber: p.sumber,
+        metode: p.metode,
+        akunId: p.sumber === "kas" ? p.akunId ?? akunDefault(p.metode) : null,
+      }))
+      .filter((p) => p.jumlah > 0);
+
+    if (parts.length === 0) {
+      Alert.alert("Validasi", "Isi minimal satu bagian pembayaran.");
+      return;
+    }
+    const totalBayar = parts.reduce((a, p) => a + p.jumlah, 0);
+    if (totalBayar !== hasilNota.grandTotal) {
+      Alert.alert(
+        "Validasi",
+        `Total pembayaran (${formatRupiah(totalBayar)}) harus sama dengan total nota (${formatRupiah(hasilNota.grandTotal)}).`,
+      );
+      return;
+    }
+
+    const multi = parts.length > 1;
+    const kelompokId = makeUuid();
+
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -488,9 +520,10 @@ export default function CatatScreen({
           satuan: it.satuan,
           harga_satuan: h.totalIsi > 0 ? Math.round(h.subtotal / h.totalIsi) : 0,
           ongkir: h.ongkirProporsional,
-          sumber_dana: beliSumber,
-          metode: beliMetode,
-          akun_id: beliAkunId ?? akunDefault(beliMetode),
+          kelompok_id: kelompokId,
+          sumber_dana: multi ? "campuran" : parts[0].sumber,
+          metode: !multi && parts[0].sumber === "kas" ? parts[0].metode : "tunai",
+          akun_id: multi || parts[0].sumber !== "kas" ? null : parts[0].akunId,
           bukti_ref: beliBukti.trim() || null,
           created_by: penggunaId,
         };
@@ -499,9 +532,29 @@ export default function CatatScreen({
       const { error } = await supabase.from("pembelian").insert(rows);
       if (error) throw error;
 
-      if (beliSumber === "cadangan" && hasilNota.grandTotal > 0) {
+      if (multi) {
+        const { error: errBayar } = await supabase.from("pembelian_bayar").insert(
+          parts.map((p) => ({
+            kelompok_id: kelompokId,
+            siklus_id: siklusId,
+            tanggal,
+            sumber_dana: p.sumber,
+            metode: p.sumber === "kas" ? p.metode : null,
+            akun_id: p.akunId,
+            jumlah: p.jumlah,
+            keterangan: `Pembelian nota${supplier.trim() ? ` — ${supplier.trim()}` : ""}`,
+            created_by: penggunaId,
+          })),
+        );
+        if (errBayar) throw errBayar;
+      }
+
+      const totalCadangan = parts
+        .filter((p) => p.sumber === "cadangan")
+        .reduce((a, p) => a + p.jumlah, 0);
+      if (totalCadangan > 0) {
         await catatMutasiKeluarCadangan(
-          hasilNota.grandTotal,
+          totalCadangan,
           `Pembelian produk${supplier.trim() ? ` — ${supplier.trim()}` : ""}`,
         );
       }
@@ -511,6 +564,7 @@ export default function CatatScreen({
       setBeliHargaStr("");
       setNotaItems([]);
       setBeliOngkirStr("");
+      setBeliParts([{ jumlahStr: "", sumber: "kas", metode: "tunai", akunId: null }]);
       setSupplier("");
       setBeliBukti("");
       setMode(null);
@@ -1015,7 +1069,6 @@ export default function CatatScreen({
           {(
             [
               { key: "kas", label: "Kas" },
-              { key: "aset", label: "Aset" },
               { key: "cadangan", label: "Cadangan" },
             ] as const
           ).map((s) => (
@@ -1081,11 +1134,7 @@ export default function CatatScreen({
             )}
           </>
         ) : (
-          <Text style={styles.muted}>
-            {appSumber === "aset"
-              ? "Dibayar dari aset (bukan kas) — tidak memotong saldo kas/cadangan."
-              : "Dipotong langsung dari saldo cadangan dana."}
-          </Text>
+          <Text style={styles.muted}>Dipotong langsung dari saldo cadangan dana.</Text>
         )}
       </View>
     );
@@ -1895,72 +1944,142 @@ export default function CatatScreen({
               placeholder="0"
               keyboardType="numeric"
             />
-            <Text style={styles.label}>Sumber dana</Text>
-            <View style={styles.chipRow}>
-              {(["kas", "aset", "cadangan"] as const).map((s) => (
-                <TouchableOpacity
-                  key={s}
-                  style={[styles.chip, beliSumber === s && styles.chipActive]}
-                  onPress={() => setBeliSumber(s)}
-                >
-                  <Text style={[styles.chipText, beliSumber === s && styles.chipTextActive]}>
-                    {s === "aset" ? "Aset (bukan kas)" : s === "cadangan" ? "Cadangan" : "Kas"}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            {beliSumber === "kas" ? (
-              <>
-                <Text style={styles.label}>Bayar dari Akun</Text>
-                <View style={styles.chipRow}>
-                  {(["tunai", "transfer"] as const).map((m) => (
-                    <TouchableOpacity
-                      key={m}
-                      style={[styles.chip, beliMetode === m && styles.chipActive]}
-                      onPress={() => {
-                        setBeliMetode(m);
-                        setBeliAkunId(akunDefault(m));
-                      }}
-                    >
-                      <Text style={[styles.chipText, beliMetode === m && styles.chipTextActive]}>
-                        {m === "transfer" ? "Transfer" : "Tunai"}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                {akunUntukMetode(beliMetode).length > 0 ? (
-                  <View style={styles.chipRow}>
-                    {akunUntukMetode(beliMetode).map((a) => (
+            <Text style={styles.label}>Pembayaran (bisa lebih dari satu sumber)</Text>
+            {beliParts.map((part, idx) => {
+              const kandidat = akunUntukMetode(part.metode);
+              return (
+                <View key={idx} style={styles.subBox}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                    <Text style={styles.label}>Bagian {idx + 1}</Text>
+                    {beliParts.length > 1 ? (
                       <TouchableOpacity
-                        key={a.id}
-                        style={[styles.chip, beliAkunId === a.id && styles.chipActive]}
-                        onPress={() => setBeliAkunId(a.id)}
+                        onPress={() => setBeliParts((prev) => prev.filter((_, i) => i !== idx))}
                       >
-                        <Text style={[styles.chipText, beliAkunId === a.id && styles.chipTextActive]}>
-                          {a.nama}
+                        <Text style={{ color: "#C62828", fontWeight: "700" }}>Hapus</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                  <TextInput
+                    style={styles.input}
+                    value={part.jumlahStr}
+                    onChangeText={(t) =>
+                      setBeliParts((prev) =>
+                        prev.map((p, i) => (i === idx ? { ...p, jumlahStr: formatInputRibuan(t) } : p)),
+                      )
+                    }
+                    placeholder="Nominal dibayar (Rp)"
+                    keyboardType="numeric"
+                  />
+                  <View style={styles.chipRow}>
+                    {(
+                      [
+                        { key: "kas", label: "Kas" },
+                        { key: "cadangan", label: "Cadangan" },
+                      ] as const
+                    ).map((s) => (
+                      <TouchableOpacity
+                        key={s.key}
+                        style={[styles.chip, part.sumber === s.key && styles.chipActive]}
+                        onPress={() =>
+                          setBeliParts((prev) =>
+                            prev.map((p, i) =>
+                              i === idx
+                                ? {
+                                    ...p,
+                                    sumber: s.key,
+                                    akunId: s.key === "kas" ? p.akunId ?? akunDefault(p.metode) : null,
+                                  }
+                                : p,
+                            ),
+                          )
+                        }
+                      >
+                        <Text style={[styles.chipText, part.sumber === s.key && styles.chipTextActive]}>
+                          {s.label}
                         </Text>
                       </TouchableOpacity>
                     ))}
                   </View>
-                ) : (
-                  <>
-                    <Text style={styles.muted}>
-                      {beliMetode === "tunai"
-                        ? "Belum ada akun Kas Tunai — kas pengelola tetap bisa dipakai tanpa rekening."
-                        : "Belum ada rekening Bank/E-Wallet terdaftar."}
-                    </Text>
-                    {onBukaAkunDana ? (
-                      <TouchableOpacity
-                        style={[styles.secondaryBtn, { marginTop: 6 }]}
-                        onPress={onBukaAkunDana}
-                      >
-                        <Text style={styles.secondaryBtnText}>＋ Tambah Akun Dana</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                  </>
-                )}
-              </>
-            ) : null}
+                  {part.sumber === "kas" ? (
+                    <>
+                      <View style={styles.chipRow}>
+                        {(["tunai", "transfer"] as const).map((m) => (
+                          <TouchableOpacity
+                            key={m}
+                            style={[styles.chip, part.metode === m && styles.chipActive]}
+                            onPress={() =>
+                              setBeliParts((prev) =>
+                                prev.map((p, i) =>
+                                  i === idx
+                                    ? {
+                                        ...p,
+                                        metode: m,
+                                        akunId: p.akunId ?? akunDefault(m),
+                                      }
+                                    : p,
+                                ),
+                              )
+                            }
+                          >
+                            <Text style={[styles.chipText, part.metode === m && styles.chipTextActive]}>
+                              {m === "transfer" ? "Transfer" : "Tunai"}
+                            </Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                      {kandidat.length > 0 ? (
+                        <View style={styles.chipRow}>
+                          {kandidat.map((a) => (
+                            <TouchableOpacity
+                              key={a.id}
+                              style={[styles.chip, part.akunId === a.id && styles.chipActive]}
+                              onPress={() =>
+                                setBeliParts((prev) =>
+                                  prev.map((p, i) => (i === idx ? { ...p, akunId: a.id } : p)),
+                                )
+                              }
+                            >
+                              <Text style={[styles.chipText, part.akunId === a.id && styles.chipTextActive]}>
+                                {a.nama}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      ) : (
+                        <>
+                          <Text style={styles.muted}>
+                            {part.metode === "tunai"
+                              ? "Belum ada akun Kas Tunai — kas pengelola tetap bisa dipakai tanpa rekening."
+                              : "Belum ada rekening Bank/E-Wallet terdaftar."}
+                          </Text>
+                          {onBukaAkunDana ? (
+                            <TouchableOpacity
+                              style={[styles.secondaryBtn, { marginTop: 6 }]}
+                              onPress={onBukaAkunDana}
+                            >
+                              <Text style={styles.secondaryBtnText}>＋ Tambah Akun Dana</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <Text style={styles.muted}>Dipotong langsung dari saldo cadangan dana.</Text>
+                  )}
+                </View>
+              );
+            })}
+            <TouchableOpacity
+              style={[styles.secondaryBtn, { marginTop: 8 }]}
+              onPress={() =>
+                setBeliParts((prev) => [
+                  ...prev,
+                  { jumlahStr: "", sumber: "kas", metode: "tunai", akunId: akunDefault("tunai") },
+                ])
+              }
+            >
+              <Text style={styles.secondaryBtnText}>＋ Tambah Bagian Pembayaran</Text>
+            </TouchableOpacity>
             <Text style={styles.label}>Supplier / Bukti Telegram (opsional)</Text>
             <TextInput
               style={styles.input}
@@ -1985,7 +2104,12 @@ export default function CatatScreen({
                       `Toko: ${supplier.trim() || "Umum"}`,
                       `Jumlah Item: ${jmlItem} produk`,
                       `Ongkir Nota: ${formatRupiah(ongkir)} (dibagi proporsional)`,
-                      `Sumber Dana: ${beliSumber}`,
+                      `Pembayaran: ${beliParts
+                        .map(
+                          (p) =>
+                            `${formatRupiah(Number(p.jumlahStr.replace(/\D/g, "") || "0"))} ${p.sumber === "cadangan" ? "Cadangan" : `Kas (${p.metode === "transfer" ? "Transfer" : "Tunai"})`}`,
+                        )
+                        .join(" + ")}`,
                     ],
                     onConfirm: simpanPembelian,
                   });
@@ -2317,7 +2441,7 @@ export default function CatatScreen({
                             `Status Upah: ${appUpahStatus === "sudah" ? "Sudah Dibayar" : "Belum Dibayar (Hutang)"}`,
                           ]
                         : []),
-                      `Sumber Dana: ${appSumber === "kas" ? `Kas (${appMetode === "transfer" ? "Transfer" : "Tunai"})` : appSumber === "aset" ? "Aset" : "Cadangan"}`,
+                      `Sumber Dana: ${appSumber === "kas" ? `Kas (${appMetode === "transfer" ? "Transfer" : "Tunai"})` : "Cadangan"}`,
                     ],
                     onConfirm: simpanAplikasi,
                   });
@@ -2561,14 +2685,14 @@ export default function CatatScreen({
               )}
               <Text style={[styles.label, { marginTop: 6 }]}>Sumber Dana Biaya Panen</Text>
               <View style={styles.chipRow}>
-                {(["kas", "aset", "cadangan"] as const).map((s) => (
+                {(["kas", "cadangan"] as const).map((s) => (
                   <TouchableOpacity
                     key={s}
                     style={[styles.chip, petikSumberDana === s && styles.chipActive]}
                     onPress={() => setPetikSumberDana(s)}
                   >
                     <Text style={[styles.chipText, petikSumberDana === s && styles.chipTextActive]}>
-                      {s === "aset" ? "Aset (bukan kas)" : s === "cadangan" ? "Cadangan" : "Kas"}
+                      {s === "cadangan" ? "Cadangan" : "Kas"}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -2973,14 +3097,14 @@ export default function CatatScreen({
               />
               <Text style={styles.label}>Sumber dana</Text>
               <View style={styles.chipRow}>
-                {(["kas", "aset", "cadangan"] as const).map((s) => (
+                {(["kas", "cadangan"] as const).map((s) => (
                   <TouchableOpacity
                     key={s}
                     style={[styles.chip, keluarSumber === s && styles.chipActive]}
                     onPress={() => setKeluarSumber(s)}
                   >
                     <Text style={[styles.chipText, keluarSumber === s && styles.chipTextActive]}>
-                      {s === "aset" ? "Aset (bukan kas)" : s === "cadangan" ? "Cadangan" : "Kas"}
+                      {s === "cadangan" ? "Cadangan" : "Kas"}
                     </Text>
                   </TouchableOpacity>
                 ))}

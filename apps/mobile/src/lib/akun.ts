@@ -50,6 +50,7 @@ export async function hitungSemuaSaldoAkun(): Promise<SaldoAkun[]> {
     { data: talangan },
     { data: pengeluaran },
     { data: pembelian },
+    { data: beliBayar },
   ] = await Promise.all([
     supabase.from("kas_masuk").select("akun_id, jumlah").is("deleted_at", null),
     supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null),
@@ -57,6 +58,11 @@ export async function hitungSemuaSaldoAkun(): Promise<SaldoAkun[]> {
     supabase.from("talangan").select("akun_id, jumlah"),
     supabase.from("pengeluaran").select("akun_id, total, sumber_dana"),
     supabase.from("pembelian").select("akun_id, total, sumber_dana"),
+    supabase
+      .from("pembelian_bayar")
+      .select("akun_id, jumlah, sumber_dana")
+      .eq("sumber_dana", "kas")
+      .is("deleted_at", null),
   ]);
 
   const mapMasuk = new Map<string, number>();
@@ -82,6 +88,9 @@ export async function hitungSemuaSaldoAkun(): Promise<SaldoAkun[]> {
     if (b.sumber_dana && b.sumber_dana !== "kas") continue;
     tambahKeluar(b.akun_id, Number(b.total));
   }
+  for (const bb of beliBayar ?? []) {
+    tambahKeluar(bb.akun_id, Number(bb.jumlah));
+  }
 
   return akun.map((a) => {
     const totalMasuk = mapMasuk.get(a.id) ?? 0;
@@ -104,6 +113,7 @@ export async function fetchRincianAkun(akunId: string): Promise<RincianTransaksi
     { data: kk },
     { data: pg },
     { data: pb },
+    { data: pbb },
   ] = await Promise.all([
     supabase
       .from("kas_masuk")
@@ -141,6 +151,14 @@ export async function fetchRincianAkun(akunId: string): Promise<RincianTransaksi
       .from("pembelian")
       .select("tanggal, total, supplier, sumber_dana")
       .eq("akun_id", akunId)
+      .order("tanggal", { ascending: false })
+      .limit(20),
+    supabase
+      .from("pembelian_bayar")
+      .select("tanggal, jumlah, keterangan, metode")
+      .eq("akun_id", akunId)
+      .eq("sumber_dana", "kas")
+      .is("deleted_at", null)
       .order("tanggal", { ascending: false })
       .limit(20),
   ]);
@@ -194,6 +212,14 @@ export async function fetchRincianAkun(akunId: string): Promise<RincianTransaksi
       keterangan: `Pembelian · ${b.supplier ?? "Produk"}`,
       jumlah: -Number(b.total),
       metode: null,
+    });
+  }
+  for (const bb of pbb ?? []) {
+    rows.push({
+      tanggal: bb.tanggal,
+      keterangan: `Pembelian (split) · ${bb.keterangan ?? "-"}`,
+      jumlah: -Number(bb.jumlah),
+      metode: bb.metode ?? null,
     });
   }
 

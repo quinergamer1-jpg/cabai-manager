@@ -109,6 +109,7 @@ Deno.serve(async (req) => {
       piuRows,
       pbagiRows,
       cadMutRows,
+      pbbRows,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
       safe(supabase.from("kas_masuk").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
@@ -195,6 +196,13 @@ Deno.serve(async (req) => {
           .order("created_at", { ascending: false })
           .limit(100),
       ),
+      safe(
+        supabase
+          .from("pembelian_bayar")
+          .select("akun_id, jumlah, tanggal, sumber_dana")
+          .eq("siklus_id", inv.siklus_id)
+          .is("deleted_at", null),
+      ),
     ]);
 
     const mapMasuk = new Map<string, number>();
@@ -207,6 +215,7 @@ Deno.serve(async (req) => {
     for (const r of kkRows) addK(r.akun_id, r.jumlah);
     for (const r of pgRows) { if (!r.sumber_dana || r.sumber_dana === "kas") addK(r.akun_id, r.total); }
     for (const r of pbRows) { if (!r.sumber_dana || r.sumber_dana === "kas") addK(r.akun_id, r.total); }
+    for (const r of pbbRows as any[]) { if (r.sumber_dana === "kas") addK(r.akun_id, r.jumlah); }
 
     const posisiKas = (akunRows as any[])
       .filter((a) => a.aktif !== false)
@@ -357,6 +366,9 @@ Deno.serve(async (req) => {
     }
     for (const r of pbAllRows as any[]) {
       if (!r.sumber_dana || r.sumber_dana === "kas") bump(r.tanggal, "keluar", r.total);
+    }
+    for (const r of pbbRows as any[]) {
+      if (r.sumber_dana === "kas") bump(r.tanggal, "keluar", r.jumlah);
     }
     const kasPerBulan = Array.from(bulanMap.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
