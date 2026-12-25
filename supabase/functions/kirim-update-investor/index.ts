@@ -130,6 +130,11 @@ Deno.serve(async (req: Request) => {
       `_Porsi modal Anda: ${(porsiBps / 100).toFixed(1)}% (${sementara ? "sementara" : "final"}) · Update dari Cabai Manager_`,
     ].join("\n");
 
+    // Mode "teks": kembalikan pesan tanpa mengirim (dipakai untuk WA share)
+    if (body?.mode === "teks") {
+      return jsonResponse({ ok: true, pesan });
+    }
+
     // Tentukan chat tujuan
     let targetChatId = chatIdInput ? String(chatIdInput) : "";
     if (!targetChatId) {

@@ -941,6 +941,38 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                     {kirimUpdateLoading ? "Mengirim..." : "📩 Kirim Update ke Telegram (DM saya)"}
                   </Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#25D366" }]}
+                  disabled={kirimUpdateLoading}
+                  onPress={async () => {
+                    if (!detailInvestor) return;
+                    if (!detailInvestor.no_hp) {
+                      Alert.alert("No. HP belum ada", "Isi No. HP/WhatsApp investor lewat tombol Edit dulu.");
+                      return;
+                    }
+                    setKirimUpdateLoading(true);
+                    try {
+                      const { data, error } = await supabase.functions.invoke(
+                        "kirim-update-investor",
+                        { body: { investor_id: detailInvestor.id, mode: "teks" } },
+                      );
+                      if (error) throw error;
+                      const pesan = String(data?.pesan ?? "");
+                      if (!pesan) throw new Error("Gagal menyiapkan pesan.");
+                      const url = waLink(detailInvestor.no_hp, pesan);
+                      if (!url) throw new Error("Nomor HP tidak valid.");
+                      await Linking.openURL(url);
+                    } catch (e) {
+                      Alert.alert("Gagal", getErrMsg(e, "Gagal menyiapkan pesan WhatsApp."));
+                    } finally {
+                      setKirimUpdateLoading(false);
+                    }
+                  }}
+                >
+                  <Text style={[styles.secondaryBtnText, { color: "#128C7E" }]}>
+                    {kirimUpdateLoading ? "Menyiapkan..." : "💬 Kirim via WhatsApp ke Investor"}
+                  </Text>
+                </TouchableOpacity>
 
                 <View style={[styles.rowBtns, { marginTop: 14 }]}>
                   <TouchableOpacity
