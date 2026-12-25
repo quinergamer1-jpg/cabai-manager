@@ -56,11 +56,13 @@ Deno.serve(async (req: Request) => {
     // Petakan investor_id -> siklus_id untuk routing chat tanpa siklus_id
     const invIdsSemua = [...new Set((chatList ?? []).map((c) => c.investor_id).filter(Boolean))];
     const { data: invSiklus } = invIdsSemua.length
-      ? await supabase.from("investor").select("id, siklus_id").in("id", invIdsSemua)
+      ? await supabase.from("investor").select("id, siklus_id, nama").in("id", invIdsSemua)
       : { data: [] };
     const invSiklusMap = new Map((invSiklus ?? []).map((r) => [r.id, r.siklus_id]));
+    const invNamaMap = new Map((invSiklus ?? []).map((r) => [r.id, r.nama]));
 
     const blokPerSiklus = new Map<string, string>();
+    const statPerSiklus = new Map<string, { laba: number; kebModal: number; modalKembali: number }>();
     for (const s of siklusList) {
       // setoran tidak punya siklus_id — relasi lewat investor; investor punya deleted_at, setoran tidak
       const { data: invRows } = await supabase
@@ -283,6 +285,7 @@ Deno.serve(async (req: Request) => {
         .filter(Boolean)
         .join("\n");
       blokPerSiklus.set(s.id, blok);
+      statPerSiklus.set(s.id, { laba: totalLaba, kebModal, modalKembali });
     }
 
     const jamWib = (new Date().getUTCHours() + 7) % 24;
@@ -301,6 +304,7 @@ Deno.serve(async (req: Request) => {
     //  - tidak terpetakan             -> SEMUA siklus (perilaku lama, untuk grup bersama)
     // Pemisahan data hanya terjadi kalau grup memang dipetakan ke siklus.
     let terkirim = 0;
+    const cacheInvStats = new Map<string, { setoran: number; modalKembali: number; bagianLaba: number }>();
     for (const c of chatList ?? []) {
       let targetIds: string[];
       if (c.siklus_id) {
@@ -310,11 +314,37 @@ Deno.serve(async (req: Request) => {
       } else {
         targetIds = siklusList.map((s) => s.id);
       }
-      const blok = targetIds
+      let blok = targetIds
         .map((id) => blokPerSiklus.get(id))
         .filter(Boolean)
         .join("\n\n");
       if (!blok) continue;
+
+      // Blok personal untuk chat terdaftar sebagai investor: posisi sesuai kontribusinya
+      if (c.investor_id) {
+        const invId = c.investor_id;
+        const siklusInv = invSiklusMap.get(invId);
+        const stat = siklusInv ? statPerSiklus.get(siklusInv) : null;
+        if (siklusInv && stat) {
+          if (!cacheInvStats.has(invId)) {
+            const [{ data: setsInv }, { data: pbagi }] = await Promise.all([
+              supabase.from("setoran").select("jumlah").eq("investor_id", invId),
+              supabase.from("periode_bagian").select("pembayaran, bagian_laba").eq("investor_id", invId),
+            ]);
+            cacheInvStats.set(invId, {
+              setoran: (setsInv ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
+              modalKembali: (pbagi ?? []).reduce((a, r) => a + Number(r.pembayaran ?? 0), 0),
+              bagianLaba: (pbagi ?? []).reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0),
+            });
+          }
+          const st = cacheInvStats.get(invId)!;
+          const modalDasar = stat.kebModal > 0 ? stat.kebModal : 1;
+          const porsiBps = Math.round((st.setoran * 10000) / modalDasar);
+          const estimasiLaba = Math.round((stat.laba * 4000 * porsiBps) / 10000 / 10000);
+          blok += `\n\n👤 *Posisi Anda, ${invNamaMap.get(invId) ?? "Investor"}:*\n- Setoran Anda: ${formatRp(st.setoran)} (porsi ${(porsiBps / 100).toFixed(1)}% modal)\n- Modal sudah kembali ke Anda: ${formatRp(st.modalKembali)}${st.bagianLaba > 0 ? `\n- Bagian laba sudah dibagikan: ${formatRp(st.bagianLaba)}` : ""}\n- Estimasi bagian laba sementara: ${formatRp(estimasiLaba)}`;
+        }
+      }
+
       const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blok}`;
       await kirimPesan(Number(c.chat_id), pesan.length > 4000 ? pesan.slice(0, 3990) + "\n\n…(terpotong)" : pesan);
       terkirim++;

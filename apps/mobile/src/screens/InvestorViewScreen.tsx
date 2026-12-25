@@ -15,6 +15,8 @@ interface InvestorData {
     sisa_modal: number;
     laba_akumulasi?: number;
     estimasi_laba_anda?: number;
+    modal_kembali_anda?: number;
+    bagian_laba_anda?: number;
   };
   setoran_sendiri: { tahap: number; tanggal: string; jumlah: number; cara_bayar: string }[];
   petikan_terakhir: { tanggal: string; kg: number; omzet: number }[];
@@ -106,6 +108,16 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           🔄 Modal kembali: {formatRupiah(data.posisi.modal_kembali)}
         </Text>
         <Text style={styles.muted}>💎 Sisa modal: {formatRupiah(data.posisi.sisa_modal)}</Text>
+        {(data.posisi.modal_kembali_anda ?? 0) > 0 ? (
+          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+            ↩️ Pengembalian modal yang sudah Anda terima: {formatRupiah(data.posisi.modal_kembali_anda ?? 0)}
+          </Text>
+        ) : null}
+        {(data.posisi.bagian_laba_anda ?? 0) > 0 ? (
+          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+            💰 Bagian laba yang sudah dibagikan: {formatRupiah(data.posisi.bagian_laba_anda ?? 0)}
+          </Text>
+        ) : null}
         {data.posisi.laba_akumulasi !== undefined ? (
           <>
             <Text style={styles.muted}>

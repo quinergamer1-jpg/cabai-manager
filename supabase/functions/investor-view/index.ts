@@ -101,17 +101,19 @@ Deno.serve(async (req) => {
       petAll,
       aplRows,
       piuRows,
+      pbagiRows,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
       safe(supabase.from("kas_masuk").select("akun_id, jumlah").is("deleted_at", null)),
       safe(supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null)),
-      safe(supabase.from("setoran").select("akun_id, jumlah").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("setoran").select("akun_id, jumlah").in("investor_id", invIds)),
       safe(supabase.from("talangan").select("akun_id, jumlah").eq("siklus_id", inv.siklus_id)),
       safe(supabase.from("pengeluaran").select("akun_id, total, sumber_dana, kategori").eq("siklus_id", inv.siklus_id)),
       safe(supabase.from("pembelian").select("akun_id, total, sumber_dana").eq("siklus_id", inv.siklus_id)),
       safe(supabase.from("petikan").select("kg, omzet").eq("siklus_id", inv.siklus_id)),
       safe(supabase.from("aplikasi").select("jenis").eq("siklus_id", inv.siklus_id).is("deleted_at", null)),
       safe(supabase.from("penjualan_piutang").select("pembeli, jumlah, status, jatuh_tempo, tanggal_bayar").eq("siklus_id", inv.siklus_id).order("created_at", { ascending: false })),
+      safe(supabase.from("periode_bagian").select("pembayaran, bagian_laba").eq("investor_id", inv.id)),
     ]);
 
     const mapMasuk = new Map<string, number>();
@@ -178,6 +180,10 @@ Deno.serve(async (req) => {
     const totalLabaPeriode = (perList ?? []).reduce((a, r) => a + Number(r.laba_periode ?? 0), 0);
     const estimasiLabaInvestor = Math.round((totalLabaPeriode * 4000 * porsiBps) / 10000 / 10000);
 
+    // Pengembalian modal & bagian laba yang SUDAH dibayarkan ke investor ini (periode_bagian)
+    const modalKembaliAnda = (pbagiRows as any[]).reduce((a, r) => a + Number(r.pembayaran ?? 0), 0);
+    const bagianLabaAnda = (pbagiRows as any[]).reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0);
+
     return new Response(
       JSON.stringify({
         investor: { nama: inv.nama, status: inv.status },
@@ -197,6 +203,8 @@ Deno.serve(async (req) => {
           sisa_modal: sisaModal,
           laba_akumulasi: totalLabaPeriode,
           estimasi_laba_anda: estimasiLabaInvestor,
+          modal_kembali_anda: modalKembaliAnda,
+          bagian_laba_anda: bagianLabaAnda,
         },
         setoran_sendiri: setoranSendiri,
         petikan_terakhir: petList ?? [],
