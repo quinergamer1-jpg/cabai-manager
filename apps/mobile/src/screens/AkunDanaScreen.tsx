@@ -32,6 +32,42 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
   const [saldoAwalStr, setSaldoAwalStr] = useState("");
   const [aktif, setAktif] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [rincianAkunId, setRincianAkunId] = useState<string | null>(null);
+  const [rincian, setRincian] = useState<{ masuk: any[]; keluar: any[] } | null>(null);
+  const [rincianLoading, setRincianLoading] = useState(false);
+
+  async function toggleRincian(akunId: string) {
+    if (rincianAkunId === akunId) {
+      setRincianAkunId(null);
+      setRincian(null);
+      return;
+    }
+    setRincianAkunId(akunId);
+    setRincian(null);
+    setRincianLoading(true);
+    try {
+      const [{ data: m }, { data: k }] = await Promise.all([
+        supabase
+          .from("kas_masuk")
+          .select("id, tanggal, jumlah, metode, sumber, keterangan")
+          .eq("akun_id", akunId)
+          .is("deleted_at", null)
+          .order("tanggal", { ascending: false })
+          .limit(15),
+        supabase
+          .from("pengeluaran")
+          .select("id, tanggal, total, kategori, barang_jasa, sumber_dana")
+          .eq("akun_id", akunId)
+          .order("tanggal", { ascending: false })
+          .limit(15),
+      ]);
+      setRincian({ masuk: m ?? [], keluar: k ?? [] });
+    } catch {
+      setRincian({ masuk: [], keluar: [] });
+    } finally {
+      setRincianLoading(false);
+    }
+  }
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -147,6 +183,14 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
                 Saldo sekarang: {formatRupiah(a.saldo)}
               </Text>
               <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { flex: 1 }]}
+                  onPress={() => toggleRincian(a.id)}
+                >
+                  <Text style={styles.secondaryBtnText}>
+                    {rincianAkunId === a.id ? "Tutup Rincian" : "Rincian"}
+                  </Text>
+                </TouchableOpacity>
                 <TouchableOpacity style={[styles.secondaryBtn, { flex: 1 }]} onPress={() => bukaForm(a)}>
                   <Text style={styles.secondaryBtnText}>Ubah</Text>
                 </TouchableOpacity>
@@ -156,6 +200,36 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
                   </TouchableOpacity>
                 ) : null}
               </View>
+              {rincianAkunId === a.id ? (
+                <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: "#E0E0E0", paddingTop: 8 }}>
+                  {rincianLoading ? (
+                    <ActivityIndicator size="small" color="#1B5E20" />
+                  ) : (
+                    <>
+                      <Text style={[styles.muted, { fontWeight: "700" }]}>Kas Masuk (terakhir)</Text>
+                      {(rincian?.masuk ?? []).length === 0 ? (
+                        <Text style={styles.muted}>Belum ada.</Text>
+                      ) : (
+                        rincian!.masuk.map((m) => (
+                          <Text key={m.id} style={styles.muted}>
+                            + {formatRupiah(Number(m.jumlah))} · {m.tanggal} · {m.metode ?? "-"} · {m.keterangan ?? m.sumber}
+                          </Text>
+                        ))
+                      )}
+                      <Text style={[styles.muted, { fontWeight: "700", marginTop: 6 }]}>Pengeluaran (terakhir)</Text>
+                      {(rincian?.keluar ?? []).length === 0 ? (
+                        <Text style={styles.muted}>Belum ada.</Text>
+                      ) : (
+                        rincian!.keluar.map((k) => (
+                          <Text key={k.id} style={styles.muted}>
+                            − {formatRupiah(Number(k.total))} · {k.tanggal} · {k.barang_jasa ?? k.kategori}
+                          </Text>
+                        ))
+                      )}
+                    </>
+                  )}
+                </View>
+              ) : null}
             </View>
           ))}
 

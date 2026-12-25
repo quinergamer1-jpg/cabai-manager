@@ -45,6 +45,12 @@ interface UpahItem {
   slipStatusTtd: string | null;
 }
 
+interface PiuPart {
+  jumlahStr: string;
+  metode: "tunai" | "transfer";
+  akunId: string | null;
+}
+
 interface TalanganItem {
   id: string;
   pemberi: string;
@@ -63,9 +69,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [upah, setUpah] = useState<UpahItem[]>([]);
   const [talangan, setTalangan] = useState<TalanganItem[]>([]);
   const [piuTarget, setPiuTarget] = useState<PiutangItem | null>(null);
-  const [piuJumlahStr, setPiuJumlahStr] = useState("");
-  const [piuMetode, setPiuMetode] = useState<"tunai" | "transfer">("tunai");
-  const [piuAkunId, setPiuAkunId] = useState<string | null>(null);
+  const [piuParts, setPiuParts] = useState<PiuPart[]>([]);
   const [slipAkunId, setSlipAkunId] = useState<string | null>(null);
   const [akunList, setAkunList] = useState<AkunDana[]>([]);
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
@@ -231,56 +235,70 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     );
   }
 
+  function partBaru(jumlah: number, metode: "tunai" | "transfer" = "tunai"): PiuPart {
+    return { jumlahStr: formatInputRibuan(String(jumlah)), metode, akunId: akunDefault(metode) };
+  }
+
+  function updatePart(idx: number, patch: Partial<PiuPart>) {
+    setPiuParts((prev) => prev.map((p, i) => (i === idx ? { ...p, ...patch } : p)));
+  }
+
   function bukaBayarPiutang(p: PiutangItem) {
     const sisa = p.jumlah - p.terbayar;
     setPiuTarget(p);
-    setPiuJumlahStr(sisa.toLocaleString("id-ID"));
-    setPiuMetode("tunai");
-    setPiuAkunId(akunDefault("tunai"));
+    setPiuParts([partBaru(sisa)]);
   }
 
   async function simpanPelunasanPiutang() {
     if (!piuTarget) return;
-    const jumlah = Number(piuJumlahStr.replace(/\D/g, "") || "0");
     const sisa = piuTarget.jumlah - piuTarget.terbayar;
-    if (!Number.isFinite(jumlah) || jumlah <= 0) {
-      Alert.alert("Validasi", "Jumlah pembayaran harus lebih dari 0.");
+    const parts = piuParts
+      .map((p) => ({ ...p, jumlah: Number(p.jumlahStr.replace(/\D/g, "") || "0") }))
+      .filter((p) => p.jumlah > 0);
+    const totalBayar = parts.reduce((a, b) => a + b.jumlah, 0);
+    if (parts.length === 0 || totalBayar <= 0) {
+      Alert.alert("Validasi", "Isi minimal satu jumlah pembayaran lebih dari 0.");
       return;
     }
-    if (jumlah > sisa) {
-      Alert.alert("Validasi", `Melebihi sisa tagihan (${formatRupiah(sisa)}).`);
+    if (totalBayar > sisa) {
+      Alert.alert("Validasi", `Total melebihi sisa tagihan (${formatRupiah(sisa)}).`);
       return;
     }
     try {
       const penggunaId = await getPenggunaId();
-      const pelunasanId = makeUuid();
-      const { error } = await supabase.from("penjualan_piutang_pelunasan").insert({
-        id: pelunasanId,
-        piutang_id: piuTarget.id,
-        tanggal: todayIso(),
-        jumlah,
-        metode: piuMetode,
-        keterangan: `Pelunasan piutang ${piuTarget.pembeli}`,
-        created_by: penggunaId,
-      });
-      if (error) throw error;
-
       const sidKas = piuTarget.siklus_id ?? siklusId ?? null;
-      const { error: errKas } = await supabase.from("kas_masuk").insert({
-        id: makeUuid(),
-        siklus_id: sidKas,
-        tanggal: todayIso(),
-        sumber: "piutang",
-        referensi_id: pelunasanId,
-        jumlah,
-        metode: piuMetode,
-        akun_id: piuAkunId,
-        keterangan: `Pelunasan piutang ${piuTarget.pembeli}`,
-        created_by: penggunaId,
-      });
-      if (errKas) console.warn("kas_masuk gagal:", errKas.message);
+      for (const [idx, part] of parts.entries()) {
+        const pelunasanId = makeUuid();
+        const { error } = await supabase.from("penjualan_piutang_pelunasan").insert({
+          id: pelunasanId,
+          piutang_id: piuTarget.id,
+          tanggal: todayIso(),
+          jumlah: part.jumlah,
+          metode: part.metode,
+          keterangan:
+            parts.length > 1
+              ? `Pelunasan piutang ${piuTarget.pembeli} (bagian ${idx + 1}/${parts.length})`
+              : `Pelunasan piutang ${piuTarget.pembeli}`,
+          created_by: penggunaId,
+        });
+        if (error) throw error;
 
-      if (sisa - jumlah <= 0) {
+        const { error: errKas } = await supabase.from("kas_masuk").insert({
+          id: makeUuid(),
+          siklus_id: sidKas,
+          tanggal: todayIso(),
+          sumber: "piutang",
+          referensi_id: pelunasanId,
+          jumlah: part.jumlah,
+          metode: part.metode,
+          akun_id: part.akunId,
+          keterangan: `Pelunasan piutang ${piuTarget.pembeli}`,
+          created_by: penggunaId,
+        });
+        if (errKas) console.warn("kas_masuk gagal:", errKas.message);
+      }
+
+      if (sisa - totalBayar <= 0) {
         const { error: errUpd } = await supabase
           .from("penjualan_piutang")
           .update({ status: "lunas", tanggal_bayar: todayIso() })
@@ -716,57 +734,74 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
               {piuTarget?.pembeli} · Tagihan {formatRupiah(piuTarget?.jumlah ?? 0)} · Sisa{" "}
               {formatRupiah((piuTarget?.jumlah ?? 0) - (piuTarget?.terbayar ?? 0))}
             </Text>
-            <Text style={[styles.muted, { marginTop: 8 }]}>Jumlah Diterima (Rp):</Text>
-            <TextInput
-              style={styles.input}
-              value={piuJumlahStr}
-              onChangeText={(t) => setPiuJumlahStr(formatInputRibuan(t))}
-              placeholder="0"
-              keyboardType="numeric"
-            />
-            <Text style={[styles.muted, { marginTop: 8 }]}>Metode:</Text>
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
-              {(["tunai", "transfer"] as const).map((m) => (
-                <TouchableOpacity
-                  key={m}
-                  style={[
-                    styles.secondaryBtn,
-                    { flex: 1 },
-                    piuMetode === m && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
-                  ]}
-                  onPress={() => {
-                    setPiuMetode(m);
-                    setPiuAkunId(akunDefault(m));
-                  }}
-                >
-                  <Text style={[styles.secondaryBtnText, piuMetode === m && { color: "#FFFFFF" }]}>
-                    {m === "tunai" ? "Tunai" : "Transfer"}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            {akunList.length > 0 ? (
-              <>
-                <Text style={[styles.muted, { marginTop: 8 }]}>Masuk ke Akun:</Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-                  {akunList.map((a) => (
+            {piuParts.map((part, idx) => (
+              <View key={idx} style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#E0E0E0", gap: 6 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={[styles.muted, { fontWeight: "700" }]}>Pembayaran {idx + 1}</Text>
+                  {piuParts.length > 1 ? (
+                    <TouchableOpacity onPress={() => setPiuParts((prev) => prev.filter((_, i) => i !== idx))}>
+                      <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 13 }}>Hapus</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+                <TextInput
+                  style={styles.input}
+                  value={part.jumlahStr}
+                  onChangeText={(t) => updatePart(idx, { jumlahStr: formatInputRibuan(t) })}
+                  placeholder="Jumlah (Rp)"
+                  keyboardType="numeric"
+                />
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  {(["tunai", "transfer"] as const).map((m) => (
                     <TouchableOpacity
-                      key={a.id}
+                      key={m}
                       style={[
                         styles.secondaryBtn,
-                        { paddingHorizontal: 12, minHeight: 36 },
-                        piuAkunId === a.id && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
+                        { flex: 1 },
+                        part.metode === m && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
                       ]}
-                      onPress={() => setPiuAkunId(a.id)}
+                      onPress={() => updatePart(idx, { metode: m, akunId: akunDefault(m) })}
                     >
-                      <Text style={[styles.secondaryBtnText, piuAkunId === a.id && { color: "#FFFFFF" }]}>
-                        {a.nama}
+                      <Text style={[styles.secondaryBtnText, part.metode === m && { color: "#FFFFFF" }]}>
+                        {m === "tunai" ? "Tunai" : "Transfer"}
                       </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
-              </>
-            ) : null}
+                {akunList.length > 0 ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                    {akunList.map((a) => (
+                      <TouchableOpacity
+                        key={a.id}
+                        style={[
+                          styles.secondaryBtn,
+                          { paddingHorizontal: 12, minHeight: 36 },
+                          part.akunId === a.id && { backgroundColor: "#1B4332", borderColor: "#1B4332" },
+                        ]}
+                        onPress={() => updatePart(idx, { akunId: a.id })}
+                      >
+                        <Text style={[styles.secondaryBtnText, part.akunId === a.id && { color: "#FFFFFF" }]}>
+                          {a.nama}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ))}
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
+              <Text style={styles.muted}>
+                Total: {formatRupiah(piuParts.reduce((a, p) => a + Number(p.jumlahStr.replace(/\D/g, "") || "0"), 0))} / Sisa {formatRupiah((piuTarget?.jumlah ?? 0) - (piuTarget?.terbayar ?? 0))}
+              </Text>
+              {piuParts.length < 3 ? (
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { paddingHorizontal: 12, minHeight: 36 }]}
+                  onPress={() => setPiuParts((prev) => [...prev, partBaru(0)])}
+                >
+                  <Text style={styles.secondaryBtnText}>+ Bayar Terpisah</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
             <Text style={[styles.muted, { marginTop: 8, color: "#8D6E63" }]}>
               Pembayaran dicatat sebagai kas masuk. Kalau belum lunas penuh, sisa tetap menjadi piutang.
             </Text>
