@@ -39,7 +39,69 @@ interface InvestorData {
       tanggal_bayar: string | null;
     }[];
   };
+  transparansi?: {
+    periode: {
+      nomor: number;
+      tanggal: string;
+      kas_tersedia: number;
+      cadangan_masuk: number;
+      pengembalian_modal: number;
+      laba_periode: number;
+      sisa_modal: number;
+      status: string;
+    }[];
+    aktivitas: {
+      tanggal: string;
+      jenis: string;
+      jumlah_habis: number;
+      produk: string;
+      petak: string | null;
+      catatan: string | null;
+    }[];
+    pengamatan: {
+      tanggal: string;
+      jenis: string;
+      tingkat: string | null;
+      tindakan: string | null;
+      petak: string | null;
+    }[];
+    pengeluaran: {
+      tanggal: string;
+      kategori: string;
+      keterangan: string;
+      total: number;
+      sumber_dana: string;
+      metode: string | null;
+    }[];
+    pembelian: {
+      tanggal: string;
+      supplier: string;
+      produk: string;
+      total: number;
+      sumber_dana: string;
+    }[];
+    pekerja: { nama: string; status: string; upah_default: number; upah_terbayar: number }[];
+    petak: { nama: string; luas_m2: number | null }[];
+    talangan: { tanggal: string; pemberi: string; jumlah: number; status: string; tujuan: string }[];
+  };
 }
+
+const LABEL_JENIS: Record<string, string> = {
+  pupuk_dasar: "Pupuk Dasar",
+  pupuk_susulan: "Pupuk Susulan",
+  kocor: "Kocor",
+  semprot: "Semprot",
+};
+const LABEL_KATEGORI: Record<string, string> = {
+  bibit: "Bibit",
+  pupuk_dasar: "Pupuk Dasar",
+  pupuk_susulan: "Pupuk Susulan",
+  pupuk_daun: "Pupuk Daun",
+  obat: "Obat",
+  tenaga_kerja: "Tenaga Kerja",
+  lain: "Lainnya",
+};
+const LABEL_SUMBER: Record<string, string> = { kas: "Kas", aset: "Aset", cadangan: "Cadangan" };
 
 export default function InvestorViewScreen({ token }: { token: string }) {
   const [loading, setLoading] = useState(true);
@@ -191,6 +253,128 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             </View>
           ) : null}
         </View>
+      ) : null}
+
+      {data.transparansi ? (
+        <>
+          {data.transparansi.periode.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.label}>📋 Riwayat Periode ({data.transparansi.periode.length})</Text>
+              {data.transparansi.periode.map((p) => (
+                <View key={p.nomor} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    Periode #{p.nomor} · {p.tanggal} · {p.status === "dikunci" ? "Terkunci" : "Draft"}
+                  </Text>
+                  <Text style={styles.muted}>
+                    Kas {formatRupiah(p.kas_tersedia)} · Cadangan +{formatRupiah(p.cadangan_masuk)} · Modal
+                    kembali {formatRupiah(p.pengembalian_modal)} · Laba {formatRupiah(p.laba_periode)} · Sisa
+                    modal {formatRupiah(p.sisa_modal)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {data.transparansi.aktivitas.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.label}>🧑‍🌾 Aktivitas Lapangan Terakhir ({data.transparansi.aktivitas.length})</Text>
+              {data.transparansi.aktivitas.map((a, i) => (
+                <View key={i} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    {a.tanggal} · {LABEL_JENIS[a.jenis] ?? a.jenis} · {a.produk} {a.jumlah_habis}
+                    {a.petak ? ` · Petak ${a.petak}` : ""}
+                  </Text>
+                  {a.catatan ? <Text style={[styles.muted, { fontSize: 12 }]}>📝 {a.catatan}</Text> : null}
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {data.transparansi.pengamatan.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.label}>🔍 Pengamatan Lapangan ({data.transparansi.pengamatan.length})</Text>
+              {data.transparansi.pengamatan.map((o, i) => (
+                <View key={i} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    {o.tanggal} · {o.jenis}
+                    {o.tingkat ? ` (${o.tingkat})` : ""}
+                    {o.petak ? ` · Petak ${o.petak}` : ""}
+                  </Text>
+                  {o.tindakan ? <Text style={[styles.muted, { fontSize: 12 }]}>Tindakan: {o.tindakan}</Text> : null}
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {data.transparansi.pengeluaran.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.label}>💸 Pengeluaran Operasional ({data.transparansi.pengeluaran.length} terakhir)</Text>
+              {data.transparansi.pengeluaran.map((e, i) => (
+                <View key={i} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    {e.tanggal} · {LABEL_KATEGORI[e.kategori] ?? e.kategori} · {e.keterangan}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {formatRupiah(e.total)} · {LABEL_SUMBER[e.sumber_dana] ?? e.sumber_dana}
+                    {e.metode ? ` · ${e.metode === "transfer" ? "Transfer" : "Tunai"}` : ""}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {data.transparansi.pembelian.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.label}>🛒 Pembelian Terakhir ({data.transparansi.pembelian.length})</Text>
+              {data.transparansi.pembelian.map((b, i) => (
+                <View key={i} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    {b.tanggal} · {b.produk} · {b.supplier}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {formatRupiah(b.total)} · {LABEL_SUMBER[b.sumber_dana] ?? b.sumber_dana}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {data.transparansi.pekerja.length > 0 || data.transparansi.petak.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.label}>👷 Tim & Petak</Text>
+              {data.transparansi.petak.length > 0 ? (
+                <Text style={styles.muted}>
+                  Petak: {data.transparansi.petak.map((p) => `${p.nama}${p.luas_m2 ? ` (${p.luas_m2} m²)` : ""}`).join(", ")}
+                </Text>
+              ) : null}
+              {data.transparansi.pekerja.map((w, i) => (
+                <View key={i} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    {w.nama} · {w.status === "borongan" ? "Borongan" : "Harian"} · upah default{" "}
+                    {formatRupiah(w.upah_default)}/hari
+                  </Text>
+                  <Text style={styles.muted}>Sudah dibayar: {formatRupiah(w.upah_terbayar)}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {data.transparansi.talangan.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.label}>🤝 Talangan ({data.transparansi.talangan.length})</Text>
+              {data.transparansi.talangan.map((t, i) => (
+                <View key={i} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    {t.tanggal} · {t.pemberi} · {t.tujuan}
+                  </Text>
+                  <Text style={[styles.muted, { fontWeight: "700" }]}>
+                    {formatRupiah(t.jumlah)} · {t.status === "lunas" ? "Lunas" : "Belum lunas"}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </>
       ) : null}
 
       <View style={styles.card}>

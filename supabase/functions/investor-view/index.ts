@@ -67,7 +67,7 @@ Deno.serve(async (req) => {
           .limit(1),
         supabase
           .from("periode")
-          .select("nomor, tanggal, pengembalian_modal, sisa_modal, laba_periode")
+          .select("nomor, tanggal, kas_tersedia, cadangan_masuk, pengembalian_modal, laba_periode, sisa_modal, status")
           .eq("siklus_id", inv.siklus_id)
           .order("nomor", { ascending: false }),
         supabase
@@ -100,6 +100,11 @@ Deno.serve(async (req) => {
       pbRows,
       petAll,
       aplRows,
+      obsRows,
+      pekerjaRows,
+      absRows,
+      petakRows,
+      talDetailRows,
       piuRows,
       pbagiRows,
     ] = await Promise.all([
@@ -108,10 +113,56 @@ Deno.serve(async (req) => {
       safe(supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null)),
       safe(supabase.from("setoran").select("akun_id, jumlah").in("investor_id", invIds)),
       safe(supabase.from("talangan").select("akun_id, jumlah").eq("siklus_id", inv.siklus_id)),
-      safe(supabase.from("pengeluaran").select("akun_id, total, sumber_dana, kategori").eq("siklus_id", inv.siklus_id)),
-      safe(supabase.from("pembelian").select("akun_id, total, sumber_dana").eq("siklus_id", inv.siklus_id)),
+      safe(
+        supabase
+          .from("pengeluaran")
+          .select("akun_id, total, sumber_dana, kategori, tanggal, barang_jasa, metode")
+          .eq("siklus_id", inv.siklus_id)
+          .order("tanggal", { ascending: false })
+          .limit(30),
+      ),
+      safe(
+        supabase
+          .from("pembelian")
+          .select("akun_id, total, sumber_dana, tanggal, supplier, produk:produk_id(nama)")
+          .eq("siklus_id", inv.siklus_id)
+          .order("tanggal", { ascending: false })
+          .limit(30),
+      ),
       safe(supabase.from("petikan").select("kg, omzet").eq("siklus_id", inv.siklus_id)),
-      safe(supabase.from("aplikasi").select("jenis").eq("siklus_id", inv.siklus_id).is("deleted_at", null)),
+      safe(
+        supabase
+          .from("aplikasi")
+          .select("jenis, tanggal, jumlah_habis, catatan, petak:petak_id(nama), produk:produk_id(nama)")
+          .eq("siklus_id", inv.siklus_id)
+          .is("deleted_at", null)
+          .order("tanggal", { ascending: false })
+          .limit(30),
+      ),
+      safe(
+        supabase
+          .from("pengamatan")
+          .select("tanggal, jenis, tingkat, tindakan, petak:petak_id(nama)")
+          .eq("siklus_id", inv.siklus_id)
+          .order("tanggal", { ascending: false })
+          .limit(20),
+      ),
+      safe(
+        supabase
+          .from("pekerja")
+          .select("id, nama, status, upah_default")
+          .eq("siklus_id", inv.siklus_id)
+          .is("deleted_at", null),
+      ),
+      safe(supabase.from("absensi").select("pekerja_id, upah, status_bayar").limit(2000)),
+      safe(supabase.from("petak").select("nama, luas_m2").eq("siklus_id", inv.siklus_id)),
+      safe(
+        supabase
+          .from("talangan")
+          .select("pemberi, jumlah, status, tanggal, tujuan")
+          .eq("siklus_id", inv.siklus_id)
+          .order("tanggal", { ascending: false }),
+      ),
       safe(supabase.from("penjualan_piutang").select("pembeli, jumlah, status, jatuh_tempo, tanggal_bayar").eq("siklus_id", inv.siklus_id).order("created_at", { ascending: false })),
       safe(supabase.from("periode_bagian").select("pembayaran, bagian_laba").eq("investor_id", inv.id)),
     ]);
@@ -158,6 +209,71 @@ Deno.serve(async (req) => {
       status: p.status,
       jatuh_tempo: p.jatuh_tempo,
       tanggal_bayar: p.tanggal_bayar,
+    }));
+
+    // --- Detail transparansi untuk investor ---
+    const upahLunasPerPekerja = new Map<string, number>();
+    for (const a of absRows as any[]) {
+      if (a.status_bayar === "lunas") {
+        upahLunasPerPekerja.set(
+          a.pekerja_id,
+          (upahLunasPerPekerja.get(a.pekerja_id) ?? 0) + Number(a.upah ?? 0),
+        );
+      }
+    }
+    const pekerjaList = (pekerjaRows as any[]).map((w) => ({
+      nama: w.nama ?? "Pekerja",
+      status: w.status,
+      upah_default: Number(w.upah_default ?? 0),
+      upah_terbayar: upahLunasPerPekerja.get(w.id) ?? 0,
+    }));
+
+    const pengeluaranList = (pgRows as any[]).map((p) => ({
+      tanggal: p.tanggal,
+      kategori: p.kategori,
+      keterangan: p.barang_jasa,
+      total: Number(p.total),
+      sumber_dana: p.sumber_dana,
+      metode: p.metode ?? null,
+    }));
+    const pembelianList = (pbRows as any[]).map((p) => ({
+      tanggal: p.tanggal,
+      supplier: p.supplier ?? "-",
+      produk: (p.produk as { nama: string } | null)?.nama ?? "-",
+      total: Number(p.total),
+      sumber_dana: p.sumber_dana,
+    }));
+    const aktivitasList = (aplRows as any[]).map((a) => ({
+      tanggal: a.tanggal,
+      jenis: a.jenis,
+      jumlah_habis: Number(a.jumlah_habis),
+      produk: (a.produk as { nama: string } | null)?.nama ?? "-",
+      petak: (a.petak as { nama: string } | null)?.nama ?? null,
+      catatan: a.catatan ?? null,
+    }));
+    const pengamatanList = (obsRows as any[]).map((o) => ({
+      tanggal: o.tanggal,
+      jenis: o.jenis,
+      tingkat: o.tingkat,
+      tindakan: o.tindakan,
+      petak: (o.petak as { nama: string } | null)?.nama ?? null,
+    }));
+    const periodeList = (perList ?? []).map((p: any) => ({
+      nomor: p.nomor,
+      tanggal: p.tanggal,
+      kas_tersedia: Number(p.kas_tersedia ?? 0),
+      cadangan_masuk: Number(p.cadangan_masuk ?? 0),
+      pengembalian_modal: Number(p.pengembalian_modal ?? 0),
+      laba_periode: Number(p.laba_periode ?? 0),
+      sisa_modal: Number(p.sisa_modal ?? 0),
+      status: p.status,
+    }));
+    const talanganList = (talDetailRows as any[]).map((t) => ({
+      tanggal: t.tanggal,
+      pemberi: t.pemberi,
+      jumlah: Number(t.jumlah),
+      status: t.status,
+      tujuan: t.tujuan,
     }));
 
     const setoranSendiri = (setList ?? [])
@@ -225,6 +341,19 @@ Deno.serve(async (req) => {
           akun: posisiKas,
         },
         budidaya: { ...budidaya, piutang_detail },
+        transparansi: {
+          periode: periodeList,
+          aktivitas: aktivitasList,
+          pengamatan: pengamatanList,
+          pengeluaran: pengeluaranList,
+          pembelian: pembelianList,
+          pekerja: pekerjaList,
+          petak: (petakRows as any[]).map((p) => ({
+            nama: p.nama,
+            luas_m2: p.luas_m2 != null ? Number(p.luas_m2) : null,
+          })),
+          talangan: talanganList,
+        },
       }),
       { status: 200, headers: CORS },
     );
