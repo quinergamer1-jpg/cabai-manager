@@ -37,7 +37,7 @@ Deno.serve(async (req: Request) => {
     const [{ data: siklusList }, { data: chatList }] = await Promise.all([
       supabase
         .from("siklus")
-        .select("id, nama, kebutuhan_modal")
+        .select("id, nama, tanggal_mulai, kebutuhan_modal")
         .is("ditutup_at", null)
         .order("created_at", { ascending: false }),
       supabase.from("chat_telegram").select("chat_id").eq("aktif", true),
@@ -174,9 +174,14 @@ Deno.serve(async (req: Request) => {
       if (piutangTerlambat > 0) catatanKondisi.push(`🔸 ⚠️ ${piutangTerlambat} piutang LEWAT jatuh tempo`);
       if (totalPiutang > 0) catatanKondisi.push(`🔸 Piutang pembeli belum masuk: ${formatRp(totalPiutang)}`);
 
+      const hst = s.tanggal_mulai
+        ? Math.max(0, Math.floor((new Date(hariIni).getTime() - new Date(s.tanggal_mulai).getTime()) / 86400000))
+        : null;
+
       blokSiklus.push(
         [
           `📊 *${s.nama}* (Rekap 7 hari terakhir)`,
+          s.tanggal_mulai ? `🗓 Mulai ${String(s.tanggal_mulai).slice(0, 10)}${hst !== null ? ` · HST ${hst}` : ""}` : "",
           sambutanFase,
           ...catatanKondisi,
           `- Aktivitas lapangan: ${(app ?? []).length}x`,
