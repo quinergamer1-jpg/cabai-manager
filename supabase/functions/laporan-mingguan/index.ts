@@ -85,10 +85,11 @@ Deno.serve(async (req: Request) => {
         { data: kasMasuk },
         { data: kasKeluar },
         { data: kasKeluarTal },
+        { data: petikAll },
       ] = await Promise.all([
-        supabase.from("aplikasi").select("id").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
-        supabase.from("pembelian").select("total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
-        supabase.from("pengeluaran").select("total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
+        supabase.from("aplikasi").select("jenis").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
+        supabase.from("pembelian").select("total, produk:produk_id(nama)").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
+        supabase.from("pengeluaran").select("kategori, total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
         supabase.from("petikan").select("kg, omzet").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
         supabase
           .from("cadangan_mutasi")
@@ -104,23 +105,60 @@ Deno.serve(async (req: Request) => {
         invIds.length > 0
           ? supabase.from("setoran").select("jumlah").in("investor_id", invIds)
           : Promise.resolve({ data: [] }),
-        supabase.from("talangan").select("id, jumlah").eq("siklus_id", s.id).eq("status", "belum_lunas"),
-        supabase.from("absensi").select("upah").eq("siklus_id", s.id).eq("status_bayar", "belum"),
+        supabase.from("talangan").select("id, pemberi, jumlah").eq("siklus_id", s.id).eq("status", "belum_lunas"),
+        supabase.from("absensi").select("upah, pekerja:pekerja_id(nama)").eq("siklus_id", s.id).eq("status_bayar", "belum"),
         supabase
           .from("penjualan_piutang")
-          .select("id, jumlah, jatuh_tempo")
+          .select("id, pembeli, jumlah, jatuh_tempo")
           .eq("siklus_id", s.id)
           .eq("status", "belum"),
         supabase.from("penjualan_piutang_pelunasan").select("piutang_id, jumlah").is("deleted_at", null),
         supabase.from("kas_masuk").select("jumlah").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu).is("deleted_at", null),
         supabase.from("kas_keluar").select("jumlah").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu).is("deleted_at", null),
         supabase.from("kas_keluar").select("referensi_id, jumlah").eq("siklus_id", s.id).eq("tujuan", "talangan").is("deleted_at", null),
+        supabase.from("petikan").select("kg, omzet").eq("siklus_id", s.id),
       ]);
 
       const totalBeli = (beli ?? []).reduce((a, r) => a + Number(r.total), 0);
       const totalKeluar = (keluar ?? []).reduce((a, r) => a + Number(r.total), 0);
       const totalKg = (petik ?? []).reduce((a, r) => a + Number(r.kg), 0);
       const totalOmzet = (petik ?? []).reduce((a, r) => a + Number(r.omzet), 0);
+      const totalKgSemua = (petikAll ?? []).reduce((a, r) => a + Number(r.kg), 0);
+      const totalOmzetSemua = (petikAll ?? []).reduce((a, r) => a + Number(r.omzet), 0);
+
+      // Aktivitas per jenis
+      const LABEL_JENIS: Record<string, string> = {
+        semprot: "Semprot", kocor: "Kocor", pupuk_dasar: "Pupuk", pupuk_susulan: "Pupuk susulan",
+      };
+      const appPerJenis = new Map<string, number>();
+      for (const a of app ?? []) {
+        appPerJenis.set(a.jenis, (appPerJenis.get(a.jenis) ?? 0) + 1);
+      }
+      const ringkasanAktivitas = [...appPerJenis.entries()]
+        .map(([j, n]) => `${LABEL_JENIS[j] ?? j}: ${n}x`)
+        .join(" | ") || "tidak ada";
+
+      // Pembelian per produk (top 3)
+      const beliPerProduk = new Map<string, number>();
+      for (const b of beli ?? []) {
+        const nama = (b as any).produk?.nama ?? "Lainnya";
+        beliPerProduk.set(nama, (beliPerProduk.get(nama) ?? 0) + Number(b.total));
+      }
+      const topBeli = [...beliPerProduk.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([n, v]) => `${n} ${formatRp(v)}`)
+        .join(", ");
+
+      // Pengeluaran per kategori
+      const keluarPerKat = new Map<string, number>();
+      for (const k of keluar ?? []) {
+        keluarPerKat.set(k.kategori ?? "lain", (keluarPerKat.get(k.kategori ?? "lain") ?? 0) + Number(k.total));
+      }
+      const rincianKeluar = [...keluarPerKat.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => `${k}: ${formatRp(v)}`)
+        .join(" | ");
       const saldoCad = Number(cad?.[0]?.saldo_sesudah ?? 0);
       const modalKembali = (per ?? []).reduce((a, r) => a + Number(r.pengembalian_modal), 0);
       const sisaModal = per?.[0] ? Number(per[0].sisa_modal) : Number(s.kebutuhan_modal);
@@ -165,13 +203,36 @@ Deno.serve(async (req: Request) => {
       const hariIni = new Date().toISOString().slice(0, 10);
       let totalPiutang = 0;
       let piutangTerlambat = 0;
+      const detailPiutang: string[] = [];
       for (const p of piutangBelum ?? []) {
         const sisa = Math.max(0, Number(p.jumlah) - (piuTerbayar.get(p.id) ?? 0));
         totalPiutang += sisa;
-        if (p.jatuh_tempo && String(p.jatuh_tempo) < hariIni) piutangTerlambat++;
+        const terlambat = !!(p.jatuh_tempo && String(p.jatuh_tempo) < hariIni);
+        if (terlambat) piutangTerlambat++;
+        detailPiutang.push(
+          `  • ${p.pembeli ?? "?"} — ${formatRp(sisa)}${p.jatuh_tempo ? ` (tempo ${String(p.jatuh_tempo).slice(0, 10)})` : ""}${terlambat ? " ⚠️TERLAMBAT" : ""}`,
+        );
       }
       const totalKasMasuk = (kasMasuk ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
       const totalKasKeluar = (kasKeluar ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
+
+      // Upah belum per pekerja
+      const upahPerPekerja = new Map<string, number>();
+      for (const u of upahBelum ?? []) {
+        const nama = (u as any).pekerja?.nama ?? "Pekerja";
+        upahPerPekerja.set(nama, (upahPerPekerja.get(nama) ?? 0) + Number(u.upah));
+      }
+      const rincianUpah = [...upahPerPekerja.entries()]
+        .map(([n, v]) => `${n}: ${formatRp(v)}`)
+        .join(" | ");
+
+      // Talangan detail (max 3)
+      const detailTalangan = (talanganBelum ?? [])
+        .slice(0, 3)
+        .map((t) => {
+          const sisa = Math.max(0, Number(t.jumlah) - (talTerbayar.get(t.id) ?? 0));
+          return `  • ${t.pemberi ?? "?"} — sisa ${formatRp(sisa)}`;
+        });
 
       const catatanKondisi: string[] = [];
       if (kebModal > 0 && pctSetoran < 75) {
@@ -179,27 +240,45 @@ Deno.serve(async (req: Request) => {
       } else if (kebModal > 0 && totalSetoran < kebModal) {
         catatanKondisi.push(`ℹ️ Setoran modal ${pctSetoran}% (kurang ${formatRp(kebModal - totalSetoran)} untuk 100%).`);
       }
-      if (totalTalangan > 0) catatanKondisi.push(`🔸 Utang talangan belum lunas: ${formatRp(totalTalangan)}`);
-      if (totalUpahBelum > 0) catatanKondisi.push(`🔸 Utang upah pekerja: ${formatRp(totalUpahBelum)}`);
-      if (piutangTerlambat > 0) catatanKondisi.push(`🔸 ⚠️ ${piutangTerlambat} piutang LEWAT jatuh tempo`);
-      if (totalPiutang > 0) catatanKondisi.push(`🔸 Piutang pembeli belum masuk: ${formatRp(totalPiutang)}`);
+      // Detail utang/piutang sudah ada di bagian "Tagihan" — di sini hanya alert penting
+      if (piutangTerlambat > 0) catatanKondisi.push(`⚠️ ${piutangTerlambat} piutang LEWAT jatuh tempo — segera tagih`);
 
       const hst = s.tanggal_mulai
         ? Math.max(0, Math.floor((new Date(hariIni).getTime() - new Date(s.tanggal_mulai).getTime()) / 86400000))
         : null;
 
+      const estimasiBiayaPerKg = totalKg > 0 ? Math.round((totalBeli + totalKeluar) / totalKg) : null;
+
       const blok = [
         `📊 *${s.nama}* (Rekap 7 hari terakhir)`,
         s.tanggal_mulai ? `🗓 Mulai ${String(s.tanggal_mulai).slice(0, 10)}${hst !== null ? ` · HST ${hst}` : ""}` : "",
+        "",
         sambutanFase,
         ...catatanKondisi,
-        `- Aktivitas lapangan: ${(app ?? []).length}x`,
-        `- Pembelian: ${formatRp(totalBeli)}`,
-        `- Pengeluaran ops: ${formatRp(totalKeluar)}`,
-        `- Panen: ${totalKg} kg (${formatRp(totalOmzet)})`,
-        `- Kas masuk (7h): ${formatRp(totalKasMasuk)} | Kas keluar (7h): ${formatRp(totalKasKeluar)}`,
+        "",
+        `*Aktivitas lapangan:* ${ringkasanAktivitas}`,
+        `*Keuangan 7 hari:*`,
+        `- Pembelian: ${formatRp(totalBeli)}${topBeli ? ` (${topBeli})` : ""}`,
+        `- Pengeluaran: ${formatRp(totalKeluar)}${rincianKeluar ? ` [${rincianKeluar}]` : ""}`,
+        `- Kas masuk: ${formatRp(totalKasMasuk)} | Kas keluar: ${formatRp(totalKasKeluar)}`,
+        `- Panen: ${totalKg} kg = ${formatRp(totalOmzet)}${estimasiBiayaPerKg ? ` · estimasi biaya/kg ${formatRp(estimasiBiayaPerKg)}` : ""}`,
+        "",
+        `*Posisi siklus:*`,
+        `- Total panen: ${totalKgSemua} kg (${formatRp(totalOmzetSemua)})`,
         `- Saldo cadangan: ${formatRp(saldoCad)}`,
         `- Modal kembali: ${formatRp(modalKembali)} | Sisa: ${formatRp(sisaModal)}`,
+        "",
+        `*Tagihan:*`,
+        `- Setoran modal investor: ${pctSetoran}% (${formatRp(totalSetoran)} / ${formatRp(kebModal)})`,
+        totalPiutang > 0
+          ? `- Piutang belum masuk: ${formatRp(totalPiutang)} (${piutangBelum?.length ?? 0} tagihan${piutangTerlambat ? `, ${piutangTerlambat} terlambat` : ""})\n${detailPiutang.slice(0, 5).join("\n")}${(piutangBelum?.length ?? 0) > 5 ? "\n  …dan lainnya" : ""}`
+          : "- Piutang: tidak ada",
+        totalUpahBelum > 0
+          ? `- Upah belum dibayar: ${formatRp(totalUpahBelum)} (${upahBelum?.length ?? 0} catatan)${rincianUpah ? ` [${rincianUpah}]` : ""}`
+          : "- Upah: lunas semua",
+        totalTalangan > 0
+          ? `- Talangan belum lunas: ${formatRp(totalTalangan)}\n${detailTalangan.join("\n")}`
+          : "- Talangan: lunas semua",
       ]
         .filter(Boolean)
         .join("\n");
@@ -237,7 +316,7 @@ Deno.serve(async (req: Request) => {
         .join("\n\n");
       if (!blok) continue;
       const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blok}`;
-      await kirimPesan(Number(c.chat_id), pesan);
+      await kirimPesan(Number(c.chat_id), pesan.length > 4000 ? pesan.slice(0, 3990) + "\n\n…(terpotong)" : pesan);
       terkirim++;
     }
 
