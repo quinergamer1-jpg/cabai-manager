@@ -181,6 +181,7 @@ export default function App() {
               setTab("lainnya");
               setSubLainnya("petak");
             }}
+            siklusId={selectedSiklusId}
           />
         )}
 

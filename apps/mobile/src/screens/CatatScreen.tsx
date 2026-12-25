@@ -79,7 +79,7 @@ interface MixItem {
   volumeAir: number | null;
 }
 
-export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void }) {
+export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { onBukaPetak?: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [tanggalTanam, setTanggalTanam] = useState<string | null>(null);
@@ -191,7 +191,19 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<{ id: string; tanggal_mulai: string }>("id, tanggal_mulai");
+      let aktif: { id: string; tanggal_mulai: string } | null = null;
+      if (siklusIdProp) {
+        const { data: siklusList } = await supabase
+          .from("siklus")
+          .select("id, tanggal_mulai")
+          .eq("id", siklusIdProp)
+          .is("ditutup_at", null)
+          .limit(1);
+        aktif = siklusList?.[0] ?? null;
+      }
+      if (!aktif) {
+        aktif = await fetchSiklusAktif<{ id: string; tanggal_mulai: string }>("id, tanggal_mulai");
+      }
       const aktifId = aktif?.id ?? null;
       setSiklusId(aktifId);
       setTanggalTanam(aktif?.tanggal_mulai ?? null);
@@ -259,7 +271,7 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusIdProp]);
 
   useEffect(() => {
     muatData();
