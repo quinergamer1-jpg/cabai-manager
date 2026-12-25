@@ -77,6 +77,9 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [slipTersimpan, setSlipTersimpan] = useState<{ token: string; nama: string; total: number } | null>(null);
   const [metodeBayar, setMetodeBayar] = useState<"tunai" | "transfer">("tunai");
   const [sumberDana, setSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
+  const [talTarget, setTalTarget] = useState<TalanganItem | null>(null);
+  const [talMetode, setTalMetode] = useState<"tunai" | "transfer">("tunai");
+  const [talAkunId, setTalAkunId] = useState<string | null>(null);
   const [cariPekerja, setCariPekerja] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -401,16 +404,44 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     );
   }
 
-  async function lunasiTalangan(id: string) {
+  function bukaLunasiTalangan(t: TalanganItem) {
+    setTalTarget(t);
+    setTalMetode("tunai");
+    setTalAkunId(
+      akunList.find((a) => a.jenis === "kas")?.id ?? akunList[0]?.id ?? null,
+    );
+  }
+
+  async function simpanLunasiTalangan() {
+    const t = talTarget;
+    if (!t) return;
+    setSaving(true);
     try {
+      const penggunaId = await getPenggunaId();
+      const { error: errK } = await supabase.from("kas_keluar").insert({
+        id: makeUuid(),
+        siklus_id: t.siklusId,
+        tanggal: todayIso(),
+        tujuan: "talangan",
+        referensi_id: t.id,
+        jumlah: Number(t.jumlah),
+        metode: talMetode,
+        akun_id: talAkunId,
+        keterangan: `Pelunasan talangan ${t.pemberi}`,
+        created_by: penggunaId,
+      });
+      if (errK) throw errK;
       const { error } = await supabase
         .from("talangan")
         .update({ status: "lunas", tanggal_lunas: todayIso() })
-        .eq("id", id);
+        .eq("id", t.id);
       if (error) throw error;
+      setTalTarget(null);
       await muatData();
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi talangan."));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -717,7 +748,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                   {t.status === "lunas" ? `✅ Lunas pada ${t.tanggal_lunas ?? "-"}` : "⏳ Belum lunas"}
                 </Text>
                 {t.status === "belum_lunas" ? (
-                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => lunasiTalangan(t.id)}>
+                  <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => bukaLunasiTalangan(t)}>
                     <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
                   </TouchableOpacity>
                 ) : null}
@@ -959,6 +990,75 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             >
               <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Tutup</Text>
             </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={talTarget !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Bayar Talangan</Text>
+            <Text style={styles.muted}>
+              {talTarget?.pemberi} · {formatRupiah(talTarget?.jumlah ?? 0)} · {talTarget?.tujuan}
+            </Text>
+            <Text style={[styles.muted, { fontWeight: "700", marginTop: 8 }]}>Dibayar dari Akun</Text>
+            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+              {(["tunai", "transfer"] as const).map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[
+                    styles.secondaryBtn,
+                    { flex: 1, marginTop: 0 },
+                    talMetode === m && { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
+                  ]}
+                  onPress={() => {
+                    setTalMetode(m);
+                    const cocok = akunList.find((a) => a.jenis === (m === "transfer" ? "bank" : "kas"));
+                    if (cocok) setTalAkunId(cocok.id);
+                  }}
+                >
+                  <Text style={[styles.secondaryBtnText, talMetode === m && { color: "#FFFFFF" }]}>
+                    {m === "transfer" ? "Transfer" : "Tunai"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {akunList.length > 0 ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+                {akunList.map((a) => (
+                  <TouchableOpacity
+                    key={a.id}
+                    style={[
+                      styles.secondaryBtn,
+                      { paddingHorizontal: 12, paddingVertical: 6 },
+                      talAkunId === a.id && { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
+                    ]}
+                    onPress={() => setTalAkunId(a.id)}
+                  >
+                    <Text style={[styles.secondaryBtnText, { fontSize: 13 }, talAkunId === a.id && { color: "#FFFFFF" }]}>
+                      {a.nama}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
+                onPress={() => setTalTarget(null)}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32" }]}
+                onPress={simpanLunasiTalangan}
+                disabled={saving}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
+                  {saving ? "Menyimpan..." : "Simpan & Lunasi"}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>

@@ -11,7 +11,7 @@ import {
   View,
 } from "react-native";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
-import { hitungSemuaSaldoAkun, type SaldoAkun } from "../lib/akun";
+import { fetchRincianAkun, hitungSemuaSaldoAkun, type RincianTransaksi, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId } from "../lib/utils";
 
@@ -33,7 +33,7 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
   const [aktif, setAktif] = useState(true);
   const [saving, setSaving] = useState(false);
   const [rincianAkunId, setRincianAkunId] = useState<string | null>(null);
-  const [rincian, setRincian] = useState<{ masuk: any[]; keluar: any[] } | null>(null);
+  const [rincian, setRincian] = useState<RincianTransaksi[] | null>(null);
   const [rincianLoading, setRincianLoading] = useState(false);
 
   async function toggleRincian(akunId: string) {
@@ -46,24 +46,9 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
     setRincian(null);
     setRincianLoading(true);
     try {
-      const [{ data: m }, { data: k }] = await Promise.all([
-        supabase
-          .from("kas_masuk")
-          .select("id, tanggal, jumlah, metode, sumber, keterangan")
-          .eq("akun_id", akunId)
-          .is("deleted_at", null)
-          .order("tanggal", { ascending: false })
-          .limit(15),
-        supabase
-          .from("pengeluaran")
-          .select("id, tanggal, total, kategori, barang_jasa, sumber_dana")
-          .eq("akun_id", akunId)
-          .order("tanggal", { ascending: false })
-          .limit(15),
-      ]);
-      setRincian({ masuk: m ?? [], keluar: k ?? [] });
+      setRincian(await fetchRincianAkun(akunId));
     } catch {
-      setRincian({ masuk: [], keluar: [] });
+      setRincian([]);
     } finally {
       setRincianLoading(false);
     }
@@ -204,29 +189,22 @@ export default function AkunDanaScreen({ onBack }: { onBack: () => void }) {
                 <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: "#E0E0E0", paddingTop: 8 }}>
                   {rincianLoading ? (
                     <ActivityIndicator size="small" color="#1B5E20" />
+                  ) : (rincian ?? []).length === 0 ? (
+                    <Text style={styles.muted}>Belum ada transaksi.</Text>
                   ) : (
-                    <>
-                      <Text style={[styles.muted, { fontWeight: "700" }]}>Kas Masuk (terakhir)</Text>
-                      {(rincian?.masuk ?? []).length === 0 ? (
-                        <Text style={styles.muted}>Belum ada.</Text>
-                      ) : (
-                        rincian!.masuk.map((m) => (
-                          <Text key={m.id} style={styles.muted}>
-                            + {formatRupiah(Number(m.jumlah))} · {m.tanggal} · {m.metode ?? "-"} · {m.keterangan ?? m.sumber}
-                          </Text>
-                        ))
-                      )}
-                      <Text style={[styles.muted, { fontWeight: "700", marginTop: 6 }]}>Pengeluaran (terakhir)</Text>
-                      {(rincian?.keluar ?? []).length === 0 ? (
-                        <Text style={styles.muted}>Belum ada.</Text>
-                      ) : (
-                        rincian!.keluar.map((k) => (
-                          <Text key={k.id} style={styles.muted}>
-                            − {formatRupiah(Number(k.total))} · {k.tanggal} · {k.barang_jasa ?? k.kategori}
-                          </Text>
-                        ))
-                      )}
-                    </>
+                    rincian!.map((r, i) => (
+                      <Text
+                        key={i}
+                        style={[
+                          styles.muted,
+                          { color: r.jumlah >= 0 ? "#2E7D32" : "#C62828" },
+                        ]}
+                      >
+                        {r.jumlah >= 0 ? "+" : "−"} {formatRupiah(Math.abs(r.jumlah))} · {r.tanggal} ·{" "}
+                        {r.keterangan}
+                        {r.metode ? ` (${r.metode})` : ""}
+                      </Text>
+                    ))
                   )}
                 </View>
               ) : null}

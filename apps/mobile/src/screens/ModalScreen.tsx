@@ -15,6 +15,7 @@ import {
   hitungPorsiPihak,
   validasiSetoran,
 } from "@cabai/core";
+import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
 import { cetakBeritaAcaraPorsi, cetakKuitansiSetoran } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
@@ -111,6 +112,8 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
   const [jumlahStr, setJumlahStr] = useState("");
   const [caraBayar, setCaraBayar] = useState<"tunai" | "transfer">("transfer");
   const [buktiRef, setBuktiRef] = useState("");
+  const [akunId, setAkunId] = useState<string | null>(null);
+  const [akunList, setAkunList] = useState<AkunDana[]>([]);
   const [savingSetoran, setSavingSetoran] = useState(false);
 
   const muatData = useCallback(async () => {
@@ -138,6 +141,12 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         );
       }
       setSiklus(aktif);
+
+      try {
+        setAkunList(await fetchAkunDana(true));
+      } catch {
+        setAkunList([]);
+      }
 
       if (!aktif) {
         setInvestors([]);
@@ -356,6 +365,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         tanggal: tanggalSetor.trim() || todayIso(),
         jumlah,
         cara_bayar: caraBayar,
+        akun_id: akunId,
         bukti_ref: buktiRef.trim() || null,
       });
       if (err) throw err;
@@ -532,6 +542,11 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               return;
             }
             setSelectedInvestorId(investors[0].id);
+            setAkunId(
+              akunList.find((a) => a.jenis === (caraBayar === "transfer" ? "bank" : "kas"))?.id ??
+                akunList[0]?.id ??
+                null
+            );
             setShowSetoranModal(true);
           }}
         >
@@ -716,7 +731,11 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                 <TouchableOpacity
                   key={cb}
                   style={[styles.chip, caraBayar === cb && styles.chipActive]}
-                  onPress={() => setCaraBayar(cb)}
+                  onPress={() => {
+                    setCaraBayar(cb);
+                    const cocok = akunList.find((a) => a.jenis === (cb === "transfer" ? "bank" : "kas"));
+                    if (cocok) setAkunId(cocok.id);
+                  }}
                 >
                   <Text style={[styles.chipText, caraBayar === cb && styles.chipTextActive]}>
                     {cb === "transfer" ? "Transfer" : "Tunai"}
@@ -724,6 +743,25 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                 </TouchableOpacity>
               ))}
             </View>
+
+            {akunList.length > 0 ? (
+              <>
+                <Text style={styles.label}>Masuk ke Akun</Text>
+                <View style={styles.chipRow}>
+                  {akunList.map((a) => (
+                    <TouchableOpacity
+                      key={a.id}
+                      style={[styles.chip, akunId === a.id && styles.chipActive]}
+                      onPress={() => setAkunId(a.id)}
+                    >
+                      <Text style={[styles.chipText, akunId === a.id && styles.chipTextActive]}>
+                        {a.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            ) : null}
 
             <Text style={styles.label}>ID pesan Telegram bukti (opsional)</Text>
             <TextInput

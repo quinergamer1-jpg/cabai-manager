@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
@@ -35,6 +36,9 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
   const [jumlahStr, setJumlahStr] = useState("");
   const [tujuan, setTujuan] = useState("");
   const [persetujuanRef, setPersetujuanRef] = useState("");
+  const [talanganMetode, setTalanganMetode] = useState<"tunai" | "transfer">("tunai");
+  const [talanganAkunId, setTalanganAkunId] = useState<string | null>(null);
+  const [akunList, setAkunList] = useState<AkunDana[]>([]);
 
   // Modal Penghentian Panen
   const [showHenti, setShowHenti] = useState(false);
@@ -61,6 +65,11 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
         aktifId = siklusList?.[0]?.id ?? null;
       }
       setSiklusId(aktifId);
+      try {
+        setAkunList(await fetchAkunDana(true));
+      } catch {
+        setAkunList([]);
+      }
       if (!aktifId) return;
 
       const { data: talData, error: errT } = await supabase
@@ -104,6 +113,8 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
         tujuan: tujuan.trim(),
         persetujuan_ref: persetujuanRef.trim(),
         status: "belum_lunas",
+        metode: talanganMetode,
+        akun_id: talanganAkunId ?? akunList.find((a) => a.jenis === (talanganMetode === "transfer" ? "bank" : "kas"))?.id ?? akunList[0]?.id ?? null,
       });
       if (error) throw error;
       setJumlahStr("");
@@ -306,6 +317,44 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
               onChangeText={setPersetujuanRef}
               placeholder="ID pesan Telegram persetujuan"
             />
+            {akunList.length > 0 ? (
+              <>
+                <Text style={styles.label}>Diterima via</Text>
+                <View style={styles.chipRow}>
+                  {(["tunai", "transfer"] as const).map((m) => (
+                    <TouchableOpacity
+                      key={m}
+                      style={[styles.chip, talanganMetode === m && styles.chipActive]}
+                      onPress={() => {
+                        setTalanganMetode(m);
+                        setTalanganAkunId(
+                          akunList.find((a) => a.jenis === (m === "transfer" ? "bank" : "kas"))?.id ??
+                            akunList[0]?.id ??
+                            null
+                        );
+                      }}
+                    >
+                      <Text style={[styles.chipText, talanganMetode === m && styles.chipTextActive]}>
+                        {m === "transfer" ? "Transfer" : "Tunai"}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <View style={styles.chipRow}>
+                  {akunList.map((a) => (
+                    <TouchableOpacity
+                      key={a.id}
+                      style={[styles.chip, talanganAkunId === a.id && styles.chipActive]}
+                      onPress={() => setTalanganAkunId(a.id)}
+                    >
+                      <Text style={[styles.chipText, talanganAkunId === a.id && styles.chipTextActive]}>
+                        {a.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            ) : null}
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}

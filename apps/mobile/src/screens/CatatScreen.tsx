@@ -137,6 +137,8 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   >([]);
   const [beliOngkirStr, setBeliOngkirStr] = useState("");
   const [beliSumber, setBeliSumber] = useState<"kas" | "aset" | "cadangan">("kas");
+  const [beliMetode, setBeliMetode] = useState<"tunai" | "transfer">("tunai");
+  const [beliAkunId, setBeliAkunId] = useState<string | null>(null);
   const [beliBukti, setBeliBukti] = useState("");
 
   // Form Aplikasi (Semprot / Kocor / Pupuk)
@@ -441,6 +443,8 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           harga_satuan: h.totalIsi > 0 ? Math.round(h.subtotal / h.totalIsi) : 0,
           ongkir: h.ongkirProporsional,
           sumber_dana: beliSumber,
+          metode: beliMetode,
+          akun_id: beliAkunId ?? akunDefault(beliMetode),
           bukti_ref: beliBukti.trim() || null,
           created_by: penggunaId,
         };
@@ -1554,6 +1558,40 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                 </TouchableOpacity>
               ))}
             </View>
+            {beliSumber === "kas" && akunList.length > 0 ? (
+              <>
+                <Text style={styles.label}>Bayar dari Akun</Text>
+                <View style={styles.chipRow}>
+                  {(["tunai", "transfer"] as const).map((m) => (
+                    <TouchableOpacity
+                      key={m}
+                      style={[styles.chip, beliMetode === m && styles.chipActive]}
+                      onPress={() => {
+                        setBeliMetode(m);
+                        setBeliAkunId(akunDefault(m));
+                      }}
+                    >
+                      <Text style={[styles.chipText, beliMetode === m && styles.chipTextActive]}>
+                        {m === "transfer" ? "Transfer" : "Tunai"}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <View style={styles.chipRow}>
+                  {akunList.map((a) => (
+                    <TouchableOpacity
+                      key={a.id}
+                      style={[styles.chip, beliAkunId === a.id && styles.chipActive]}
+                      onPress={() => setBeliAkunId(a.id)}
+                    >
+                      <Text style={[styles.chipText, beliAkunId === a.id && styles.chipTextActive]}>
+                        {a.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
+            ) : null}
             <Text style={styles.label}>Supplier / Bukti Telegram (opsional)</Text>
             <TextInput
               style={styles.input}

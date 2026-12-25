@@ -14,6 +14,13 @@ export interface SaldoAkun extends AkunDana {
   saldo: number;
 }
 
+export interface RincianTransaksi {
+  tanggal: string;
+  keterangan: string;
+  jumlah: number; // positif = masuk, negatif = keluar
+  metode: string | null;
+}
+
 export async function fetchAkunDana(onlyAktif = true): Promise<AkunDana[]> {
   let q = supabase
     .from("akun_dana")
@@ -36,22 +43,44 @@ export async function hitungSemuaSaldoAkun(): Promise<SaldoAkun[]> {
   const akun = await fetchAkunDana(false);
   if (akun.length === 0) return [];
 
-  const [{ data: masuk }, { data: keluar }] = await Promise.all([
+  const [
+    { data: masukKas },
+    { data: keluarKas },
+    { data: setoran },
+    { data: talangan },
+    { data: pengeluaran },
+    { data: pembelian },
+  ] = await Promise.all([
     supabase.from("kas_masuk").select("akun_id, jumlah").is("deleted_at", null),
+    supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null),
+    supabase.from("setoran").select("akun_id, jumlah"),
+    supabase.from("talangan").select("akun_id, jumlah"),
     supabase.from("pengeluaran").select("akun_id, total, sumber_dana"),
+    supabase.from("pembelian").select("akun_id, total, sumber_dana"),
   ]);
 
   const mapMasuk = new Map<string, number>();
-  for (const m of masuk ?? []) {
-    if (!m.akun_id) continue;
-    mapMasuk.set(m.akun_id, (mapMasuk.get(m.akun_id) ?? 0) + Number(m.jumlah));
-  }
+  const tambahMasuk = (id: string | null, jumlah: number) => {
+    if (!id) return;
+    mapMasuk.set(id, (mapMasuk.get(id) ?? 0) + jumlah);
+  };
+  for (const m of masukKas ?? []) tambahMasuk(m.akun_id, Number(m.jumlah));
+  for (const s of setoran ?? []) tambahMasuk(s.akun_id, Number(s.jumlah));
+  for (const t of talangan ?? []) tambahMasuk(t.akun_id, Number(t.jumlah));
+
   const mapKeluar = new Map<string, number>();
-  for (const k of keluar ?? []) {
-    if (!k.akun_id) continue;
-    // Hanya pengeluaran dari kas yang mengurangi saldo akun
-    if (k.sumber_dana && k.sumber_dana !== "kas") continue;
-    mapKeluar.set(k.akun_id, (mapKeluar.get(k.akun_id) ?? 0) + Number(k.total));
+  const tambahKeluar = (id: string | null, jumlah: number) => {
+    if (!id) return;
+    mapKeluar.set(id, (mapKeluar.get(id) ?? 0) + jumlah);
+  };
+  for (const k of keluarKas ?? []) tambahKeluar(k.akun_id, Number(k.jumlah));
+  for (const p of pengeluaran ?? []) {
+    if (p.sumber_dana && p.sumber_dana !== "kas") continue;
+    tambahKeluar(p.akun_id, Number(p.total));
+  }
+  for (const b of pembelian ?? []) {
+    if (b.sumber_dana && b.sumber_dana !== "kas") continue;
+    tambahKeluar(b.akun_id, Number(b.total));
   }
 
   return akun.map((a) => {
@@ -64,4 +93,109 @@ export async function hitungSemuaSaldoAkun(): Promise<SaldoAkun[]> {
       saldo: a.saldo_awal + totalMasuk - totalKeluar,
     };
   });
+}
+
+/** Rincian semua transaksi yang menyentuh satu akun, terbaru dulu. */
+export async function fetchRincianAkun(akunId: string): Promise<RincianTransaksi[]> {
+  const [
+    { data: km },
+    { data: st },
+    { data: tl },
+    { data: kk },
+    { data: pg },
+    { data: pb },
+  ] = await Promise.all([
+    supabase
+      .from("kas_masuk")
+      .select("tanggal, jumlah, metode, sumber, keterangan")
+      .eq("akun_id", akunId)
+      .is("deleted_at", null)
+      .order("tanggal", { ascending: false })
+      .limit(20),
+    supabase
+      .from("setoran")
+      .select("tanggal, jumlah, cara_bayar")
+      .eq("akun_id", akunId)
+      .order("tanggal", { ascending: false })
+      .limit(20),
+    supabase
+      .from("talangan")
+      .select("tanggal, jumlah, metode, tujuan")
+      .eq("akun_id", akunId)
+      .order("tanggal", { ascending: false })
+      .limit(20),
+    supabase
+      .from("kas_keluar")
+      .select("tanggal, jumlah, metode, tujuan, keterangan")
+      .eq("akun_id", akunId)
+      .is("deleted_at", null)
+      .order("tanggal", { ascending: false })
+      .limit(20),
+    supabase
+      .from("pengeluaran")
+      .select("tanggal, total, kategori, barang_jasa, sumber_dana")
+      .eq("akun_id", akunId)
+      .order("tanggal", { ascending: false })
+      .limit(20),
+    supabase
+      .from("pembelian")
+      .select("tanggal, total, supplier, sumber_dana")
+      .eq("akun_id", akunId)
+      .order("tanggal", { ascending: false })
+      .limit(20),
+  ]);
+
+  const rows: RincianTransaksi[] = [];
+  for (const m of km ?? []) {
+    rows.push({
+      tanggal: m.tanggal,
+      keterangan: `Kas masuk · ${m.keterangan ?? m.sumber}`,
+      jumlah: Number(m.jumlah),
+      metode: m.metode,
+    });
+  }
+  for (const s of st ?? []) {
+    rows.push({
+      tanggal: s.tanggal,
+      keterangan: "Setoran modal investor",
+      jumlah: Number(s.jumlah),
+      metode: s.cara_bayar,
+    });
+  }
+  for (const t of tl ?? []) {
+    rows.push({
+      tanggal: t.tanggal,
+      keterangan: `Talangan masuk · ${t.tujuan}`,
+      jumlah: Number(t.jumlah),
+      metode: t.metode,
+    });
+  }
+  for (const k of kk ?? []) {
+    rows.push({
+      tanggal: k.tanggal,
+      keterangan: `Kas keluar · ${k.keterangan ?? k.tujuan}`,
+      jumlah: -Number(k.jumlah),
+      metode: k.metode,
+    });
+  }
+  for (const p of pg ?? []) {
+    if (p.sumber_dana && p.sumber_dana !== "kas") continue;
+    rows.push({
+      tanggal: p.tanggal,
+      keterangan: `Pengeluaran · ${p.barang_jasa ?? p.kategori}`,
+      jumlah: -Number(p.total),
+      metode: null,
+    });
+  }
+  for (const b of pb ?? []) {
+    if (b.sumber_dana && b.sumber_dana !== "kas") continue;
+    rows.push({
+      tanggal: b.tanggal,
+      keterangan: `Pembelian · ${b.supplier ?? "Produk"}`,
+      jumlah: -Number(b.total),
+      metode: null,
+    });
+  }
+
+  return rows.sort((a, b) => (a.tanggal < b.tanggal ? 1 : -1)).slice(0, 30);
 }
