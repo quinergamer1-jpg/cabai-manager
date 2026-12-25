@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
+import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 const PILIHAN_UPAH = [30_000, 40_000, 50_000, 55_000] as const;
@@ -81,15 +82,8 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: siklusList, error: errS } = await supabase
-        .from("siklus")
-        .select("id")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (errS) throw errS;
-
-      const aktifId = siklusList?.[0]?.id ?? null;
+      const aktif = await fetchSiklusAktif<{ id: string }>("id");
+      const aktifId = aktif?.id ?? null;
       setSiklusId(aktifId);
       if (!aktifId) return;
 

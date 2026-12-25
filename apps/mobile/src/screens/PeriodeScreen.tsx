@@ -16,6 +16,7 @@ import {
 } from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
+import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, makeUuid, todayIso } from "../lib/utils";
 
 interface SiklusRow {
@@ -95,15 +96,14 @@ export default function PeriodeScreen() {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: siklusList, error: errS } = await supabase
-        .from("siklus")
-        .select("id, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, jumlah_tanaman")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (errS) throw errS;
-
-      const aktif = siklusList?.[0] ?? null;
+      const aktif = await fetchSiklusAktif<{
+        id: string;
+        kebutuhan_modal: number;
+        aset_nilai: number;
+        pct_cadangan: number;
+        batas_cadangan: number;
+        jumlah_tanaman?: number;
+      }>("id, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, jumlah_tanaman");
       setSiklus(aktif);
       if (!aktif) return;
 

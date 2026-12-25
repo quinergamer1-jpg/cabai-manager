@@ -151,7 +151,24 @@ export default function PetakScreen({ onBack }: { onBack: () => void }) {
                   setShowModal(true);
                 }}
               >
-                <Text style={styles.value}>{p.nama}</Text>
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={styles.value}>{p.nama}</Text>
+                  <TouchableOpacity
+                    onPress={async () => {
+                      const { error } = await supabase
+                        .from("petak")
+                        .update({ deleted_at: new Date().toISOString() })
+                        .eq("id", p.id);
+                      if (error) {
+                        Alert.alert("Gagal", getErrMsg(error, "Gagal menghapus petak."));
+                      } else {
+                        await muatData();
+                      }
+                    }}
+                  >
+                    <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 13 }}>Hapus</Text>
+                  </TouchableOpacity>
+                </View>
                 <Text style={styles.muted}>
                   {p.luas_m2 ? `Luas: ${p.luas_m2} m²` : "Luas belum diisi"}
                 </Text>

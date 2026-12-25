@@ -18,6 +18,7 @@ import {
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
 import { cetakBeritaAcaraPorsi, cetakKuitansiSetoran } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
+import { fetchSiklusAktif } from "../lib/siklusAktif";
 
 interface SiklusRow {
   id: string;
@@ -116,16 +117,9 @@ export default function ModalScreen() {
     setLoading(true);
     setError(null);
     try {
-      const { data: siklusList, error: errSiklus } = await supabase
-        .from("siklus")
-        .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-
-      if (errSiklus) throw errSiklus;
-
-      const aktif = siklusList?.[0] ?? null;
+      const aktif = await fetchSiklusAktif<SiklusRow>(
+        "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana",
+      );
       setSiklus(aktif);
 
       if (!aktif) {
