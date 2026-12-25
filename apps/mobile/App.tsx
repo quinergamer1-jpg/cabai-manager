@@ -184,7 +184,7 @@ export default function App() {
           />
         )}
 
-        {tab === "modal" && <ModalScreen />}
+        {tab === "modal" && <ModalScreen siklusId={selectedSiklusId} />}
 
         {tab === "periode" && <PeriodeScreen />}
 

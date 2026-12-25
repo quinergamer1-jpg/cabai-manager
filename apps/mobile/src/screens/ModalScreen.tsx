@@ -76,7 +76,7 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
-export default function ModalScreen() {
+export default function ModalScreen({ siklusId }: { siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [siklus, setSiklus] = useState<SiklusRow | null>(null);
@@ -117,9 +117,19 @@ export default function ModalScreen() {
     setLoading(true);
     setError(null);
     try {
-      const aktif = await fetchSiklusAktif<SiklusRow>(
-        "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana",
-      );
+      let aktif: SiklusRow | null = null;
+      if (siklusId) {
+        const { data: siklusList } = await supabase
+          .from("siklus")
+          .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana")
+          .eq("id", siklusId)
+          .limit(1);
+        aktif = siklusList?.[0] ?? null;
+      } else {
+        aktif = await fetchSiklusAktif<SiklusRow>(
+          "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana",
+        );
+      }
       setSiklus(aktif);
 
       if (!aktif) {
@@ -156,7 +166,7 @@ export default function ModalScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [siklusId]);
 
   useEffect(() => {
     muatData();
