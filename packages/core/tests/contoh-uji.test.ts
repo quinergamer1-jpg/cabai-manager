@@ -19,6 +19,8 @@ import {
   formatWaktuWib,
   hitungRincianPengeluaranOps,
   hitungNotaPembelianProporsional,
+  hitungRingkasanPanen,
+  hitungTargetPanenKg,
 } from "../src/index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -145,5 +147,26 @@ describe("Rumus operasional: pembelian, stok, dan petikan", () => {
     assert.equal(nota.items[1].ongkirProporsional, 10_000);
     assert.equal(nota.items[1].total, 110_000);
     assert.equal(nota.items[1].biayaPerIsi, 110); // 110.000 / 1000 gr
+  });
+
+  it("menghitung ringkasan panen, beban modal per kg, dan target tonase", () => {
+    const r = hitungRingkasanPanen(
+      [
+        { kg: 100, omzet: 8_000_000, hargaPerKg: 80_000 },
+        { kg: 50, omzet: 3_000_000, hargaPerKg: 60_000 },
+      ],
+      10_000_000,
+    );
+    assert.equal(r.totalKg, 150);
+    assert.equal(r.totalOmzet, 11_000_000);
+    assert.equal(r.hargaRata2PerKg, Math.round(11_000_000 / 150)); // 73.333
+    assert.equal(r.modalPerKg, Math.round(10_000_000 / 150)); // 66.667
+    assert.equal(r.marginPerKg, r.hargaRata2PerKg - r.modalPerKg);
+
+    assert.equal(hitungTargetPanenKg(1_000_000, 80_000), 12.5);
+    assert.equal(hitungTargetPanenKg(1_000_001, 80_000), 12.501);
+    assert.equal(hitungTargetPanenKg(0, 80_000), null);
+    assert.equal(hitungTargetPanenKg(1_000_000, 0), null);
+    assert.equal(hitungRingkasanPanen([], 10_000_000).totalKg, 0);
   });
 });

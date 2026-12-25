@@ -72,10 +72,9 @@ Deno.serve(async (req) => {
           .order("nomor", { ascending: false }),
         supabase
           .from("petikan")
-          .select("tanggal, kg, omzet")
+          .select("tanggal, kg, omzet, harga_per_kg")
           .eq("siklus_id", inv.siklus_id)
-          .order("tanggal", { ascending: false })
-          .limit(10),
+          .order("tanggal", { ascending: true }),
       ]);
 
     const invIds = (allInv ?? []).map((i) => i.id);
@@ -129,7 +128,7 @@ Deno.serve(async (req) => {
           .order("tanggal", { ascending: false })
           .limit(30),
       ),
-      safe(supabase.from("petikan").select("kg, omzet").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("petikan").select("kg, omzet").eq("siklus_id", inv.siklus_id)), // petAll untuk total budidaya
       safe(
         supabase
           .from("aplikasi")
@@ -335,7 +334,13 @@ Deno.serve(async (req) => {
           bagian_laba_anda: bagianLabaAnda,
         },
         setoran_sendiri: setoranSendiri,
-        petikan_terakhir: petList ?? [],
+        petikan_terakhir: [...(petList ?? [])].reverse().slice(0, 10),
+        panen: (petList ?? []).map((p: any) => ({
+          tanggal: p.tanggal,
+          kg: Number(p.kg),
+          omzet: Number(p.omzet),
+          harga_per_kg: Number(p.harga_per_kg),
+        })),
         posisi_kas: {
           total: totalKasSemua,
           akun: posisiKas,
