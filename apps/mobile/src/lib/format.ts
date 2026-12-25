@@ -10,6 +10,21 @@ export function formatPersenBps(bps: number): string {
   return `${nilai}%`;
 }
 
+export function formatHst(hari: number): string {
+  if (!Number.isFinite(hari) || hari < 0) return "HST -";
+  if (hari < 30) return `HST ${hari} hari`;
+  const bulanTotal = Math.floor(hari / 30);
+  const sisaHari = hari - bulanTotal * 30;
+  if (bulanTotal < 12) {
+    const rem = sisaHari > 0 ? ` ${sisaHari} hari` : "";
+    return `HST ${hari} hari (${bulanTotal} bulan${rem})`;
+  }
+  const tahun = Math.floor(bulanTotal / 12);
+  const sisaBulan = bulanTotal % 12;
+  const bulanStr = sisaBulan > 0 ? ` ${sisaBulan} bulan` : "";
+  return `HST ${hari} hari (${tahun} tahun${bulanStr})`;
+}
+
 export function formatInputRibuan(teks: string): string {
   const digits = teks.replace(/\D/g, "");
   if (!digits) return "";

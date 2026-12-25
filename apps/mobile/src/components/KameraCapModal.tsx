@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { formatWaktuWib, hitungHst } from "@cabai/core";
+import { formatHst } from "../lib/format";
 import { supabase } from "../lib/supabase";
 
 export interface HasilKameraTelegram {
@@ -115,7 +116,7 @@ export function KameraCapModal({
     setWaktuWib(formatWaktuWib(sekarang));
 
     const hst = hitungHst(tanggalTanam, sekarang);
-    setHstText(hst !== null ? `HST ${hst} hari` : "HST belum tersedia");
+    setHstText(hst !== null ? formatHst(hst) : "HST belum tersedia");
 
     if (typeof navigator !== "undefined" && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(

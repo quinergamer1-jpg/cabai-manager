@@ -18,7 +18,7 @@ import {
   hitungTotalPembelian,
   validasiPemakaianStok,
 } from "@cabai/core";
-import { formatInputRibuan, formatRupiah } from "../lib/format";
+import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
@@ -1006,7 +1006,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
         <View style={styles.card}>
           <Text style={styles.label}>Siklus Aktif</Text>
           <Text style={styles.value}>{siklusNama}</Text>
-          {hst !== null && <Text style={styles.muted}>HST: {hst} hari</Text>}
+          {hst !== null && <Text style={styles.muted}>{formatHst(hst)}</Text>}
         </View>
       )}
 

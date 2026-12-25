@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
-import { formatPersenBps, formatRupiah } from "../lib/format";
+import { formatHst, formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif, setStoredSiklusId } from "../lib/siklusAktif";
 import { hitungHst } from "../lib/utils";
@@ -318,7 +318,7 @@ export default function BerandaScreen({
         <View style={styles.card}>
           <Text style={styles.label}>Siklus Aktif</Text>
           <Text style={styles.value}>{data.siklusNama}</Text>
-          {data.hst !== null && <Text style={styles.muted}>HST: {data.hst} hari</Text>}
+          {data.hst !== null && <Text style={styles.muted}>{formatHst(data.hst)}</Text>}
         </View>
       )}
 
@@ -395,7 +395,7 @@ export default function BerandaScreen({
         <Text style={styles.label}>Siklus aktif</Text>
         <Text style={styles.value}>
           {data.siklusNama}
-          {data.hst !== null ? ` · HST ${data.hst}` : ""}
+          {data.hst !== null ? ` · ${formatHst(data.hst)}` : ""}
         </Text>
         <Text style={[styles.muted, data.jumlahPetak === 0 ? { color: "#C62828", fontWeight: "600" } : {}]}>
           {data.jumlahPetak > 0
