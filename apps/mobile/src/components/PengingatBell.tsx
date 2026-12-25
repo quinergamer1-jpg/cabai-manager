@@ -1,0 +1,220 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { formatRupiah } from "../lib/format";
+import { hitungHst, todayIso } from "../lib/utils";
+import { hitungPengingatCerdas, type PengingatItem } from "../lib/pengingat";
+import { supabase } from "../lib/supabase";
+
+interface DanaInfo {
+  status: "cukup" | "kurang" | "telat";
+  terkumpul: number;
+  target: number;
+  selisih: number;
+  tanggalBatas: string;
+}
+
+export function PengingatBell({ siklusId }: { siklusId: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [pengingat, setPengingat] = useState<PengingatItem[]>([]);
+  const [dana, setDana] = useState<DanaInfo | null>(null);
+
+  const muat = useCallback(async () => {
+    if (!siklusId) {
+      setPengingat([]);
+      setDana(null);
+      return;
+    }
+    setLoading(true);
+    try {
+      const { data: s } = await supabase
+        .from("siklus")
+        .select("id, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana")
+        .eq("id", siklusId)
+        .is("ditutup_at", null)
+        .limit(1);
+      const sik = s?.[0];
+      if (!sik) {
+        setPengingat([]);
+        setDana(null);
+        return;
+      }
+
+      const [{ data: appList }, { data: logList }, { data: petakList }, { data: invList }] =
+        await Promise.all([
+          supabase
+            .from("aplikasi")
+            .select("id, jenis, tanggal, petak_id")
+            .eq("siklus_id", sik.id)
+            .order("tanggal", { ascending: false }),
+          supabase
+            .from("pengingat_log")
+            .select("jenis, tanggal, petak_id")
+            .eq("siklus_id", sik.id)
+            .is("deleted_at", null)
+            .order("tanggal", { ascending: false }),
+          supabase.from("petak").select("id").eq("siklus_id", sik.id),
+          supabase
+            .from("investor")
+            .select("id")
+            .eq("siklus_id", sik.id)
+            .is("deleted_at", null),
+        ]);
+
+      const hst = hitungHst(sik.tanggal_mulai);
+      setPengingat(
+        hitungPengingatCerdas({
+          siklusId: sik.id,
+          hst,
+          aplikasiList: appList ?? [],
+          pengingatLog: logList ?? [],
+          petakCount: (petakList ?? []).length,
+        }),
+      );
+
+      const invIds = (invList ?? []).map((i) => i.id);
+      let terkumpul = 0;
+      if (invIds.length > 0) {
+        const { data: setList } = await supabase
+          .from("setoran")
+          .select("jumlah")
+          .in("investor_id", invIds);
+        terkumpul = (setList ?? []).reduce((acc, r) => acc + Number(r.jumlah), 0);
+      }
+
+      const tunai = Number(sik.kebutuhan_modal) - Number(sik.aset_nilai);
+      const target = Math.round((tunai * Number(sik.persen_minimum_dana)) / 10000);
+      const tanggalBatas = String(sik.batas_status_dana).slice(0, 10);
+      const today = todayIso();
+      const status =
+        terkumpul >= target ? "cukup" : today > tanggalBatas ? "telat" : "kurang";
+      setDana({ status, terkumpul, target, selisih: target - terkumpul, tanggalBatas });
+    } catch {
+      setPengingat([]);
+      setDana(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [siklusId]);
+
+  useEffect(() => {
+    void muat();
+  }, [muat]);
+
+  const totalBadge = pengingat.length + (dana && dana.status !== "cukup" ? 1 : 0);
+
+  return (
+    <>
+      <TouchableOpacity
+        style={styles.bellBtn}
+        onPress={() => {
+          setOpen(true);
+          void muat();
+        }}
+        accessibilityLabel="Pengingat"
+      >
+        <Text style={styles.bellText}>🔔</Text>
+        {totalBadge > 0 && (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{totalBadge > 9 ? "9+" : totalBadge}</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setOpen(false)}>
+          <View style={styles.panel}>
+            <Text style={styles.title}>Pengingat</Text>
+            {loading ? (
+              <ActivityIndicator color="#1B5E20" style={{ marginVertical: 16 }} />
+            ) : (
+              <>
+                {dana && dana.status !== "cukup" && (
+                  <View style={[styles.item, dana.status === "telat" ? styles.itemError : styles.itemWarning]}>
+                    <Text style={styles.itemTitle}>
+                      💰 Dana Investor {dana.status === "telat" ? "TELAT" : "KURANG"}
+                    </Text>
+                    <Text style={styles.itemBody}>
+                      Terkumpul {formatRupiah(dana.terkumpul)} dari target {formatRupiah(dana.target)}.
+                      {dana.status === "telat"
+                        ? ` Lewat batas ${dana.tanggalBatas}.`
+                        : ` Kurang ${formatRupiah(dana.selisih)}. Batas ${dana.tanggalBatas}.`}
+                    </Text>
+                  </View>
+                )}
+                {pengingat.length === 0 && (!dana || dana.status === "cukup") ? (
+                  <Text style={styles.empty}>Tidak ada pengingat saat ini.</Text>
+                ) : (
+                  pengingat.map((p, i) => (
+                    <View key={i} style={styles.item}>
+                      <Text style={styles.itemTitle}>
+                        {p.pesan} {p.sudahDilakukan ? "✅" : "⏰"}
+                      </Text>
+                      {p.petakCount !== undefined && p.petakCount > 0 && (
+                        <Text style={styles.itemBody}>Sudah: {p.petakCount} petak</Text>
+                      )}
+                      <Text style={styles.itemBody}>Target: {p.tanggalTarget}</Text>
+                    </View>
+                  ))
+                )}
+              </>
+            )}
+          </View>
+        </TouchableOpacity>
+      </Modal>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  bellBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.2)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 8,
+  },
+  bellText: { fontSize: 20 },
+  badge: {
+    position: "absolute",
+    top: -2,
+    right: -2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#C62828",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  badgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  overlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.4)",
+    justifyContent: "flex-start",
+    alignItems: "flex-end",
+    paddingTop: 64,
+    paddingRight: 16,
+  },
+  panel: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    width: "88%",
+    maxWidth: 420,
+    maxHeight: "70%",
+  },
+  title: { fontSize: 16, fontWeight: "700", color: "#1B5E20", marginBottom: 8 },
+  item: {
+    borderTopWidth: 1,
+    borderTopColor: "#E0E0E0",
+    paddingVertical: 10,
+  },
+  itemWarning: { backgroundColor: "#FFF3E0", borderRadius: 8, paddingHorizontal: 8 },
+  itemError: { backgroundColor: "#FFEBEE", borderRadius: 8, paddingHorizontal: 8 },
+  itemTitle: { fontSize: 14, fontWeight: "600", color: "#212121" },
+  itemBody: { fontSize: 13, color: "#616161", marginTop: 2 },
+  empty: { fontSize: 14, color: "#757575", paddingVertical: 12 },
+});

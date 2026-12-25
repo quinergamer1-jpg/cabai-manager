@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import type { Session } from "@supabase/supabase-js";
@@ -26,6 +26,8 @@ import PengaturanScreen from "./src/screens/PengaturanScreen";
 import LogAuditScreen from "./src/screens/LogAuditScreen";
 import UtangPiutangScreen from "./src/screens/UtangPiutangScreen";
 import StatusDanaScreen from "./src/screens/StatusDanaScreen";
+import GrafikScreen from "./src/screens/GrafikScreen";
+import { PengingatBell } from "./src/components/PengingatBell";
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
 
@@ -37,10 +39,11 @@ export default function App() {
   const [memuatSesi, setMemuatSesi] = useState(true);
   const [tab, setTab] = useState<TabKey>("beranda");
   const [subLainnya, setSubLainnya] = useState<
-    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana"
+    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik"
   >(null);
   const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
   const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
+  const [showSiklusPicker, setShowSiklusPicker] = useState(false);
 
   useEffect(() => {
     if (!session) return;
@@ -136,43 +139,60 @@ export default function App() {
         <View style={styles.header}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <Text style={styles.headerTitle}>Cabai Manager</Text>
-            {siklusList.length > 0 && (
-              <View style={styles.siklusBadge}>
-                <Text style={styles.siklusBadgeText}>
-                  {siklusList.find((s) => s.id === selectedSiklusId)?.nama ?? "-"}
-                </Text>
-              </View>
-            )}
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <PengingatBell siklusId={selectedSiklusId} />
+              {siklusList.length > 0 && (
+                <TouchableOpacity
+                  style={styles.siklusBadge}
+                  onPress={() => setShowSiklusPicker(true)}
+                >
+                  <Text style={styles.siklusBadgeText} numberOfLines={1}>
+                    {siklusList.find((s) => s.id === selectedSiklusId)?.nama ?? "-"} ▾
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
           </View>
-          {siklusList.length > 1 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ marginTop: 8 }}>
-              <View style={{ flexDirection: "row", gap: 6, paddingBottom: 4 }}>
-                {siklusList.map((s) => (
+        </View>
+
+        <Modal
+          visible={showSiklusPicker}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowSiklusPicker(false)}
+        >
+          <TouchableOpacity
+            style={styles.pickerOverlay}
+            activeOpacity={1}
+            onPress={() => setShowSiklusPicker(false)}
+          >
+            <View style={styles.pickerPanel}>
+              <Text style={styles.pickerTitle}>Pilih Siklus Aktif</Text>
+              <Text style={styles.pickerHint}>
+                Semua tab (Catat, Modal, Periode, dll) akan mengikuti siklus ini.
+              </Text>
+              {siklusList.map((s) => {
+                const aktif = s.id === selectedSiklusId;
+                return (
                   <TouchableOpacity
                     key={s.id}
-                    style={[
-                      styles.siklusChip,
-                      selectedSiklusId === s.id && styles.siklusChipActive,
-                    ]}
+                    style={[styles.pickerItem, aktif && styles.pickerItemActive]}
                     onPress={() => {
                       setSelectedSiklusId(s.id);
                       setStoredSiklusId(s.id);
+                      setShowSiklusPicker(false);
                     }}
                   >
-                    <Text
-                      style={[
-                        styles.siklusChipText,
-                        selectedSiklusId === s.id && styles.siklusChipTextActive,
-                      ]}
-                    >
+                    <Text style={[styles.pickerItemText, aktif && styles.pickerItemTextActive]}>
                       {s.nama}
                     </Text>
+                    {aktif ? <Text style={styles.pickerCheck}>✓</Text> : null}
                   </TouchableOpacity>
-                ))}
-              </View>
-            </ScrollView>
-          ) : null}
-        </View>
+                );
+              })}
+            </View>
+          </TouchableOpacity>
+        </Modal>
         {tab === "beranda" && (
           <BerandaScreen
             onCatat={() => setTab("catat")}
@@ -231,10 +251,17 @@ export default function App() {
           <StatusDanaScreen onBack={() => setSubLainnya(null)} />
         )}
 
+        {tab === "lainnya" && subLainnya === "grafik" && (
+          <GrafikScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
+        )}
+
         {tab === "lainnya" && subLainnya === null && (
           <View style={styles.stack}>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("status_dana")}>
               <Text style={styles.menuCardText}>Status Dana (MoU 4)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("grafik")}>
+              <Text style={styles.menuCardText}>Grafik Harga Jual</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("utang_piutang")}>
               <Text style={styles.menuCardText}>Utang & Piutang</Text>
@@ -312,6 +339,36 @@ const styles = StyleSheet.create({
   siklusChipActive: { backgroundColor: "#FFFFFF" },
   siklusChipText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
   siklusChipTextActive: { color: "#1B5E20" },
+  pickerOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.4)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  pickerPanel: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 16,
+    width: "100%",
+    maxWidth: 420,
+  },
+  pickerTitle: { fontSize: 16, fontWeight: "700", color: "#1B5E20" },
+  pickerHint: { fontSize: 13, color: "#757575", marginTop: 4, marginBottom: 8 },
+  pickerItem: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F0F0F0",
+  },
+  pickerItemActive: { backgroundColor: "#E8F5E9" },
+  pickerItemText: { fontSize: 15, fontWeight: "600", color: "#212121" },
+  pickerItemTextActive: { color: "#1B5E20" },
+  pickerCheck: { fontSize: 16, fontWeight: "700", color: "#1B5E20" },
   siklusBadge: {
     backgroundColor: "rgba(255,255,255,0.2)",
     paddingHorizontal: 10,

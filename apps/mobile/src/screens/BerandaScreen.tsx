@@ -3,7 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "rea
 import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
 import { formatHst, formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
-import { fetchSiklusAktif, setStoredSiklusId } from "../lib/siklusAktif";
+import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { hitungHst } from "../lib/utils";
 
 interface PetikanSingkat {
@@ -22,91 +22,9 @@ interface RingkasanBeranda {
   modalKembali: number;
   petikanTerakhir: PetikanSingkat | null;
   grafikPetikan: PetikanSingkat[];
-  pengingatAktif: PengingatItem[];
   danaInvestorStatus: "cukup" | "kurang" | "telat";
   selisihDana: number;
   tanggalBatasDana: string;
-}
-
-interface PengingatItem {
-  jenis: "kocor" | "semprot_darurat" | "semprot_nutrisi" | "pupuk_susulan" | "dana_investor";
-  pesan: string;
-  tanggalTarget: string;
-  sudahDilakukan: boolean;
-  petakCount?: number;
-}
-
-// Fungsi untuk hitung pengingat cerdas berdasarkan aktivitas terakhir
-function hitungPengingatCerdas(params: {
-  siklusId: string;
-  hst: number | null;
-  tanggalMulai: string;
-  aplikasiList: Array<{ id: string; jenis: string; tanggal: string; petak_id: string | null }>;
-  pengingatLog: Array<{ jenis: string; tanggal: string; petak_id: string | null }>;
-  petakCount: number;
-}): PengingatItem[] {
-  const { hst, aplikasiList, pengingatLog, petakCount } = params;
-  const pengingat: PengingatItem[] = [];
-  const today = new Date().toISOString().slice(0, 10);
-
-  if (hst === null || hst <= 0) {
-    return pengingat;
-  }
-
-  // Jadwal default (bisa diatur via Pengaturan)
-  const JADWAL = {
-    kocor: 7,
-    semprotDarurat: 3,
-    semprotNutrisi: 10,
-    pupukSusulan: 7,
-  };
-
-  // Cek setiap jenis pengingat
-  const jenisList: Array<{ jenis: string; jadwal: number; label: string }> = [
-    { jenis: "kocor", jadwal: JADWAL.kocor, label: "🌱 Kocor" },
-    { jenis: "semprot_darurat", jadwal: JADWAL.semprotDarurat, label: "⚠️ Semprot Darurat" },
-    { jenis: "semprot_nutrisi", jadwal: JADWAL.semprotNutrisi, label: "🌿 Semprot Nutrisi" },
-    { jenis: "pupuk_susulan", jadwal: JADWAL.pupukSusulan, label: "💊 Pupuk Susulan" },
-  ];
-
-  for (const item of jenisList) {
-    // Hitung hari sejak aktivitas terakhir
-    const aktivitasTerakhir = aplikasiList.find((a) => a.jenis === item.jenis);
-    let hariSejakTerakhir = hst; // Default: dari HST jika belum pernah dilakukan
-
-    if (aktivitasTerakhir) {
-      const tanggalTerakhir = new Date(aktivitasTerakhir.tanggal);
-      const hariSejak = Math.floor((new Date(today).getTime() - tanggalTerakhir.getTime()) / 86400000);
-      hariSejakTerakhir = hariSejak;
-    }
-
-    // Jika sudah melewati jadwal, tampilkan pengingat
-    if (hariSejakTerakhir >= item.jadwal) {
-      const tanggalTarget = new Date(new Date(today).getTime() + (item.jadwal - hariSejakTerakhir) * 86400000)
-        .toISOString()
-        .slice(0, 10);
-
-      // Cek apakah sudah ada log untuk hari ini
-      const sudahDilakukanHariIni = pengingatLog.some(
-        (log) => log.jenis === item.jenis && log.tanggal === today
-      );
-
-      // Hitung berapa petak yang sudah dilakukan hari ini
-      const petakDilakukanHariIni = pengingatLog.filter(
-        (log) => log.jenis === item.jenis && log.tanggal === today
-      ).length;
-
-      pengingat.push({
-        jenis: item.jenis as any,
-        pesan: `${item.label} - ${petakCount > 0 ? `Perlu ${petakCount} petak` : "Perlu dilakukan"}`,
-        tanggalTarget,
-        sudahDilakukan: sudahDilakukanHariIni,
-        petakCount: petakDilakukanHariIni,
-      });
-    }
-  }
-
-  return pengingat;
 }
 
 export default function BerandaScreen({
@@ -122,19 +40,10 @@ export default function BerandaScreen({
 }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<RingkasanBeranda | null>(null);
-  const [daftarSiklus, setDaftarSiklus] = useState<Array<{ id: string; nama: string }>>([]);
-  const [siklusTerpilihId, setSiklusTerpilihId] = useState<string | null>(siklusId ?? null);
 
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: semuaSiklus } = await supabase
-        .from("siklus")
-        .select("id, nama")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false });
-      setDaftarSiklus((semuaSiklus ?? []) as Array<{ id: string; nama: string }>);
-
       let s: {
         id: string;
         nama: string;
@@ -142,9 +51,10 @@ export default function BerandaScreen({
         kebutuhan_modal: number;
         aset_nilai: number;
         batas_status_dana: string;
+        persen_minimum_dana: number;
       } | null = null;
 
-      const kolomSiklus = "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana";
+      const kolomSiklus = "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana";
       if (siklusId) {
         const { data: siklusList } = await supabase
           .from("siklus")
@@ -157,13 +67,12 @@ export default function BerandaScreen({
       if (!s) {
         s = await fetchSiklusAktif(kolomSiklus);
       }
-      if (s) setSiklusTerpilihId(s.id);
       if (!s) {
         setData(null);
         return;
       }
 
-      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }, { data: appList }, { data: pengingatLog }] =
+      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }] =
         await Promise.all([
           supabase.from("investor").select("id").eq("siklus_id", s.id).is("deleted_at", null),
           supabase
@@ -183,17 +92,6 @@ export default function BerandaScreen({
             .order("tanggal", { ascending: false })
             .limit(7),
           supabase.from("petak").select("id").eq("siklus_id", s.id),
-          supabase
-            .from("aplikasi")
-            .select("id, jenis, tanggal, petak_id")
-            .eq("siklus_id", s.id)
-            .order("tanggal", { ascending: false }),
-          supabase
-            .from("pengingat_log")
-            .select("jenis, tanggal, petak_id")
-            .eq("siklus_id", s.id)
-            .is("deleted_at", null)
-            .order("tanggal", { ascending: false }),
         ]);
 
       let terkumpul = 0;
@@ -223,19 +121,9 @@ export default function BerandaScreen({
       const hst = hitungHst(s.tanggal_mulai);
       const petakCount = (ptkList ?? []).length;
 
-      // Sistem pengingat cerdas
-      const pengingatAktif = hitungPengingatCerdas({
-        siklusId: s.id,
-        hst,
-        tanggalMulai: s.tanggal_mulai,
-        aplikasiList: appList ?? [],
-        pengingatLog: pengingatLog ?? [],
-        petakCount,
-      });
-
       // Status dana investor
       const kebutuhanTunai = Number(s.kebutuhan_modal) - Number(s.aset_nilai);
-      const targetMinimal = Math.round(kebutuhanTunai * 0.75);
+      const targetMinimal = Math.round((kebutuhanTunai * Number(s.persen_minimum_dana)) / 10000);
       const selisihDana = targetMinimal - terkumpul;
       const tanggalBatas = s.batas_status_dana.slice(0, 10);
       const todayStr = new Date().toISOString().slice(0, 10);
@@ -265,7 +153,6 @@ export default function BerandaScreen({
             }
           : null,
         grafikPetikan,
-        pengingatAktif,
         danaInvestorStatus,
         selisihDana,
         tanggalBatasDana: tanggalBatas,
@@ -305,23 +192,13 @@ export default function BerandaScreen({
 
   const statusDana = cekStatusDana(data.kebutuhanTunai, data.terkumpul);
 
-  // Tampilkan pengingat cerdas dari data
-  const pengingatList = data.pengingatAktif;
+  // Tampilkan status dana investor dari data
   const danaStatus = data.danaInvestorStatus;
   const selisih = data.selisihDana;
   const tanggalBatas = data.tanggalBatasDana;
 
   return (
     <View style={styles.stack}>
-      {/* Indikator Siklus Aktif */}
-      {data && (
-        <View style={styles.card}>
-          <Text style={styles.label}>Siklus Aktif</Text>
-          <Text style={styles.value}>{data.siklusNama}</Text>
-          {data.hst !== null && <Text style={styles.muted}>{formatHst(data.hst)}</Text>}
-        </View>
-      )}
-
       {/* Pengingat Dana Investor */}
       {danaStatus !== "cukup" && (
         <View
@@ -342,55 +219,6 @@ export default function BerandaScreen({
         </View>
       )}
 
-      {/* Pengingat Aktivitas */}
-      {pengingatList.length > 0 && (
-        <View style={styles.card}>
-          <Text style={styles.label}>Pengingat Hari Ini</Text>
-          {pengingatList.map((p, i) => (
-            <View key={i} style={styles.pengingatItem}>
-              <Text style={styles.muted}>
-                {p.pesan} {p.sudahDilakukan ? "✅" : "⏰"}
-              </Text>
-              {p.petakCount !== undefined && p.petakCount > 0 && (
-                <Text style={styles.mutedSmall}>
-                  Sudah: {p.petakCount} petak
-                </Text>
-              )}
-              <Text style={styles.mutedSmall}>Target: {p.tanggalTarget}</Text>
-            </View>
-          ))}
-        </View>
-      )}
-
-      {daftarSiklus.length > 1 && (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 4 }}>
-          {daftarSiklus.map((sk) => {
-            const aktif = sk.id === siklusTerpilihId;
-            return (
-              <TouchableOpacity
-                key={sk.id}
-                onPress={() => {
-                  setStoredSiklusId(sk.id);
-                  setSiklusTerpilihId(sk.id);
-                  muat();
-                }}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: 16,
-                  borderWidth: 1,
-                  borderColor: aktif ? "#1B5E20" : "#D1D5DB",
-                  backgroundColor: aktif ? "#1B5E20" : "#FFFFFF",
-                }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: "600", color: aktif ? "#FFFFFF" : "#374151" }}>
-                  {sk.nama}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      )}
       <View style={styles.card}>
         <Text style={styles.label}>Siklus aktif</Text>
         <Text style={styles.value}>
@@ -482,8 +310,6 @@ const styles = StyleSheet.create({
   },
   cardWarning: { borderColor: "#FF9800", backgroundColor: "#FFF3E0" },
   cardError: { borderColor: "#C62828", backgroundColor: "#FFEBEE" },
-  pengingatItem: { marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#E0E0E0" },
-  mutedSmall: { fontSize: 12, color: "#757575", marginTop: 2 },
   label: { fontSize: 14, color: "#616161", marginBottom: 4 },
   valueBig: { fontSize: 24, fontWeight: "700", color: "#212121" },
   value: { fontSize: 18, fontWeight: "600", color: "#212121" },
