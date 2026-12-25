@@ -41,6 +41,7 @@ interface InvestorData {
     aplikasi_per_jenis: { jenis: string; jumlah: number }[];
     piutang_belum: number;
     piutang_lunas: number;
+    total_tanaman_mati?: number;
     piutang_detail?: {
       pembeli: string;
       jumlah: number;
@@ -73,6 +74,7 @@ interface InvestorData {
       jenis: string;
       tingkat: string | null;
       tindakan: string | null;
+      jumlah_mati?: number | null;
       petak: string | null;
     }[];
     pengeluaran: {
@@ -275,6 +277,11 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             Piutang penjualan: belum {formatRupiah(data.budidaya.piutang_belum)} · lunas{" "}
             {formatRupiah(data.budidaya.piutang_lunas)}
           </Text>
+          {(data.budidaya.total_tanaman_mati ?? 0) > 0 ? (
+            <Text style={[styles.muted, { fontWeight: "700", color: "#C62828" }]}>
+              🪦 Total tanaman mati tercatat: {data.budidaya.total_tanaman_mati}
+            </Text>
+          ) : null}
           {(data.budidaya.piutang_detail ?? []).length > 0 ? (
             <View style={{ marginTop: 6 }}>
               <Text style={[styles.muted, { fontWeight: "700" }]}>Detail Piutang:</Text>
@@ -443,6 +450,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                     {o.tanggal} · {o.jenis}
                     {o.tingkat ? ` (${o.tingkat})` : ""}
                     {o.petak ? ` · Petak ${o.petak}` : ""}
+                    {o.jumlah_mati ? ` · 🪦 ${o.jumlah_mati} mati` : ""}
                   </Text>
                   {o.tindakan ? <Text style={[styles.muted, { fontSize: 12 }]}>Tindakan: {o.tindakan}</Text> : null}
                 </View>

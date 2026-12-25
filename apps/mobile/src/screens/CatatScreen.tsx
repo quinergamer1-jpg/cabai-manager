@@ -201,6 +201,7 @@ export default function CatatScreen({
   const [obsTingkat, setObsTingkat] = useState<"ringan" | "sedang" | "berat">("ringan");
   const [obsPetakId, setObsPetakId] = useState<string | null>(null);
   const [obsTindakan, setObsTindakan] = useState("");
+  const [obsJumlahMati, setObsJumlahMati] = useState("");
   const [obsBukti, setObsBukti] = useState("");
 
   // Form Pengeluaran Operasional (olah lahan, sewa mesin, dll.)
@@ -978,6 +979,7 @@ export default function CatatScreen({
         jenis: obsJenis,
         tingkat: obsTingkat,
         tindakan: obsTindakan.trim() || null,
+        jumlah_mati: obsJumlahMati.trim() ? Number(obsJumlahMati.replace(/\D/g, "") || "0") : null,
         bukti_ref: obsBukti.trim() || null,
         created_by: penggunaId,
       });
@@ -986,6 +988,7 @@ export default function CatatScreen({
         Alert.alert("Pengingat", "Serangan tingkat berat tercatat. Segera lakukan tindakan pengendalian.");
       }
       setObsTindakan("");
+      setObsJumlahMati("");
       setObsBukti("");
       setObsPetakId(null);
       setMode(null);
@@ -2319,6 +2322,14 @@ export default function CatatScreen({
                 </TouchableOpacity>
               ))}
             </View>
+            <Text style={styles.label}>Jumlah Tanaman Mati (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={obsJumlahMati}
+              onChangeText={setObsJumlahMati}
+              placeholder="Contoh: 12 (kosongkan bila tidak ada)"
+              keyboardType="numeric"
+            />
             <Text style={styles.label}>Tindakan</Text>
             <TextInput
               style={styles.input}
@@ -2353,6 +2364,7 @@ export default function CatatScreen({
                       `Petak: ${petakNama}`,
                       `Jenis: ${obsJenis}`,
                       `Tingkat: ${obsTingkat}`,
+                      `Tanaman mati: ${obsJumlahMati.trim() ? obsJumlahMati.trim() : "-"}`,
                       `Tindakan: ${obsTindakan.trim() || "-"}`,
                     ],
                     onConfirm: simpanPengamatan,

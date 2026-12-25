@@ -141,7 +141,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("pengamatan")
-          .select("tanggal, jenis, tingkat, tindakan, petak:petak_id(nama)")
+          .select("tanggal, jenis, tingkat, tindakan, jumlah_mati, petak:petak_id(nama)")
           .eq("siklus_id", inv.siklus_id)
           .order("tanggal", { ascending: false })
           .limit(20),
@@ -200,6 +200,7 @@ Deno.serve(async (req) => {
       aplikasi_per_jenis: Array.from(aplCount.entries()).map(([jenis, jumlah]) => ({ jenis, jumlah })),
       piutang_belum: piuRows.filter((p) => p.status === "belum").reduce((a, p) => a + Number(p.jumlah), 0),
       piutang_lunas: piuRows.filter((p) => p.status === "lunas").reduce((a, p) => a + Number(p.jumlah), 0),
+      total_tanaman_mati: (obsRows as any[]).reduce((a, o) => a + Number(o.jumlah_mati ?? 0), 0),
     };
 
     const piutang_detail = piuRows.map((p) => ({
@@ -255,6 +256,7 @@ Deno.serve(async (req) => {
       jenis: o.jenis,
       tingkat: o.tingkat,
       tindakan: o.tindakan,
+      jumlah_mati: o.jumlah_mati != null ? Number(o.jumlah_mati) : null,
       petak: (o.petak as { nama: string } | null)?.nama ?? null,
     }));
     const periodeList = (perList ?? []).map((p: any) => ({
