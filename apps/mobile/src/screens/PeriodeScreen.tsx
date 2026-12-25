@@ -74,6 +74,10 @@ export default function PeriodeScreen() {
   const [talanganBelumList, setTalanganBelumList] = useState<TalanganBelumRow[]>([]);
   const [selectedTalanganId, setSelectedTalanganId] = useState<string | null>(null);
   const [saldoCadangan, setSaldoCadangan] = useState(0);
+  const [autoOmzet, setAutoOmzet] = useState(0);
+  const [autoBiaya, setAutoBiaya] = useState(0);
+  const [totalModalKeluar, setTotalModalKeluar] = useState(0);
+  const [hppPerTanaman, setHppPerTanaman] = useState<number | null>(null);
 
   // Modal buat rekap periode
   const [showRekap, setShowRekap] = useState(false);
@@ -93,7 +97,7 @@ export default function PeriodeScreen() {
     try {
       const { data: siklusList, error: errS } = await supabase
         .from("siklus")
-        .select("id, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan")
+        .select("id, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, jumlah_tanaman")
         .is("ditutup_at", null)
         .order("created_at", { ascending: false })
         .limit(1);
@@ -103,7 +107,7 @@ export default function PeriodeScreen() {
       setSiklus(aktif);
       if (!aktif) return;
 
-      const [{ data: perData }, { data: cadData }, { data: talData }] = await Promise.all([
+      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }] = await Promise.all([
         supabase
           .from("periode")
           .select(
@@ -122,7 +126,30 @@ export default function PeriodeScreen() {
           .select("id, pemberi, jumlah, tujuan")
           .eq("siklus_id", aktif.id)
           .eq("status", "belum_lunas"),
+        supabase
+          .from("petikan")
+          .select("omzet")
+          .eq("siklus_id", aktif.id)
+          .is("deleted_at", null),
+        supabase
+          .from("pengeluaran")
+          .select("total")
+          .eq("siklus_id", aktif.id)
+          .is("deleted_at", null),
       ]);
+
+      const totalPetikAll = (petikData ?? []).reduce((a, r) => a + Number(r.omzet ?? 0), 0);
+      const totalKeluarAll = (keluarData ?? []).reduce((a, r) => a + Number(r.total ?? 0), 0);
+      const totalSudahDirekap = (perData ?? []).reduce(
+        (a, r) => a + Number(r.kas_tersedia ?? 0),
+        0,
+      );
+      setAutoOmzet(Math.max(0, totalPetikAll - totalSudahDirekap));
+      setAutoBiaya(totalKeluarAll);
+      const modalKeluar = Number(aktif.kebutuhan_modal ?? 0) + totalKeluarAll;
+      setTotalModalKeluar(modalKeluar);
+      const jmlTanaman = Number((aktif as { jumlah_tanaman?: number }).jumlah_tanaman ?? 0);
+      setHppPerTanaman(jmlTanaman > 0 ? Math.round(modalKeluar / jmlTanaman) : null);
 
       setPeriodeList(perData ?? []);
       setCadanganList(cadData ?? []);
@@ -378,7 +405,11 @@ export default function PeriodeScreen() {
       <View style={styles.rowBtns}>
         <TouchableOpacity
           style={[styles.primaryBtn, styles.flexBtn]}
-          onPress={() => setShowRekap(true)}
+          onPress={() => {
+            setOmzetStr(autoOmzet > 0 ? formatInputRibuan(String(autoOmzet)) : "");
+            setBiayaStr(autoBiaya > 0 ? formatInputRibuan(String(autoBiaya)) : "");
+            setShowRekap(true);
+          }}
         >
           <Text style={styles.primaryBtnText}>+ Buat Rekap</Text>
         </TouchableOpacity>
@@ -388,6 +419,16 @@ export default function PeriodeScreen() {
         >
           <Text style={styles.secondaryBtnText}>Keluar Cadangan</Text>
         </TouchableOpacity>
+      </View>
+
+      <View style={styles.card}>
+        <Text style={styles.label}>Akumulasi Modal Keluar & HPP</Text>
+        <Text style={styles.value}>{formatRupiah(totalModalKeluar)}</Text>
+        <Text style={styles.muted}>
+          {hppPerTanaman !== null
+            ? `Estimasi HPP per tanaman: ${formatRupiah(hppPerTanaman)}`
+            : "HPP per tanaman: isi jumlah tanaman di data siklus"}
+        </Text>
       </View>
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -488,7 +529,17 @@ export default function PeriodeScreen() {
 
       {cadanganList.length > 0 && (
         <>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <View style={styles.card}>
+        <Text style={styles.label}>Akumulasi Modal Keluar & HPP</Text>
+        <Text style={styles.value}>{formatRupiah(totalModalKeluar)}</Text>
+        <Text style={styles.muted}>
+          {hppPerTanaman !== null
+            ? `Estimasi HPP per tanaman: ${formatRupiah(hppPerTanaman)}`
+            : "HPP per tanaman: isi jumlah tanaman di data siklus"}
+        </Text>
+      </View>
+
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={styles.sectionTitle}>Mutasi Cadangan ({cadanganList.length})</Text>
             <TouchableOpacity
               onPress={() => setInfoModal("cadangan")}
@@ -524,7 +575,17 @@ export default function PeriodeScreen() {
       <Modal visible={showRekap} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <View style={styles.card}>
+        <Text style={styles.label}>Akumulasi Modal Keluar & HPP</Text>
+        <Text style={styles.value}>{formatRupiah(totalModalKeluar)}</Text>
+        <Text style={styles.muted}>
+          {hppPerTanaman !== null
+            ? `Estimasi HPP per tanaman: ${formatRupiah(hppPerTanaman)}`
+            : "HPP per tanaman: isi jumlah tanaman di data siklus"}
+        </Text>
+      </View>
+
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={styles.sectionTitle}>Buat Rekap Periode</Text>
               <TouchableOpacity onPress={() => setInfoModal("periode")}>
                 <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>
@@ -621,7 +682,17 @@ export default function PeriodeScreen() {
       <Modal visible={showKeluar} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <View style={styles.card}>
+        <Text style={styles.label}>Akumulasi Modal Keluar & HPP</Text>
+        <Text style={styles.value}>{formatRupiah(totalModalKeluar)}</Text>
+        <Text style={styles.muted}>
+          {hppPerTanaman !== null
+            ? `Estimasi HPP per tanaman: ${formatRupiah(hppPerTanaman)}`
+            : "HPP per tanaman: isi jumlah tanaman di data siklus"}
+        </Text>
+      </View>
+
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={styles.sectionTitle}>Catat Keluar Cadangan</Text>
               <TouchableOpacity onPress={() => setInfoModal("cadangan")}>
                 <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>

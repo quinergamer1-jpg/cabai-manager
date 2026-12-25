@@ -66,6 +66,8 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
   const [jumlahHariMassal, setJumlahHariMassal] = useState("0.5");
   const [terpilih, setTerpilih] = useState<Record<string, boolean>>({});
   const [upahKhusus, setUpahKhusus] = useState<Record<string, string>>({});
+  const [massalBiayaTambahan, setMassalBiayaTambahan] = useState("");
+  const [massalBiayaKet, setMassalBiayaKet] = useState("Kopi / Rokok / Makan / BBM");
 
   // Filter riwayat absensi
   const [filterRiwayat, setFilterRiwayat] = useState<"hari" | "minggu" | "bulan" | "siklus">("minggu");
@@ -206,6 +208,24 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
       }));
       const { error } = await supabase.from("absensi").insert(rows);
       if (error) throw error;
+
+      const biayaTambahan = Number(massalBiayaTambahan.replace(/\D/g, "") || "0");
+      if (biayaTambahan > 0 && siklusId) {
+        const { error: errTamb } = await supabase.from("pengeluaran").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal: todayIso(),
+          kategori: "lain",
+          barang_jasa: `${massalBiayaKet.trim() || "Kopi/Rokok/Makan/BBM"} (${kegiatanMassal}, ${daftarHadir.length} org)`,
+          total: biayaTambahan,
+          sumber_dana: "kas",
+          status_anggaran: "dalam_pagu",
+          created_by: penggunaId,
+        });
+        if (errTamb) throw errTamb;
+      }
+
+      setMassalBiayaTambahan("");
       setShowMassalModal(false);
       await muatData();
     } catch (e) {
@@ -450,6 +470,32 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
               onChangeText={(t) => setUpahDefaultStr(formatInputRibuan(t))}
               keyboardType="numeric"
             />
+            <Text style={styles.label}>Biaya Kopi / Rokok / Makan / BBM (Rp, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={massalBiayaTambahan}
+              onChangeText={(t) => setMassalBiayaTambahan(formatInputRibuan(t))}
+              placeholder="Contoh: 35.000"
+              keyboardType="numeric"
+            />
+            <TextInput
+              style={[styles.input, { marginTop: 6 }]}
+              value={massalBiayaKet}
+              onChangeText={setMassalBiayaKet}
+              placeholder="Keterangan: Kopi / Rokok / Makan / BBM"
+            />
+            {(() => {
+              const totUpah = pekerjaList
+                .filter((p) => terpilih[p.id])
+                .reduce((acc, p) => acc + Number((upahKhusus[p.id] ?? "").replace(/\D/g, "") || "0"), 0);
+              const totTamb = Number(massalBiayaTambahan.replace(/\D/g, "") || "0");
+              return (
+                <Text style={[styles.label, { color: "#1B5E20", fontWeight: "700", marginTop: 8 }]}>
+                  Total Akhir Biaya ({jumlahHariMassal} hari): {formatRupiah(totUpah + totTamb)}
+                </Text>
+              );
+            })()}
+
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}
@@ -535,6 +581,32 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
               );
             })}
 
+            <Text style={styles.label}>Biaya Kopi / Rokok / Makan / BBM (Rp, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={massalBiayaTambahan}
+              onChangeText={(t) => setMassalBiayaTambahan(formatInputRibuan(t))}
+              placeholder="Contoh: 35.000"
+              keyboardType="numeric"
+            />
+            <TextInput
+              style={[styles.input, { marginTop: 6 }]}
+              value={massalBiayaKet}
+              onChangeText={setMassalBiayaKet}
+              placeholder="Keterangan: Kopi / Rokok / Makan / BBM"
+            />
+            {(() => {
+              const totUpah = pekerjaList
+                .filter((p) => terpilih[p.id])
+                .reduce((acc, p) => acc + Number((upahKhusus[p.id] ?? "").replace(/\D/g, "") || "0"), 0);
+              const totTamb = Number(massalBiayaTambahan.replace(/\D/g, "") || "0");
+              return (
+                <Text style={[styles.label, { color: "#1B5E20", fontWeight: "700", marginTop: 8 }]}>
+                  Total Akhir Biaya ({jumlahHariMassal} hari): {formatRupiah(totUpah + totTamb)}
+                </Text>
+              );
+            })()}
+
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}
@@ -573,6 +645,32 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
               placeholder="Contoh: 50.000"
               keyboardType="numeric"
             />
+            <Text style={styles.label}>Biaya Kopi / Rokok / Makan / BBM (Rp, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={massalBiayaTambahan}
+              onChangeText={(t) => setMassalBiayaTambahan(formatInputRibuan(t))}
+              placeholder="Contoh: 35.000"
+              keyboardType="numeric"
+            />
+            <TextInput
+              style={[styles.input, { marginTop: 6 }]}
+              value={massalBiayaKet}
+              onChangeText={setMassalBiayaKet}
+              placeholder="Keterangan: Kopi / Rokok / Makan / BBM"
+            />
+            {(() => {
+              const totUpah = pekerjaList
+                .filter((p) => terpilih[p.id])
+                .reduce((acc, p) => acc + Number((upahKhusus[p.id] ?? "").replace(/\D/g, "") || "0"), 0);
+              const totTamb = Number(massalBiayaTambahan.replace(/\D/g, "") || "0");
+              return (
+                <Text style={[styles.label, { color: "#1B5E20", fontWeight: "700", marginTop: 8 }]}>
+                  Total Akhir Biaya ({jumlahHariMassal} hari): {formatRupiah(totUpah + totTamb)}
+                </Text>
+              );
+            })()}
+
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}
@@ -629,6 +727,32 @@ export default function PekerjaScreen({ onBack }: { onBack: () => void }) {
               onChangeText={(t) => setEditUpahStr(formatInputRibuan(t))}
               keyboardType="numeric"
             />
+            <Text style={styles.label}>Biaya Kopi / Rokok / Makan / BBM (Rp, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={massalBiayaTambahan}
+              onChangeText={(t) => setMassalBiayaTambahan(formatInputRibuan(t))}
+              placeholder="Contoh: 35.000"
+              keyboardType="numeric"
+            />
+            <TextInput
+              style={[styles.input, { marginTop: 6 }]}
+              value={massalBiayaKet}
+              onChangeText={setMassalBiayaKet}
+              placeholder="Keterangan: Kopi / Rokok / Makan / BBM"
+            />
+            {(() => {
+              const totUpah = pekerjaList
+                .filter((p) => terpilih[p.id])
+                .reduce((acc, p) => acc + Number((upahKhusus[p.id] ?? "").replace(/\D/g, "") || "0"), 0);
+              const totTamb = Number(massalBiayaTambahan.replace(/\D/g, "") || "0");
+              return (
+                <Text style={[styles.label, { color: "#1B5E20", fontWeight: "700", marginTop: 8 }]}>
+                  Total Akhir Biaya ({jumlahHariMassal} hari): {formatRupiah(totUpah + totTamb)}
+                </Text>
+              );
+            })()}
+
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}
