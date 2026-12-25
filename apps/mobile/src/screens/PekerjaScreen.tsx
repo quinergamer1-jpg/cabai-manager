@@ -14,7 +14,7 @@ import {
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
-import { getErrMsg } from "../lib/utils";
+import { getErrMsg, waLink } from "../lib/utils";
 
 const PILIHAN_UPAH = [30_000, 40_000, 50_000, 55_000] as const;
 
@@ -23,6 +23,7 @@ interface PekerjaRow {
   nama: string | null;
   status: "harian" | "borongan";
   upah_default: number;
+  no_hp: string | null;
 }
 
 interface AbsensiRow {
@@ -45,6 +46,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   // Modal tambah pekerja
   const [showPekerjaModal, setShowPekerjaModal] = useState(false);
   const [namaPekerja, setNamaPekerja] = useState("");
+  const [hpPekerja, setHpPekerja] = useState("");
   const [upahDefaultStr, setUpahDefaultStr] = useState("55.000");
 
   // Filter riwayat absensi
@@ -55,6 +57,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   const [editNama, setEditNama] = useState("");
   const [editStatus, setEditStatus] = useState<"harian" | "borongan">("harian");
   const [editUpahStr, setEditUpahStr] = useState("");
+  const [editHp, setEditHp] = useState("");
 
   // Modal detail pekerja
   const [detailPekerjaTarget, setDetailPekerjaTarget] = useState<PekerjaRow | null>(null);
@@ -73,7 +76,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
 
       const { data: pekData, error: errP } = await supabase
         .from("pekerja")
-        .select("id, nama, status, upah_default")
+        .select("id, nama, status, upah_default, no_hp")
         .eq("siklus_id", aktifId)
         .is("deleted_at", null)
         .order("nama", { ascending: true });
@@ -114,9 +117,11 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         nama: namaPekerja.trim() || `Pekerja ${pekerjaList.length + 1}`,
         status: "harian",
         upah_default: upahDefault,
+        no_hp: hpPekerja.trim() || null,
       });
       if (error) throw error;
       setNamaPekerja("");
+      setHpPekerja("");
       setShowPekerjaModal(false);
       await muatData();
     } catch (e) {
@@ -136,6 +141,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
           nama: editNama.trim() || null,
           status: editStatus,
           upah_default: upah,
+          no_hp: editHp.trim() || null,
         })
         .eq("id", editPekerjaTarget.id);
       if (error) throw error;
@@ -146,13 +152,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     }
   }
 
-  async function buatLinkNotaPekerja(pekerjaId: string, namaPekerja: string | null) {
+  async function buatLinkNotaPekerja(pekerja: PekerjaRow) {
     try {
       // Ambil slip terbaru yang belum TTD, fallback ke slip terakhir
       const { data: slips } = await supabase
         .from("slip_pembayaran")
         .select("token_akses, status_ttd, created_at")
-        .eq("pekerja_id", pekerjaId)
+        .eq("pekerja_id", pekerja.id)
         .is("deleted_at", null)
         .order("created_at", { ascending: false })
         .limit(10);
@@ -166,12 +172,27 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         return;
       }
       const linkNota = `https://quinergamer1-jpg.github.io/cabai-manager/?nota=${slip.token_akses}`;
-      const teks = `Halo ${namaPekerja ?? "Bapak/Ibu"}, ini nota pembayaran upah Anda. Buka link, periksa rincian, lalu tanda tangani sebagai bukti sudah menerima uang: ${linkNota}`;
-      await Linking.openURL(
-        `https://t.me/share/url?url=${encodeURIComponent(linkNota)}&text=${encodeURIComponent(teks)}`,
-      );
+      const teks = `Halo ${pekerja.nama ?? "Bapak/Ibu"}, ini nota pembayaran upah Anda. Buka link, periksa rincian, lalu tanda tangani sebagai bukti sudah menerima uang: ${linkNota}`;
+      const wa = waLink(pekerja.no_hp, teks);
+      const tombol: { text: string; onPress?: () => void; style?: "cancel" }[] = [
+        { text: "Batal", style: "cancel" },
+        {
+          text: "Telegram",
+          onPress: () =>
+            void Linking.openURL(
+              `https://t.me/share/url?url=${encodeURIComponent(linkNota)}&text=${encodeURIComponent(teks)}`,
+            ),
+        },
+      ];
+      if (wa) {
+        tombol.splice(1, 0, {
+          text: "WhatsApp",
+          onPress: () => void Linking.openURL(wa),
+        });
+      }
+      Alert.alert("Kirim Link Nota", `Pilih cara mengirim ke ${pekerja.nama ?? "pekerja"}:`, tombol);
     } catch {
-      Alert.alert("Gagal", "Tidak bisa membuka Telegram share.");
+      Alert.alert("Gagal", "Tidak bisa membuka aplikasi pesan.");
     }
   }
 
@@ -262,6 +283,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                           setEditNama(p.nama ?? "");
                           setEditStatus(p.status);
                           setEditUpahStr(formatInputRibuan(String(p.upah_default)));
+                          setEditHp(p.no_hp ?? "");
                         }}
                       >
                         <Text style={{ color: "#1B5E20", fontWeight: "700" }}>Edit</Text>
@@ -284,7 +306,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                   )}
                   <TouchableOpacity
                     style={[styles.secondaryBtn, { marginTop: 8 }]}
-                    onPress={() => buatLinkNotaPekerja(p.id, p.nama)}
+                    onPress={() => buatLinkNotaPekerja(p)}
                   >
                     <Text style={styles.secondaryBtnText}>Kirim Link Nota Upah</Text>
                   </TouchableOpacity>
@@ -419,6 +441,14 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               onChangeText={(t) => setUpahDefaultStr(formatInputRibuan(t))}
               keyboardType="numeric"
             />
+            <Text style={styles.label}>No. HP / WhatsApp (untuk kirim link nota)</Text>
+            <TextInput
+              style={styles.input}
+              value={hpPekerja}
+              onChangeText={setHpPekerja}
+              placeholder="Contoh: 0812xxxxxxx"
+              keyboardType="phone-pad"
+            />
 
             <View style={styles.rowBtns}>
               <TouchableOpacity
@@ -476,6 +506,14 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               onChangeText={(t) => setEditUpahStr(formatInputRibuan(t))}
               keyboardType="numeric"
             />
+            <Text style={styles.label}>No. HP / WhatsApp</Text>
+            <TextInput
+              style={styles.input}
+              value={editHp}
+              onChangeText={setEditHp}
+              placeholder="Contoh: 0812xxxxxxx"
+              keyboardType="phone-pad"
+            />
 
             <View style={styles.rowBtns}>
               <TouchableOpacity
@@ -507,7 +545,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
             <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
-                onPress={() => detailPekerjaTarget && buatLinkNotaPekerja(detailPekerjaTarget.id, detailPekerjaTarget.nama)}
+                onPress={() => detailPekerjaTarget && buatLinkNotaPekerja(detailPekerjaTarget)}
               >
                 <Text style={styles.primaryBtnText}>Kirim Link Nota Upah</Text>
               </TouchableOpacity>

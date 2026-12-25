@@ -13,7 +13,7 @@ import {
 import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
 
 interface PiutangItem {
   id: string;
@@ -43,6 +43,7 @@ interface UpahItem {
   dibayar_at: string | null;
   slipToken: string | null;
   slipStatusTtd: string | null;
+  pekerjaNoHp: string | null;
 }
 
 interface PiuPart {
@@ -74,7 +75,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [akunList, setAkunList] = useState<AkunDana[]>([]);
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [slipItems, setSlipItems] = useState<UpahItem[] | null>(null);
-  const [slipTersimpan, setSlipTersimpan] = useState<{ token: string; nama: string; total: number } | null>(null);
+  const [slipTersimpan, setSlipTersimpan] = useState<{ token: string; nama: string; total: number; noHp: string | null } | null>(null);
   const [metodeBayar, setMetodeBayar] = useState<"tunai" | "transfer">("tunai");
   const [sumberDana, setSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
   const [talTarget, setTalTarget] = useState<TalanganItem | null>(null);
@@ -114,7 +115,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       // Ambil semua pekerja dari semua siklus
       const { data: pekData } = await supabase
         .from("pekerja")
-        .select("id, nama, siklus_id")
+        .select("id, nama, siklus_id, no_hp")
         .is("deleted_at", null);
       const pekIds = (pekData ?? []).map((p) => p.id);
 
@@ -124,7 +125,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         .select("id, nama")
         .is("ditutup_at", null);
       const siklusMap = new Map((siklusData ?? []).map((s) => [s.id, s.nama ?? "Siklus"]));
-      const pekMap = new Map((pekData ?? []).map((p) => [p.id, { nama: p.nama ?? "Pekerja", siklusId: p.siklus_id }]));
+      const pekMap = new Map((pekData ?? []).map((p) => [p.id, { nama: p.nama ?? "Pekerja", siklusId: p.siklus_id, noHp: p.no_hp ?? null }]));
 
       const [{ data: piuData }, { data: absData }, { data: talData }, { data: slipData }, { data: pelData }] =
         await Promise.all([
@@ -201,6 +202,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             dibayar_at: a.dibayar_at ?? null,
             slipToken: a.slip_pembayaran_id ? (slipMap.get(a.slip_pembayaran_id)?.token ?? null) : null,
             slipStatusTtd: a.slip_pembayaran_id ? (slipMap.get(a.slip_pembayaran_id)?.status ?? null) : null,
+            pekerjaNoHp: pek?.noHp ?? null,
           };
         }),
       );
@@ -386,6 +388,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         token: slipBaru.token_akses,
         nama: targets[0].pekerjaNama,
         total: totalBayar,
+        noHp: targets[0].pekerjaNoHp,
       });
       setTerpilih(new Set());
       setSlipItems(null);
@@ -397,12 +400,24 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     }
   }
 
-  function bagikanLinkNota(token: string, nama: string) {
+  function bagikanLinkNota(token: string, nama: string, noHp: string | null = null) {
     const link = `https://quinergamer1-jpg.github.io/cabai-manager/?nota=${token}`;
     const teks = `Halo ${nama}, ini nota pembayaran upah Anda. Buka link, periksa rincian, lalu tanda tangani sebagai bukti sudah menerima uang: ${link}`;
-    void Linking.openURL(
-      `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(teks)}`,
-    );
+    const wa = waLink(noHp, teks);
+    const tombol: { text: string; onPress?: () => void; style?: "cancel" }[] = [
+      { text: "Batal", style: "cancel" },
+      {
+        text: "Telegram",
+        onPress: () =>
+          void Linking.openURL(
+            `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(teks)}`,
+          ),
+      },
+    ];
+    if (wa) {
+      tombol.splice(1, 0, { text: "WhatsApp", onPress: () => void Linking.openURL(wa) });
+    }
+    Alert.alert("Kirim Link Nota", `Pilih cara mengirim ke ${nama}:`, tombol);
   }
 
   function bukaLunasiTalangan(t: TalanganItem) {
@@ -700,7 +715,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                       </Text>
                     ) : null}
                     {u.slipToken ? (
-                      <TouchableOpacity onPress={() => bagikanLinkNota(u.slipToken!, u.pekerjaNama)}>
+                      <TouchableOpacity onPress={() => bagikanLinkNota(u.slipToken!, u.pekerjaNama, u.pekerjaNoHp)}>
                         <Text style={[styles.muted, { color: "#0088CC", fontWeight: "600" }]}>
                           🔗 {u.slipStatusTtd === "ditandatangani" ? "Lihat/Kirim Ulang Nota" : "Kirim Link Nota ke Pekerja"}
                         </Text>
@@ -978,11 +993,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             <TouchableOpacity
               style={[styles.secondaryBtn, { marginTop: 12, borderColor: "#0088CC" }]}
               onPress={() => {
-                if (slipTersimpan) bagikanLinkNota(slipTersimpan.token, slipTersimpan.nama);
+                if (slipTersimpan) bagikanLinkNota(slipTersimpan.token, slipTersimpan.nama, slipTersimpan.noHp);
               }}
             >
               <Text style={[styles.secondaryBtnText, { color: "#0088CC" }]}>
-                Kirim Link Nota ke HP Pekerja (Telegram)
+                Kirim Link Nota ke HP Pekerja
               </Text>
             </TouchableOpacity>
             <TouchableOpacity

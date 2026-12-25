@@ -33,6 +33,23 @@ export function hitungHst(tanggalMulai: string | null | undefined): number | nul
   return hari >= 0 ? hari : 0;
 }
 
+/** Normalisasi nomor HP ke format internasional tanpa "+" (wa.me). */
+export function normalisasiNoHp(noHp: string | null | undefined): string | null {
+  if (!noHp) return null;
+  let d = noHp.replace(/\D/g, "");
+  if (d.startsWith("0")) d = "62" + d.slice(1);
+  else if (d.startsWith("8")) d = "62" + d;
+  if (d.length < 9 || d.length > 15) return null;
+  return d;
+}
+
+/** URL wa.me dengan pesan terisi — buka WhatsApp, tinggal 1x tap kirim. */
+export function waLink(noHp: string | null | undefined, teks: string): string | null {
+  const num = normalisasiNoHp(noHp);
+  if (!num) return null;
+  return `https://wa.me/${num}?text=${encodeURIComponent(teks)}`;
+}
+
 export function getErrMsg(e: unknown, fallback: string): string {
   if (e instanceof Error && e.message) return e.message;
   if (

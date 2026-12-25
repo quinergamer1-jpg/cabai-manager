@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   StyleSheet,
   Text,
@@ -20,6 +21,7 @@ import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format"
 import { cetakBeritaAcaraPorsi, cetakKuitansiSetoran } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
+import { waLink } from "../lib/utils";
 
 interface SiklusRow {
   id: string;
@@ -35,6 +37,7 @@ interface InvestorRow {
   nama: string;
   status: string;
   catatan: string | null;
+  no_hp: string | null;
   token_read_hash: string | null;
   token_dicabut_at: string | null;
 }
@@ -97,6 +100,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
   const [showInvestorModal, setShowInvestorModal] = useState(false);
   const [namaInvestor, setNamaInvestor] = useState("");
   const [catatanInvestor, setCatatanInvestor] = useState("");
+  const [hpInvestor, setHpInvestor] = useState("");
   const [savingInvestor, setSavingInvestor] = useState(false);
 
   // Modal detail investor
@@ -156,7 +160,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
 
       const { data: invList, error: errInv } = await supabase
         .from("investor")
-        .select("id, nama, status, catatan, token_read_hash, token_dicabut_at")
+        .select("id, nama, status, catatan, no_hp, token_read_hash, token_dicabut_at")
         .eq("siklus_id", aktif.id)
         .is("deleted_at", null)
         .order("created_at", { ascending: true });
@@ -246,6 +250,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           .update({
             nama,
             catatan: catatanInvestor.trim() || null,
+            no_hp: hpInvestor.trim() || null,
             updated_at: new Date().toISOString(),
           })
           .eq("id", editingInvestor.id);
@@ -255,11 +260,13 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           siklus_id: siklus.id,
           nama,
           catatan: catatanInvestor.trim() || null,
+          no_hp: hpInvestor.trim() || null,
         });
         if (err) throw err;
       }
       setNamaInvestor("");
       setCatatanInvestor("");
+      setHpInvestor("");
       setEditingInvestor(null);
       setShowInvestorModal(false);
       await muatData();
@@ -282,8 +289,12 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       const origin =
         typeof window !== "undefined" && window.location?.origin
           ? window.location.origin
-          : "https://illustrious-arithmetic-a8778b.netlify.app";
-      setTautanBaru(`${origin}/?investor_token=${rawToken}`);
+          : "https://quinergamer1-jpg.github.io";
+      const basePath =
+        typeof window !== "undefined" && window.location?.pathname
+          ? window.location.pathname.replace(/\/$/, "")
+          : "/cabai-manager";
+      setTautanBaru(`${origin}${basePath}/?investor_token=${rawToken}`);
       await muatData();
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal membuat tautan investor."));
@@ -647,6 +658,14 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               onChangeText={setCatatanInvestor}
               placeholder="Opsional"
             />
+            <Text style={styles.label}>No. HP / WhatsApp (untuk kirim tautan)</Text>
+            <TextInput
+              style={styles.input}
+              value={hpInvestor}
+              onChangeText={setHpInvestor}
+              placeholder="Contoh: 0812xxxxxxx"
+              keyboardType="phone-pad"
+            />
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}
@@ -874,6 +893,24 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                     <Text style={{ fontSize: 13, color: "#1B5E20" }} selectable>
                       {tautanBaru}
                     </Text>
+                    {(() => {
+                      const url = waLink(
+                        detailInvestor.no_hp,
+                        `Halo ${detailInvestor.nama}, berikut tautan laporan perkembangan budidaya Anda (baca-saja): ${tautanBaru}`
+                      );
+                      return url ? (
+                        <TouchableOpacity
+                          style={[styles.primaryBtn, { marginTop: 8 }]}
+                          onPress={() => void Linking.openURL(url)}
+                        >
+                          <Text style={styles.primaryBtnText}>Kirim via WhatsApp</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text style={[styles.muted, { marginTop: 6, fontSize: 12 }]}>
+                          Isi No. HP investor untuk tombol kirim WhatsApp.
+                        </Text>
+                      );
+                    })()}
                   </View>
                 ) : null}
 
@@ -886,6 +923,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                       setEditingInvestor(target);
                       setNamaInvestor(target.nama);
                       setCatatanInvestor(target.catatan ?? "");
+                      setHpInvestor(target.no_hp ?? "");
                       setShowInvestorModal(true);
                     }}
                   >
