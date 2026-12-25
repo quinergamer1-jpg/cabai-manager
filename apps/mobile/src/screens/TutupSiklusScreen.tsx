@@ -19,7 +19,7 @@ import {
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { cetakLaporanTutupSiklus } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, getPenggunaId } from "../lib/utils";
+import { getErrMsg, getPenggunaId, makeUuid } from "../lib/utils";
 
 interface RingkasanTutup {
   siklusId: string;
@@ -232,6 +232,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       const totalSetoran = data.investorList.reduce((a, i) => a + i.setoran, 0);
       const totalKg = data.rincianPetik.reduce((a, p) => a + p.kg, 0);
 
+      // Bersihkan penutupan lama bila ada (retry setelah gagal di tengah)
+      await supabase.from("penutupan").delete().eq("siklus_id", data.siklusId);
+
       // Simpan rekap penutupan DULU — kalau gagal (mis. migrasi belum jalan),
       // siklus belum dikunci sehingga bisa diulang.
       const { data: pen, error: errPen } = await supabase
@@ -296,6 +299,8 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           setoran,
           porsi_bps: porsiBps,
           hak_anda: modalPorsi + labaPorsi,
+          hak_modal: modalPorsi,
+          hak_laba: labaPorsi,
           modal_kembali: sudah.reduce((a, r) => a + Number(r.pembayaran ?? 0), 0),
           bagian_laba: sudah.reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0),
         };
@@ -303,6 +308,29 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       if (porsiRows.length > 0) {
         const { error: errPorsi } = await supabase.from("penutupan_porsi").insert(porsiRows);
         if (errPorsi) throw errPorsi;
+      }
+
+      // Cadangan resmi ditutup: seluruh saldo keluar dan dialokasikan ke modal & laba.
+      // Idempotent — lewati bila mutasi penutupan sudah pernah tercatat.
+      if (data.saldoCadangan > 0) {
+        const { data: mutCad } = await supabase
+          .from("cadangan_mutasi")
+          .select("id")
+          .eq("siklus_id", data.siklusId)
+          .like("keterangan", "Penutupan siklus%");
+        if (!(mutCad ?? []).length) {
+          const { error: errCad } = await supabase.from("cadangan_mutasi").insert({
+            id: makeUuid(),
+            siklus_id: data.siklusId,
+            tanggal: new Date().toISOString().slice(0, 10),
+            jenis: "keluar",
+            jumlah: data.saldoCadangan,
+            saldo_sesudah: 0,
+            keterangan: "Penutupan siklus — cadangan dialokasikan ke modal & laba",
+            created_by: penggunaId,
+          });
+          if (errCad) throw errCad;
+        }
       }
 
       const { error } = await supabase

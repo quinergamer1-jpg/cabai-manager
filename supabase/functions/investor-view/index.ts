@@ -215,7 +215,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("penutupan_porsi")
-          .select("*")
+          .select("hak_anda, hak_modal, hak_laba, modal_kembali, bagian_laba, modal_terbayar, laba_terbayar, porsi_bps")
           .eq("investor_id", inv.id),
       ),
     ]);
@@ -545,6 +545,17 @@ Deno.serve(async (req) => {
               estimasi_hak_anda: porsiFinal ? Number(porsiFinal.hak_anda) : hakInvestorSendih,
               modal_kembali_anda: porsiFinal ? Number(porsiFinal.modal_kembali) : modalKembaliAnda,
               bagian_laba_anda: porsiFinal ? Number(porsiFinal.bagian_laba) : bagianLabaAnda,
+              sisa_kewajiban_anda: porsiFinal
+                ? Math.max(
+                    0,
+                    Number(porsiFinal.hak_modal ?? 0) +
+                      Number(porsiFinal.hak_laba ?? 0) -
+                      Number(porsiFinal.modal_kembali ?? 0) -
+                      Number(porsiFinal.bagian_laba ?? 0) -
+                      Number(porsiFinal.modal_terbayar ?? 0) -
+                      Number(porsiFinal.laba_terbayar ?? 0),
+                  )
+                : null,
             };
           }
           return {
@@ -574,6 +585,7 @@ Deno.serve(async (req) => {
           estimasi_hak_anda: siklus?.status === "ditutup" ? hakInvestorSendiri : estimasiLabaInvestor,
           modal_kembali_anda: modalKembaliAnda,
           bagian_laba_anda: bagianLabaAnda,
+          sisa_kewajiban_anda: null,
           };
         })(),
       }),

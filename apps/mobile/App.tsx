@@ -22,6 +22,7 @@ import UtangPiutangScreen from "./src/screens/UtangPiutangScreen";
 import StatusDanaScreen from "./src/screens/StatusDanaScreen";
 import GrafikScreen from "./src/screens/GrafikScreen";
 import AkunDanaScreen from "./src/screens/AkunDanaScreen";
+import PenutupanBayarScreen from "./src/screens/PenutupanBayarScreen";
 import { PengingatBell } from "./src/components/PengingatBell";
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
@@ -31,7 +32,7 @@ export default function App() {
   const [memuatSesi, setMemuatSesi] = useState(true);
   const [tab, setTab] = useState<TabKey>("beranda");
   const [subLainnya, setSubLainnya] = useState<
-    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik" | "akun_dana"
+    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik" | "akun_dana" | "penutupan_bayar"
   >(null);
   const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
   const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
@@ -331,6 +332,10 @@ export default function App() {
           <AkunDanaScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
+        {tab === "lainnya" && subLainnya === "penutupan_bayar" && (
+          <PenutupanBayarScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
+        )}
+
         {tab === "lainnya" && subLainnya === null && (
           <View style={styles.stack}>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("status_dana")}>
@@ -353,6 +358,9 @@ export default function App() {
             </TouchableOpacity>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("tutup_siklus")}>
               <Text style={styles.menuCardText}>Tutup siklus</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("penutupan_bayar")}>
+              <Text style={styles.menuCardText}>Pembayaran Penutupan Investor</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("khusus")}>
               <Text style={styles.menuCardText}>Talangan & Kondisi Khusus</Text>

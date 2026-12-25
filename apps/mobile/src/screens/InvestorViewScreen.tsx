@@ -158,6 +158,7 @@ interface InvestorData {
     estimasi_hak_anda: number;
     modal_kembali_anda: number;
     bagian_laba_anda: number;
+    sisa_kewajiban_anda?: number | null;
   };
 }
 
@@ -470,6 +471,18 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             {formatRupiah(data.penutupan.estimasi_hak_anda)}
             {data.penutupan.status_siklus === "ditutup" ? " (final)" : " (estimasi)"}
           </Text>
+          {data.penutupan.sisa_kewajiban_anda != null &&
+          data.penutupan.sisa_kewajiban_anda > 0 ? (
+            <Text style={[styles.muted, { fontWeight: "700", color: "#C62828" }]}>
+              💸 Sisa kewajiban yang akan dibayarkan ke Anda:{" "}
+              {formatRupiah(data.penutupan.sisa_kewajiban_anda)}
+            </Text>
+          ) : null}
+          {data.penutupan.sisa_kewajiban_anda === 0 ? (
+            <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+              ✅ Kewajiban penutupan Anda sudah lunas.
+            </Text>
+          ) : null}
           <Text style={[styles.muted, { fontSize: 12 }]}>
             Nilai sisa pupuk/obat/aset: estimasi disusutkan 20% (dihitung 80%), atau dijual ke
             Pengelola dengan harga negosiasi — masuk kas akhir, menutup modal dulu, sisanya dibagi
