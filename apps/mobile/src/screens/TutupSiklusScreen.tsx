@@ -34,6 +34,9 @@ interface RingkasanTutup {
   totalBeli: number;
   totalKeluar: number;
   totalOmzet: number;
+  asetNilai: number;
+  batasStatusDana: string;
+  totalModalKembaliPeriode: number;
   rincianBeli: Array<{ tanggal: string; supplier: string | null; total: number }>;
   rincianKeluar: Array<{ tanggal: string; kategori: string; barang_jasa: string; total: number }>;
   rincianPetik: Array<{ tanggal: string; kg: number; omzet: number }>;
@@ -41,6 +44,7 @@ interface RingkasanTutup {
   rincianUpah: Array<{ nama: string; upah: number; terbayar: number; sisa: number }>;
   piutangList: Array<{ pembeli: string; jumlah: number; jatuh_tempo: string | null }>;
   talanganList: Array<{ pemberi: string; jumlah: number; tujuan: string }>;
+  investorList: Array<{ id: string; nama: string; setoran: number }>;
 }
 
 export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
@@ -58,11 +62,11 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      let s: { id: string; nama: string; kebutuhan_modal: number } | null = null;
+      let s: { id: string; nama: string; kebutuhan_modal: number; aset_nilai: number; batas_status_dana: string } | null = null;
       if (siklusIdProp) {
         const { data: siklusList } = await supabase
           .from("siklus")
-          .select("id, nama, kebutuhan_modal")
+          .select("id, nama, kebutuhan_modal, aset_nilai, batas_status_dana")
           .eq("id", siklusIdProp)
           .is("ditutup_at", null)
           .limit(1);
@@ -71,7 +75,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       if (!s) {
         const { data: siklusList } = await supabase
           .from("siklus")
-          .select("id, nama, kebutuhan_modal")
+          .select("id, nama, kebutuhan_modal, aset_nilai, batas_status_dana")
           .is("ditutup_at", null)
           .order("created_at", { ascending: false })
           .limit(1);
@@ -98,7 +102,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           .limit(1),
         supabase
           .from("periode")
-          .select("laba_periode, sisa_modal")
+          .select("laba_periode, sisa_modal, pengembalian_modal")
           .eq("siklus_id", s.id)
           .order("nomor", { ascending: false }),
         supabase.from("pembelian").select("tanggal, supplier, total").eq("siklus_id", s.id).order("tanggal"),
@@ -139,6 +143,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       });
 
       const totalLabaPeriode = (per ?? []).reduce((a, r) => a + Number(r.laba_periode), 0);
+      const totalModalKembaliPeriode = (per ?? []).reduce((a, r) => a + Number(r.pengembalian_modal ?? 0), 0);
       const sisaModalSebelum = per?.[0] ? Number(per[0].sisa_modal) : Number(s.kebutuhan_modal);
 
       setData({
@@ -154,6 +159,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         totalBeli: (beli ?? []).reduce((a, r) => a + Number(r.total), 0),
         totalKeluar: (keluar ?? []).reduce((a, r) => a + Number(r.total), 0),
         totalOmzet: (petik ?? []).reduce((a, r) => a + Number(r.omzet ?? 0), 0),
+        asetNilai: Number(s.aset_nilai ?? 0),
+        batasStatusDana: s.batas_status_dana,
+        totalModalKembaliPeriode,
         rincianBeli: (beli ?? []).map((b) => ({ tanggal: b.tanggal, supplier: b.supplier, total: Number(b.total) })),
         rincianKeluar: (keluar ?? []).map((k) => ({ tanggal: k.tanggal, kategori: k.kategori, barang_jasa: k.barang_jasa, total: Number(k.total) })),
         rincianPetik: (petik ?? []).map((p) => ({ tanggal: p.tanggal, kg: Number(p.kg), omzet: Number(p.omzet ?? 0) })),
@@ -173,6 +181,13 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           jumlah: Number(t.jumlah),
           tujuan: t.tujuan,
         })),
+        investorList: (inv ?? []).map((i) => ({
+          id: i.id,
+          nama: i.nama ?? "Investor",
+          setoran: (setoran ?? [])
+            .filter((st) => st.investor_id === i.id)
+            .reduce((a, st) => a + Number(st.jumlah), 0),
+        })),
       });
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data tutup siklus."));
@@ -190,15 +205,106 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
+      // --- Hitung hasil final (sama dengan tampilan langkah 4-5) ---
       const estimasiStok = Number(estimasiStokStr.replace(/\D/g, "") || "0");
       const hargaJual = Number(hargaJualStr.replace(/\D/g, "") || "0");
-      const nilaiSusutStok = estimasiStok > 0 ? hitungNilaiStokAkhir(estimasiStok) : 0;
       const nilaiStok =
         keputusanStok === "bagi_hasil"
-          ? nilaiSusutStok
+          ? estimasiStok > 0
+            ? hitungNilaiStokAkhir(estimasiStok)
+            : 0
           : keputusanStok === "jual_pengelola"
             ? hargaJual
             : 0;
+      const cadanganUntukModal = Math.min(data.saldoCadangan, data.sisaModalSebelum);
+      const cadanganSisa = data.saldoCadangan - cadanganUntukModal;
+      const sisaModalSetelahCadangan = data.sisaModalSebelum - cadanganUntukModal;
+      const alokasiStok = hitungAlokasiStokAkhir(nilaiStok, sisaModalSetelahCadangan);
+      const sisaModalAkhir = sisaModalSetelahCadangan - alokasiStok.untukModal;
+      const labaBersih =
+        sisaModalAkhir === 0
+          ? data.totalLabaPeriode + cadanganSisa + alokasiStok.untukLaba
+          : 0;
+      const hakInvestorTotal = Math.round(
+        (labaBersih * DEFAULT_PEMBAGIAN_PEMILIK_BPS) / BASIS_PERSEN,
+      );
+      const hakPengelolaTotal = labaBersih - hakInvestorTotal;
+      const totalSetoran = data.investorList.reduce((a, i) => a + i.setoran, 0);
+      const totalKg = data.rincianPetik.reduce((a, p) => a + p.kg, 0);
+
+      // Simpan rekap penutupan DULU — kalau gagal (mis. migrasi belum jalan),
+      // siklus belum dikunci sehingga bisa diulang.
+      const { data: pen, error: errPen } = await supabase
+        .from("penutupan")
+        .insert({
+          siklus_id: data.siklusId,
+          oleh: penggunaId,
+          total_modal: totalSetoran,
+          total_beli: data.totalBeli,
+          total_keluar: data.totalKeluar,
+          total_omzet: data.totalOmzet,
+          total_kg: totalKg,
+          saldo_cadangan: data.saldoCadangan,
+          cadangan_untuk_modal: cadanganUntukModal,
+          cadangan_sisa: cadanganSisa,
+          sisa_modal_sebelum: data.sisaModalSebelum,
+          sisa_modal_akhir: sisaModalAkhir,
+          stok_keputusan: keputusanStok,
+          stok_estimasi: estimasiStok > 0 ? estimasiStok : null,
+          stok_nilai: nilaiStok > 0 ? nilaiStok : null,
+          stok_untuk_modal: alokasiStok.untukModal,
+          stok_untuk_laba: alokasiStok.untukLaba,
+          total_laba_periode: data.totalLabaPeriode,
+          laba_bersih: labaBersih,
+          hak_investor_total: hakInvestorTotal,
+          hak_pengelola_total: hakPengelolaTotal,
+          keputusan_piutang: keputusanPiutang,
+          keputusan_upah: keputusanUpah,
+          keputusan_talangan: keputusanTalangan,
+        })
+        .select("id")
+        .single();
+      if (errPen) throw errPen;
+
+      // Porsi per investor (sama dengan logika link investor)
+      const hariIni = new Date().toISOString().slice(0, 10);
+      const sementara = hariIni < data.batasStatusDana;
+      const modalDasar = sementara
+        ? data.kebutuhanModal
+        : data.asetNilai + totalSetoran;
+      const modalKembaliTotal =
+        data.totalModalKembaliPeriode + cadanganUntukModal + alokasiStok.untukModal;
+      const invIds = data.investorList.map((i) => i.id);
+      const { data: pbagi } = invIds.length
+        ? await supabase
+            .from("periode_bagian")
+            .select("investor_id, pembayaran, bagian_laba")
+            .in("investor_id", invIds)
+        : { data: [] };
+      const porsiRows = data.investorList.map((inv) => {
+        const setoran = inv.setoran;
+        const porsiBps =
+          modalDasar > 0 ? Math.round((setoran * 10000) / modalDasar) : 0;
+        const labaPorsi = Math.round((hakInvestorTotal * porsiBps) / 10000);
+        const modalPorsi =
+          totalSetoran > 0 ? Math.round((modalKembaliTotal * setoran) / totalSetoran) : 0;
+        const sudah = (pbagi ?? []).filter((r) => r.investor_id === inv.id);
+        return {
+          penutupan_id: pen!.id,
+          investor_id: inv.id,
+          investor_nama: inv.nama,
+          setoran,
+          porsi_bps: porsiBps,
+          hak_anda: modalPorsi + labaPorsi,
+          modal_kembali: sudah.reduce((a, r) => a + Number(r.pembayaran ?? 0), 0),
+          bagian_laba: sudah.reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0),
+        };
+      });
+      if (porsiRows.length > 0) {
+        const { error: errPorsi } = await supabase.from("penutupan_porsi").insert(porsiRows);
+        if (errPorsi) throw errPorsi;
+      }
+
       const { error } = await supabase
         .from("siklus")
         .update({

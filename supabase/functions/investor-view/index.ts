@@ -110,6 +110,8 @@ Deno.serve(async (req) => {
       pbagiRows,
       cadMutRows,
       pbbRows,
+      penRow,
+      porsiRow,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
       safe(supabase.from("kas_masuk").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
@@ -202,6 +204,19 @@ Deno.serve(async (req) => {
           .select("akun_id, jumlah, tanggal, sumber_dana")
           .eq("siklus_id", inv.siklus_id)
           .is("deleted_at", null),
+      ),
+      safe(
+        supabase
+          .from("penutupan")
+          .select("*")
+          .eq("siklus_id", inv.siklus_id)
+          .maybeSingle(),
+      ),
+      safe(
+        supabase
+          .from("penutupan_porsi")
+          .select("*")
+          .eq("investor_id", inv.id),
       ),
     ]);
 
@@ -498,8 +513,43 @@ Deno.serve(async (req) => {
         },
         analisis,
         grafik: { kas_per_bulan: kasPerBulan, petikan_per_grade: petikanPerGrade },
-        penutupan: {
+        penutupan: (() => {
+          // Data final tersimpan (Fase B): utamakan penutupan + penutupan_porsi
+          const penFinal = Array.isArray(penRow) ? null : penRow;
+          if (penFinal) {
+            const porsiFinal = ((porsiRow as any[]) ?? [])[0];
+            return {
+              status_siklus: "ditutup",
+              final: true,
+              total_modal: Number(penFinal.total_modal ?? 0),
+              total_beli: Number(penFinal.total_beli ?? 0),
+              total_keluar: Number(penFinal.total_keluar ?? 0),
+              total_omzet: Number(penFinal.total_omzet ?? 0),
+              total_kg: Number(penFinal.total_kg ?? 0),
+              saldo_cadangan: Number(penFinal.saldo_cadangan ?? 0),
+              cadangan_untuk_modal: Number(penFinal.cadangan_untuk_modal ?? 0),
+              cadangan_sisa: Number(penFinal.cadangan_sisa ?? 0),
+              sisa_modal_sebelum: Number(penFinal.sisa_modal_sebelum ?? 0),
+              sisa_modal_akhir: Number(penFinal.sisa_modal_akhir ?? 0),
+              stok_keputusan: penFinal.stok_keputusan ?? null,
+              stok_estimasi: penFinal.stok_estimasi != null ? Number(penFinal.stok_estimasi) : null,
+              stok_nilai: penFinal.stok_nilai != null ? Number(penFinal.stok_nilai) : null,
+              stok_untuk_modal: Number(penFinal.stok_untuk_modal ?? 0),
+              stok_untuk_laba: Number(penFinal.stok_untuk_laba ?? 0),
+              modal_kembali: Number(penFinal.sisa_modal_sebelum ?? 0) - Number(penFinal.sisa_modal_akhir ?? 0),
+              total_laba_periode: Number(penFinal.total_laba_periode ?? 0),
+              laba_bersih: Number(penFinal.laba_bersih ?? 0),
+              hak_investor_total: Number(penFinal.hak_investor_total ?? 0),
+              hak_pengelola_total: Number(penFinal.hak_pengelola_total ?? 0),
+              porsi_bps: porsiFinal ? Number(porsiFinal.porsi_bps) : porsiBps,
+              estimasi_hak_anda: porsiFinal ? Number(porsiFinal.hak_anda) : hakInvestorSendih,
+              modal_kembali_anda: porsiFinal ? Number(porsiFinal.modal_kembali) : modalKembaliAnda,
+              bagian_laba_anda: porsiFinal ? Number(porsiFinal.bagian_laba) : bagianLabaAnda,
+            };
+          }
+          return {
           status_siklus: siklus?.status ?? "berjalan",
+          final: false,
           total_modal: totalSetoranSemua,
           total_beli: totalBeli,
           total_keluar: totalKeluar,
@@ -524,7 +574,8 @@ Deno.serve(async (req) => {
           estimasi_hak_anda: siklus?.status === "ditutup" ? hakInvestorSendiri : estimasiLabaInvestor,
           modal_kembali_anda: modalKembaliAnda,
           bagian_laba_anda: bagianLabaAnda,
-        },
+          };
+        })(),
       }),
       { status: 200, headers: CORS },
     );

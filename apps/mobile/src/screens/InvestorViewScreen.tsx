@@ -133,6 +133,7 @@ interface InvestorData {
   };
   penutupan?: {
     status_siklus: string;
+    final?: boolean;
     total_modal: number;
     total_beli: number;
     total_keluar: number;
