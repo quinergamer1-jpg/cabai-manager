@@ -18,9 +18,9 @@ Dokumen ini merangkum seluruh catatan, keluhan, dan permintaan peningkatan fitur
 ---
 
 ## Grup C — Tutup Siklus, Dana Pemeliharaan, & PDF (`TutupSiklusScreen.tsx`, `lib/cetak.ts`, `packages/core`)
-- [ ] **C1. Pembagian sisa dana pemeliharaan**: Saat tutup siklus, sediakan pengaturan pembagian sisa dana pemeliharaan ke pengelola/investor sesuai porsinya (sesuai MoU).
-- [ ] **C2. Perbaiki tombol Tutup Siklus & feedback kondisi**: Pastikan tombol Tutup Siklus bisa diklik dengan feedback/alasan yang jelas sesuai kondisi siklus, serta verifikasi ulang rumus hitungannya.
-- [ ] **C3. Kunci siklus, Double Check, & PDF lengkap**: Tambahkan *double check* sebelum kunci siklus, dan pastikan PDF lampiran berisi rincian lengkap (karyawan, pupuk, obat, biaya lainnya, petikan, dan pembagian hasil).
+- [x] **C1. Pembagian sisa dana pemeliharaan**: Saat tutup siklus, sediakan pengaturan pembagian sisa dana pemeliharaan ke pengelola/investor sesuai porsinya (sesuai MoU).
+- [x] **C2. Perbaiki tombol Tutup Siklus & feedback kondisi**: Pastikan tombol Tutup Siklus bisa diklik dengan feedback/alasan yang jelas sesuai kondisi siklus, serta verifikasi ulang rumus hitungannya.
+- [x] **C3. Kunci siklus, Double Check, & PDF lengkap**: Tambahkan *double check* sebelum kunci siklus, dan pastikan PDF lampiran berisi rincian lengkap (karyawan, pupuk, obat, biaya lainnya, petikan, dan pembagian hasil).
 
 ---
 

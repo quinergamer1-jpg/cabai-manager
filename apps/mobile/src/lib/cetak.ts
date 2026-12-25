@@ -101,3 +101,65 @@ export function cetakBeritaAcaraPorsi(params: {
   `;
   bukaPrintHtml(`Berita Acara - ${params.siklusNama}`, html);
 }
+
+export function cetakLaporanTutupSiklus(params: {
+  siklusNama: string;
+  tanggalTutup: string;
+  totalModal: number;
+  totalBeli: number;
+  totalKeluar: number;
+  totalOmzet: number;
+  saldoCadangan: number;
+  cadanganUntukModal: number;
+  cadanganSisa: number;
+  labaBersih: number;
+  hakPengelola: number;
+  hakInvestor: number;
+  rincianBeli: Array<{ tanggal: string; supplier: string | null; total: number }>;
+  rincianKeluar: Array<{ tanggal: string; kategori: string; barang_jasa: string; total: number }>;
+  rincianPetik: Array<{ tanggal: string; kg: number; omzet: number }>;
+}) {
+  const rowBeli = params.rincianBeli
+    .map(
+      (b) =>
+        `<tr><td>${b.tanggal}</td><td>${b.supplier ?? "Umum"}</td><td style="text-align:right">${formatRupiah(b.total)}</td></tr>`,
+    )
+    .join("");
+  const rowKeluar = params.rincianKeluar
+    .map(
+      (k) =>
+        `<tr><td>${k.tanggal}</td><td>${k.kategori} - ${k.barang_jasa}</td><td style="text-align:right">${formatRupiah(k.total)}</td></tr>`,
+    )
+    .join("");
+  const rowPetik = params.rincianPetik
+    .map(
+      (p) =>
+        `<tr><td>${p.tanggal}</td><td>${p.kg} kg</td><td style="text-align:right">${formatRupiah(p.omzet)}</td></tr>`,
+    )
+    .join("");
+
+  const html = `
+    <h1>LAPORAN PENUTUPAN SIKLUS</h1>
+    <div class="meta">Siklus: <b>${params.siklusNama}</b> · Tanggal Tutup: <b>${params.tanggalTutup}</b></div>
+    <div class="box">
+      <div>Total Modal Disetor: <b>${formatRupiah(params.totalModal)}</b></div>
+      <div>Total Pembelian (Pupuk/Obat/dll): <b>${formatRupiah(params.totalBeli)}</b></div>
+      <div>Total Pengeluaran (Tenaga Kerja/Ops): <b>${formatRupiah(params.totalKeluar)}</b></div>
+      <div>Total Omzet Panen: <b>${formatRupiah(params.totalOmzet)}</b></div>
+      <div>Sisa Dana Pemeliharaan: <b>${formatRupiah(params.saldoCadangan)}</b> (Untuk Modal: ${formatRupiah(params.cadanganUntukModal)}, Sisa ke Laba: ${formatRupiah(params.cadanganSisa)})</div>
+      <div>Laba Bersih Akhir: <b>${formatRupiah(params.labaBersih)}</b></div>
+      <div>Hak Pengelola (40%): <b>${formatRupiah(params.hakPengelola)}</b> · Hak Investor (60%): <b>${formatRupiah(params.hakInvestor)}</b></div>
+    </div>
+    <h3>Lampiran Pembelian</h3>
+    <table><thead><tr><th>Tanggal</th><th>Toko</th><th>Total</th></tr></thead><tbody>${rowBeli || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
+    <h3>Lampiran Pengeluaran & Tenaga Kerja</h3>
+    <table><thead><tr><th>Tanggal</th><th>Keterangan</th><th>Total</th></tr></thead><tbody>${rowKeluar || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
+    <h3>Lampiran Panen / Petikan</h3>
+    <table><thead><tr><th>Tanggal</th><th>Berat</th><th>Omzet</th></tr></thead><tbody>${rowPetik || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
+    <div class="ttd">
+      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+      <div class="ttd-box">Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
+    </div>
+  `;
+  bukaPrintHtml(`Laporan Tutup Siklus - ${params.siklusNama}`, html);
+}
