@@ -190,18 +190,14 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
 
       const totalBayar = targets.reduce((acc, t) => acc + t.upah, 0);
       if (totalBayar > 0) {
-        const { data: siklusAktif } = await supabase
-          .from("siklus")
-          .select("id")
-          .eq("status", "aktif")
-          .limit(1);
-        const aktifSiklusId = siklusAktif?.[0]?.id;
-        if (aktifSiklusId) {
+        // Gunakan siklusId dari target pertama (pekerja bisa lintas siklus)
+        const siklusIdTarget = targets[0].siklusId;
+        if (siklusIdTarget) {
           const { data: userData } = await supabase.auth.getUser();
           const namaPekerja = targets[0].pekerjaNama;
           const { error: errPeng } = await supabase.from("pengeluaran").insert({
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            siklus_id: aktifSiklusId,
+            siklus_id: siklusIdTarget,
             tanggal: new Date().toISOString().slice(0, 10),
             kategori: "tenaga_kerja",
             barang_jasa: `Pelunasan Upah ${namaPekerja} (${targets.length} catatan, ${metodeBayar.toUpperCase()})`,
