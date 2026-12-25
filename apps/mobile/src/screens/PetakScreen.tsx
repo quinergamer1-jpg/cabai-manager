@@ -12,6 +12,7 @@ import {
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg } from "../lib/utils";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 interface PetakRow {
   id: string;
@@ -76,8 +77,12 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
       return;
     }
 
-    setSaving(true);
-    try {
+    konfirmasiSimpan(
+      editing ? "Simpan Perubahan Petak" : "Tambah Petak/Lahan",
+      `Nama: ${trimmed}${luasNum ? `\nLuas: ${luasNum} m²` : "\nLuas: belum diisi"}`,
+      async () => {
+        setSaving(true);
+        try {
       if (editing) {
         const { error } = await supabase
           .from("petak")
@@ -92,16 +97,18 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
         });
         if (error) throw error;
       }
-      setEditing(null);
-      setNama("");
-      setLuasStr("");
-      setShowModal(false);
-      await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan petak/lahan."));
-    } finally {
-      setSaving(false);
-    }
+          setEditing(null);
+          setNama("");
+          setLuasStr("");
+          setShowModal(false);
+          await muatData();
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan petak/lahan."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
   }
 
   return (

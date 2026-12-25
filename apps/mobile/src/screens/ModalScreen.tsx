@@ -22,6 +22,7 @@ import { cetakBeritaAcaraPorsi, cetakKuitansiSetoran } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { waLink } from "../lib/utils";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 interface SiklusRow {
   id: string;
@@ -203,9 +204,13 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       setSiklusError("Nama siklus dan kebutuhan modal wajib diisi.");
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
+    konfirmasiSimpan(
+      editingSiklus ? "Simpan Perubahan Siklus" : "Simpan Siklus Baru",
+      `Nama: ${nama}\nKebutuhan modal: ${formatRupiah(kebutuhanModal)}\nAset: ${formatRupiah(asetNilai)}\nMulai: ${tanggalMulai}`,
+      async () => {
+        setLoading(true);
+        setError(null);
+        try {
       if (siklus && editingSiklus) {
         const { error: err } = await supabase
           .from("siklus")
@@ -226,13 +231,15 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         });
         if (err) throw err;
       }
-      setSiklusNamaBaru("");
-      setShowSiklusModal(false);
-      await muatData();
-    } catch (e) {
-      setSiklusError(getErrMsg(e, "Gagal menyimpan siklus."));
-      setLoading(false);
-    }
+          setSiklusNamaBaru("");
+          setShowSiklusModal(false);
+          await muatData();
+        } catch (e) {
+          setSiklusError(getErrMsg(e, "Gagal menyimpan siklus."));
+          setLoading(false);
+        }
+      },
+    );
   }
 
   async function simpanInvestor() {
@@ -243,8 +250,12 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       return;
     }
 
-    setSavingInvestor(true);
-    try {
+    konfirmasiSimpan(
+      editingInvestor ? "Simpan Perubahan Investor" : "Tambah Investor Baru",
+      `Nama: ${nama}${hpInvestor.trim() ? `\nNo. HP: ${hpInvestor.trim()}` : ""}${catatanInvestor.trim() ? `\nCatatan: ${catatanInvestor.trim()}` : ""}`,
+      async () => {
+        setSavingInvestor(true);
+        try {
       if (editingInvestor) {
         const { error: err } = await supabase
           .from("investor")
@@ -265,20 +276,26 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         });
         if (err) throw err;
       }
-      setNamaInvestor("");
-      setCatatanInvestor("");
-      setHpInvestor("");
-      setEditingInvestor(null);
-      setShowInvestorModal(false);
-      await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan investor."));
-    } finally {
-      setSavingInvestor(false);
-    }
+          setNamaInvestor("");
+          setCatatanInvestor("");
+          setHpInvestor("");
+          setEditingInvestor(null);
+          setShowInvestorModal(false);
+          await muatData();
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan investor."));
+        } finally {
+          setSavingInvestor(false);
+        }
+      },
+    );
   }
 
   async function buatTautanInvestor(inv: InvestorRow) {
+    konfirmasiSimpan(
+      "Buat Tautan Akses Investor",
+      `Investor: ${inv.nama}\nLink read-only baru akan dibuat. Link lama (bila ada) tetap aktif sampai dicabut.`,
+      async () => {
     try {
       const rawToken = `inv_${makeUuid().replace(/-/g, "")}`;
       const hash = await sha256Hex(rawToken);
@@ -300,9 +317,15 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal membuat tautan investor."));
     }
+      },
+    );
   }
 
   async function cabutTautanInvestor(inv: InvestorRow) {
+    konfirmasiSimpan(
+      "Cabut Tautan Investor",
+      `Investor: ${inv.nama}\nLink akses yang sudah dibagikan akan langsung tidak bisa dibuka lagi.`,
+      async () => {
     try {
       const { error: err } = await supabase
         .from("investor")
@@ -315,6 +338,8 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal mencabut tautan."));
     }
+      },
+    );
   }
 
   function konfirmasiHapusInvestor(inv: InvestorRow) {
@@ -368,8 +393,14 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       return;
     }
 
-    setSavingSetoran(true);
-    try {
+    const invNama = investors.find((i) => i.id === selectedInvestorId)?.nama ?? "Investor";
+    const akunNama = akunList.find((a) => a.id === akunId)?.nama ?? "-";
+    konfirmasiSimpan(
+      "Catat Setoran Investor",
+      `Investor: ${invNama}\nJumlah: ${formatRupiah(jumlah)}\nTahap: ${tahap}\nTanggal: ${tanggalSetor.trim() || todayIso()}\nCara bayar: ${caraBayar === "transfer" ? "Transfer" : "Tunai"}\nAkun: ${akunNama}`,
+      async () => {
+        setSavingSetoran(true);
+        try {
       const { error: err } = await supabase.from("setoran").insert({
         id: makeUuid(),
         investor_id: selectedInvestorId,
@@ -381,15 +412,17 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         bukti_ref: buktiRef.trim() || null,
       });
       if (err) throw err;
-      setJumlahStr("");
-      setBuktiRef("");
-      setShowSetoranModal(false);
-      await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", e instanceof Error ? e.message : "Gagal mencatat setoran.");
-    } finally {
-      setSavingSetoran(false);
-    }
+          setJumlahStr("");
+          setBuktiRef("");
+          setShowSetoranModal(false);
+          await muatData();
+        } catch (e) {
+          Alert.alert("Gagal", e instanceof Error ? e.message : "Gagal mencatat setoran.");
+        } finally {
+          setSavingSetoran(false);
+        }
+      },
+    );
   }
 
   if (loading) {

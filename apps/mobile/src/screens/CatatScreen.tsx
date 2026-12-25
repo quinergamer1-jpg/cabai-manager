@@ -20,6 +20,7 @@ import {
 } from "@cabai/core";
 import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
@@ -90,7 +91,15 @@ interface MixItem {
   volumeAir: number | null;
 }
 
-export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { onBukaPetak?: () => void; siklusId?: string | null }) {
+export default function CatatScreen({
+  onBukaPetak,
+  onBukaAkunDana,
+  siklusId: siklusIdProp,
+}: {
+  onBukaPetak?: () => void;
+  onBukaAkunDana?: () => void;
+  siklusId?: string | null;
+}) {
   const [loading, setLoading] = useState(true);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [siklusNama, setSiklusNama] = useState("");
@@ -106,6 +115,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const [petakList, setPetakList] = useState<PetakRow[]>([]);
   const [pekerjaList, setPekerjaList] = useState<PetakRow[]>([]);
   const [stokMap, setStokMap] = useState<Record<string, number>>({});
+  const [stokDetail, setStokDetail] = useState<Record<string, { masuk: number; keluar: number }>>({});
   const [petikanList, setPetikanList] = useState<PetikanRow[]>([]);
   const [piutangList, setPiutangList] = useState<PiutangRow[]>([]);
   const [aplikasiList, setAplikasiList] = useState<AplikasiRow[]>([]);
@@ -293,11 +303,14 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
         keluarMap[a.produk_id] = (keluarMap[a.produk_id] ?? 0) + Number(a.jumlah_habis);
       }
       const nextStok: Record<string, number> = {};
+      const nextDetail: Record<string, { masuk: number; keluar: number }> = {};
       for (const p of prodData ?? []) {
         nextStok[p.id] = hitungStokProduk(masukMap[p.id] ?? 0, keluarMap[p.id] ?? 0);
+        nextDetail[p.id] = { masuk: masukMap[p.id] ?? 0, keluar: keluarMap[p.id] ?? 0 };
       }
 
       setStokMap(nextStok);
+      setStokDetail(nextDetail);
       fetchAkunDana()
         .then(setAkunList)
         .catch(() => setAkunList([]));
@@ -787,8 +800,31 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
     return { akun_id: pengAkunId ?? akunDefault(pengMetode), metode: pengMetode };
   }
 
+  function akunUntukMetode(metode: "tunai" | "transfer"): AkunDana[] {
+    return akunList.filter((a) =>
+      metode === "tunai" ? a.jenis === "kas" : a.jenis === "bank" || a.jenis === "ewallet",
+    );
+  }
+
   function renderAkunPicker() {
-    if (akunList.length === 0) return null;
+    const kandidat = akunUntukMetode(pengMetode);
+    if (kandidat.length === 0) {
+      return (
+        <View style={{ marginTop: 8 }}>
+          <Text style={styles.label}>Bayar dari Akun (opsional)</Text>
+          <Text style={styles.muted}>
+            {pengMetode === "tunai"
+              ? "Belum ada akun Kas Tunai — kas pengelola tetap bisa dipakai tanpa rekening."
+              : "Belum ada rekening Bank/E-Wallet terdaftar."}
+          </Text>
+          {onBukaAkunDana ? (
+            <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 6 }]} onPress={onBukaAkunDana}>
+              <Text style={styles.secondaryBtnText}>＋ Tambah Akun Dana</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      );
+    }
     return (
       <View style={{ marginTop: 8 }}>
         <Text style={styles.label}>Bayar dari Akun (opsional)</Text>
@@ -809,7 +845,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           ))}
         </View>
         <View style={styles.chipRow}>
-          {akunList.map((a) => (
+          {kandidat.map((a) => (
             <TouchableOpacity
               key={a.id}
               style={[styles.chip, pengAkunId === a.id && styles.chipActive]}
@@ -864,6 +900,13 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       Alert.alert("Validasi", `Total melebihi sisa tagihan (${formatRupiah(sisa)}).`);
       return;
     }
+    const ringkasanBayar = parts
+      .map((p) => `${formatRupiah(p.jumlah)} via ${p.metode}${p.akunId ? ` · ${akunList.find((a) => a.id === p.akunId)?.nama ?? "-"}` : ""}`)
+      .join("\n");
+    konfirmasiSimpan(
+      `Pelunasan Piutang — ${piuBayar.pembeli}`,
+      `Tagihan: ${formatRupiah(piuBayar.jumlah)} · Terbayar: ${formatRupiah(piuBayar.terbayar)} · Sisa: ${formatRupiah(sisa)}\n\nPembayaran:\n${ringkasanBayar}\n\nTotal dibayar: ${formatRupiah(totalBayar)}${sisa - totalBayar <= 0 ? "\n→ Status jadi LUNAS" : `\n→ Sisa setelah ini: ${formatRupiah(sisa - totalBayar)}`}`,
+      async () => {
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -914,6 +957,8 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
     } finally {
       setSaving(false);
     }
+      },
+    );
   }
 
   async function simpanPengamatan() {
@@ -1072,6 +1117,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       Alert.alert("Validasi", "Nama produk wajib diisi.");
       return;
     }
+    konfirmasiSimpan(
+      "Simpan Perubahan Produk",
+      `Nama: ${selectedProduk.nama} → ${nama}\nSatuan: ${editProdSatuan.trim() || "pcs"}\nJenis: ${editProdJenis}`,
+      async () => {
     setSaving(true);
     try {
       const { error } = await supabase
@@ -1091,6 +1140,8 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
     } finally {
       setSaving(false);
     }
+      },
+    );
   }
 
   async function simpanKoreksiStok() {
@@ -1114,6 +1165,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
       return;
     }
 
+    konfirmasiSimpan(
+      "Koreksi Stok Produk",
+      `${selectedProduk.nama}: ${stokSaatIni} → ${stokBaru} ${selectedProduk.satuan_default} (selisih ${selisih > 0 ? "+" : ""}${selisih})\nAlasan: ${alasan}`,
+      async () => {
     setSaving(true);
     try {
       if (selisih > 0) {
@@ -1152,6 +1207,8 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
     } finally {
       setSaving(false);
     }
+      },
+    );
   }
 
   if (loading) {
@@ -1611,7 +1668,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                 </TouchableOpacity>
               ))}
             </View>
-            {beliSumber === "kas" && akunList.length > 0 ? (
+            {beliSumber === "kas" ? (
               <>
                 <Text style={styles.label}>Bayar dari Akun</Text>
                 <View style={styles.chipRow}>
@@ -1630,19 +1687,37 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                     </TouchableOpacity>
                   ))}
                 </View>
-                <View style={styles.chipRow}>
-                  {akunList.map((a) => (
-                    <TouchableOpacity
-                      key={a.id}
-                      style={[styles.chip, beliAkunId === a.id && styles.chipActive]}
-                      onPress={() => setBeliAkunId(a.id)}
-                    >
-                      <Text style={[styles.chipText, beliAkunId === a.id && styles.chipTextActive]}>
-                        {a.nama}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                {akunUntukMetode(beliMetode).length > 0 ? (
+                  <View style={styles.chipRow}>
+                    {akunUntukMetode(beliMetode).map((a) => (
+                      <TouchableOpacity
+                        key={a.id}
+                        style={[styles.chip, beliAkunId === a.id && styles.chipActive]}
+                        onPress={() => setBeliAkunId(a.id)}
+                      >
+                        <Text style={[styles.chipText, beliAkunId === a.id && styles.chipTextActive]}>
+                          {a.nama}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : (
+                  <>
+                    <Text style={styles.muted}>
+                      {beliMetode === "tunai"
+                        ? "Belum ada akun Kas Tunai — kas pengelola tetap bisa dipakai tanpa rekening."
+                        : "Belum ada rekening Bank/E-Wallet terdaftar."}
+                    </Text>
+                    {onBukaAkunDana ? (
+                      <TouchableOpacity
+                        style={[styles.secondaryBtn, { marginTop: 6 }]}
+                        onPress={onBukaAkunDana}
+                      >
+                        <Text style={styles.secondaryBtnText}>＋ Tambah Akun Dana</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </>
+                )}
               </>
             ) : null}
             <Text style={styles.label}>Supplier / Bukti Telegram (opsional)</Text>
@@ -2350,6 +2425,23 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
               <Text style={styles.secondaryBtnText}>Simpan Produk</Text>
             </TouchableOpacity>
 
+            {selectedProduk ? (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>Rincian Stok</Text>
+                <Text style={styles.muted}>
+                  Total masuk (beli/koreksi +): {stokDetail[selectedProduk.id]?.masuk ?? 0}{" "}
+                  {selectedProduk.satuan_default}
+                </Text>
+                <Text style={styles.muted}>
+                  Terpakai (aplikasi/koreksi −): {stokDetail[selectedProduk.id]?.keluar ?? 0}{" "}
+                  {selectedProduk.satuan_default}
+                </Text>
+                <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+                  Sisa: {stokMap[selectedProduk.id] ?? 0} {selectedProduk.satuan_default}
+                </Text>
+              </View>
+            ) : null}
+
             <Text style={[styles.label, { marginTop: 14 }]}>
               Koreksi Stok (Stok saat ini: {selectedProduk ? stokMap[selectedProduk.id] ?? 0 : 0}{" "}
               {selectedProduk?.satuan_default ?? ""})
@@ -2620,9 +2712,9 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                       </TouchableOpacity>
                     ))}
                   </View>
-                  {akunList.length > 0 ? (
+                  {akunUntukMetode(part.metode).length > 0 ? (
                     <View style={[styles.chipRow, { marginTop: 6 }]}>
-                      {akunList.map((a) => (
+                      {akunUntukMetode(part.metode).map((a) => (
                         <TouchableOpacity
                           key={a.id}
                           style={[styles.chip, part.akunId === a.id && styles.chipActive]}
@@ -2634,7 +2726,23 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                         </TouchableOpacity>
                       ))}
                     </View>
-                  ) : null}
+                  ) : (
+                    <>
+                      <Text style={[styles.muted, { marginTop: 6 }]}>
+                        {part.metode === "tunai"
+                          ? "Belum ada akun Kas Tunai."
+                          : "Belum ada rekening Bank/E-Wallet terdaftar."}
+                      </Text>
+                      {onBukaAkunDana ? (
+                        <TouchableOpacity
+                          style={[styles.secondaryBtn, { marginTop: 6 }]}
+                          onPress={onBukaAkunDana}
+                        >
+                          <Text style={styles.secondaryBtnText}>＋ Tambah Akun Dana</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </>
+                  )}
                 </View>
               );
             })}

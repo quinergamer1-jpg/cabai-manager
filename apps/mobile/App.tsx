@@ -279,6 +279,10 @@ export default function App() {
               setTab("lainnya");
               setSubLainnya("petak");
             }}
+            onBukaAkunDana={() => {
+              setTab("lainnya");
+              setSubLainnya("akun_dana");
+            }}
             siklusId={selectedSiklusId}
           />
         )}

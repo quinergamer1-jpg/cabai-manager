@@ -13,6 +13,7 @@ import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 interface TalanganRow {
   id: string;
@@ -102,8 +103,12 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
       return;
     }
 
-    setSaving(true);
-    try {
+    konfirmasiSimpan(
+      "Catat Talangan Baru",
+      `Pemberi: ${pemberi.trim()}\nJumlah: ${formatRupiah(jumlah)}\nTujuan: ${tujuan.trim()}\nPersetujuan: ${persetujuanRef.trim()}`,
+      async () => {
+        setSaving(true);
+        try {
       const { error } = await supabase.from("talangan").insert({
         id: makeUuid(),
         siklus_id: siklusId,
@@ -122,11 +127,13 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
       setPersetujuanRef("");
       setShowTalangan(false);
       await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan talangan."));
-    } finally {
-      setSaving(false);
-    }
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan talangan."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
   }
 
   async function simpanPenghentian() {
@@ -135,8 +142,12 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
       Alert.alert("Validasi", "Alasan keputusan wajib diisi.");
       return;
     }
-    setSaving(true);
-    try {
+    konfirmasiSimpan(
+      "Catat Keputusan Penghentian",
+      `Keputusan: ${keputusan}\nAlasan: ${alasanHenti.trim()}`,
+      async () => {
+        setSaving(true);
+        try {
       const penggunaId = await getPenggunaId();
       const { error } = await supabase.from("penghentian").insert({
         id: makeUuid(),
@@ -150,11 +161,13 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
       setAlasanHenti("");
       setShowHenti(false);
       Alert.alert("Tercatat", "Keputusan penghentian panen telah dicatat.");
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat keputusan."));
-    } finally {
-      setSaving(false);
-    }
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat keputusan."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
   }
 
   async function simpanGagalTotal() {
@@ -164,8 +177,8 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
       return;
     }
     Alert.alert(
-      "Konfirmasi",
-      `Ubah status siklus menjadi ${jenisStatus === "gagal_total" ? "Gagal Total" : "Dibatalkan"}?`,
+      "Konfirmasi Gagal Total",
+      `Ubah status siklus menjadi ${jenisStatus === "gagal_total" ? "Gagal Total" : "Dibatalkan"}?\n\nAlasan: ${alasanGagal.trim()}`,
       [
         { text: "Batal", style: "cancel" },
         {

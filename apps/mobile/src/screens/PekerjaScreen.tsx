@@ -15,6 +15,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, waLink } from "../lib/utils";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 const PILIHAN_UPAH = [30_000, 40_000, 50_000, 55_000] as const;
 
@@ -110,8 +111,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   async function simpanPekerja() {
     if (!siklusId) return;
     const upahDefault = Number(upahDefaultStr.replace(/\D/g, "") || "55000");
-    setSaving(true);
-    try {
+    const namaAkhir = namaPekerja.trim() || `Pekerja ${pekerjaList.length + 1}`;
+    konfirmasiSimpan(
+      "Tambah Pekerja",
+      `Nama: ${namaAkhir}\nUpah default: ${formatRupiah(upahDefault)}/hari${hpPekerja.trim() ? `\nNo. HP: ${hpPekerja.trim()}` : ""}`,
+      async () => {
+        setSaving(true);
+        try {
       const { error } = await supabase.from("pekerja").insert({
         siklus_id: siklusId,
         nama: namaPekerja.trim() || `Pekerja ${pekerjaList.length + 1}`,
@@ -120,21 +126,27 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         no_hp: hpPekerja.trim() || null,
       });
       if (error) throw error;
-      setNamaPekerja("");
-      setHpPekerja("");
-      setShowPekerjaModal(false);
-      await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menambah pekerja."));
-    } finally {
-      setSaving(false);
-    }
+          setNamaPekerja("");
+          setHpPekerja("");
+          setShowPekerjaModal(false);
+          await muatData();
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menambah pekerja."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
   }
 
   async function simpanEditPekerja() {
     if (!editPekerjaTarget) return;
     const upah = Number(editUpahStr.replace(/\D/g, "") || "55000");
-    try {
+    konfirmasiSimpan(
+      "Simpan Perubahan Pekerja",
+      `Nama: ${editNama.trim() || "-"}\nStatus: ${editStatus}\nUpah default: ${formatRupiah(upah)}/hari${editHp.trim() ? `\nNo. HP: ${editHp.trim()}` : ""}`,
+      async () => {
+        try {
       const { error } = await supabase
         .from("pekerja")
         .update({
@@ -145,11 +157,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         })
         .eq("id", editPekerjaTarget.id);
       if (error) throw error;
-      setEditPekerjaTarget(null);
-      await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal mengedit data pekerja."));
-    }
+        setEditPekerjaTarget(null);
+        await muatData();
+      } catch (e) {
+        Alert.alert("Gagal", getErrMsg(e, "Gagal mengedit data pekerja."));
+      }
+      },
+    );
   }
 
   async function buatLinkNotaPekerja(pekerja: PekerjaRow) {

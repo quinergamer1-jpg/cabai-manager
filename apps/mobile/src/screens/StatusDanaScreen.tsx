@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
@@ -136,6 +137,10 @@ export default function StatusDanaScreen({
       return;
     }
 
+    konfirmasiSimpan(
+      "Koreksi Batas Status Dana",
+      `Persentase minimum: ${persen}%\nTanggal batas: ${koreksiTanggal.trim()}`,
+      async () => {
     setSaving(true);
     try {
       const persenBps = Math.round(persen * 100);
@@ -162,6 +167,8 @@ export default function StatusDanaScreen({
     } finally {
       setSaving(false);
     }
+      },
+    );
   }
 
   async function simpanKeputusan() {
@@ -171,6 +178,10 @@ export default function StatusDanaScreen({
       return;
     }
 
+    konfirmasiSimpan(
+      `Catat Keputusan: ${keputusan}`,
+      `Alasan: ${alasanKeputusan.trim()}`,
+      async () => {
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -190,6 +201,8 @@ export default function StatusDanaScreen({
     } finally {
       setSaving(false);
     }
+      },
+    );
   }
 
   if (loading) {

@@ -18,6 +18,7 @@ import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format"
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, makeUuid, todayIso } from "../lib/utils";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 interface SiklusRow {
   id: string;
@@ -214,8 +215,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
     const labaPeriode = ditunda ? 0 : cicilan - pengembalian;
     const sisaModalSesudah = Math.max(0, sisaModalSebelum - pengembalian);
 
-    setSaving(true);
-    try {
+    konfirmasiSimpan(
+      `Tutup Rekap Periode #${nomorBaru}`,
+      `Omzet: ${formatRupiah(omzet)}\nBiaya: ${formatRupiah(biaya)}\nKewajiban: ${formatRupiah(kewajiban)}${talanganDipilih ? `\n+ Talangan dilunasi: ${talanganDipilih.pemberi} ${formatRupiah(Number(talanganDipilih.jumlah))}` : ""}\nKas tersedia: ${formatRupiah(kasTersedia)}\nMasuk cadangan: ${formatRupiah(cadanganMasuk)}\nPengembalian modal: ${formatRupiah(pengembalian)}\nLaba periode: ${formatRupiah(labaPeriode)}${ditunda ? `\n⚠️ DITUNDA: ${alasanTunda.trim()}` : ""}`,
+      async () => {
+        setSaving(true);
+        try {
       const { data: perBaru, error: errP } = await supabase
         .from("periode")
         .insert({
@@ -310,11 +315,13 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       setAlasanTunda("");
       setShowRekap(false);
       await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan rekap periode."));
-    } finally {
-      setSaving(false);
-    }
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan rekap periode."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
   }
 
   async function simpanKeluarCadangan() {
@@ -330,8 +337,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       return;
     }
 
-    setSaving(true);
-    try {
+    konfirmasiSimpan(
+      "Keluar Dana Pemeliharaan",
+      `Jumlah: ${formatRupiah(hasil.keluar)}\nSaldo sesudah: ${formatRupiah(hasil.saldoSesudah)}${hasil.kurang > 0 ? `\nKurang tertutup: ${formatRupiah(hasil.kurang)}` : ""}\nKeterangan: ${keluarKet.trim() || "Pengeluaran cadangan"}`,
+      async () => {
+        setSaving(true);
+        try {
       const ket =
         hasil.kurang > 0
           ? `${keluarKet.trim() || "Pengeluaran cadangan"} (kurang tertutup ${formatRupiah(hasil.kurang)})`
@@ -353,11 +364,13 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       setKeluarKet("");
       setShowKeluar(false);
       await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat keluar cadangan."));
-    } finally {
-      setSaving(false);
-    }
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat keluar cadangan."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
   }
 
   async function kunciPeriode(id: string) {

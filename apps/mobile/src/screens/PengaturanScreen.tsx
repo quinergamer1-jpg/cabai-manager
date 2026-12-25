@@ -8,9 +8,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { formatInputRibuan } from "../lib/format";
+import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg } from "../lib/utils";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
@@ -64,8 +65,12 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
       Alert.alert("Validasi", "Persentase cadangan harus 0–100%.");
       return;
     }
-    setSaving(true);
-    try {
+    konfirmasiSimpan(
+      "Simpan Pengaturan Siklus",
+      `Dana cadangan: ${pct}% (maks ${formatRupiah(batas)})\nJadwal: kocor ${jadwalKocor || "7"}h · semprot darurat ${jadwalSemprotDarurat || "3"}h · semprot nutrisi ${jadwalSemprotNutrisi || "10"}h · pupuk susulan ${jadwalPupukSusulan || "7"}h`,
+      async () => {
+        setSaving(true);
+        try {
       const { error } = await supabase
         .from("siklus")
         .update({
@@ -78,12 +83,14 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         })
         .eq("id", siklusId);
       if (error) throw error;
-      Alert.alert("Berhasil", "Pengaturan siklus diperbarui.");
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengaturan."));
-    } finally {
-      setSaving(false);
-    }
+          Alert.alert("Berhasil", "Pengaturan siklus diperbarui.");
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengaturan."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
   }
 
   return (

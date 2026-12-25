@@ -14,6 +14,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { fetchRincianAkun, hitungSemuaSaldoAkun, type RincianTransaksi, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId } from "../lib/utils";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 const JENIS_LABEL: Record<"kas" | "bank" | "ewallet", string> = {
   kas: "Kas Tunai",
@@ -100,8 +101,13 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
       Alert.alert("Validasi", "Nama akun wajib diisi.");
       return;
     }
-    setSaving(true);
-    try {
+    const saldoAwal = Number(saldoAwalStr.replace(/\D/g, "") || "0");
+    konfirmasiSimpan(
+      editId ? "Simpan Perubahan Akun" : "Tambah Akun Dana",
+      `Nama: ${nama.trim()}\nJenis: ${jenis === "bank" ? "Bank" : jenis === "ewallet" ? "E-Wallet" : "Kas Tunai"}\nSaldo awal: ${formatRupiah(saldoAwal)}\nStatus: ${aktif ? "Aktif" : "Nonaktif"}`,
+      async () => {
+        setSaving(true);
+        try {
       const penggunaId = await getPenggunaId();
       const payload = {
         nama: nama.trim(),
@@ -114,13 +120,15 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
         ? await supabase.from("akun_dana").update(payload).eq("id", editId)
         : await supabase.from("akun_dana").insert({ ...payload, created_by: penggunaId });
       if (error) throw error;
-      setShowForm(false);
-      await muatData();
-    } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan akun."));
-    } finally {
-      setSaving(false);
-    }
+          setShowForm(false);
+          await muatData();
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan akun."));
+        } finally {
+          setSaving(false);
+        }
+      },
+    );
   }
 
   async function hapus(a: SaldoAkun) {

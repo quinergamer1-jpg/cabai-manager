@@ -14,6 +14,7 @@ import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
+import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 interface PiutangItem {
   id: string;
@@ -282,6 +283,13 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       Alert.alert("Validasi", `Total melebihi sisa tagihan (${formatRupiah(sisa)}).`);
       return;
     }
+    const ringkasanBayar = parts
+      .map((p) => `${formatRupiah(p.jumlah)} via ${p.metode}${p.akunId ? ` · ${akunList.find((a) => a.id === p.akunId)?.nama ?? "-"}` : ""}`)
+      .join("\n");
+    konfirmasiSimpan(
+      `Pelunasan Piutang — ${piuTarget.pembeli}`,
+      `Tagihan: ${formatRupiah(piuTarget.jumlah)} · Terbayar: ${formatRupiah(piuTarget.terbayar)} · Sisa: ${formatRupiah(sisa)}\n\nPembayaran:\n${ringkasanBayar}\n\nTotal dibayar: ${formatRupiah(totalBayar)}${sisa - totalBayar <= 0 ? "\n→ Status jadi LUNAS" : `\n→ Sisa setelah ini: ${formatRupiah(sisa - totalBayar)}`}`,
+      async () => {
     try {
       const penggunaId = await getPenggunaId();
       const sidKas = piuTarget.siklus_id ?? siklusId ?? null;
@@ -329,11 +337,18 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pelunasan piutang."));
     }
+      },
+    );
   }
 
   async function buatSlip() {
     const targets = slipItems ?? [];
     if (targets.length === 0) return;
+    const totalBayarSlip = targets.reduce((a, b) => a + b.upah, 0);
+    konfirmasiSimpan(
+      "Buat Slip Pembayaran Upah",
+      `Pekerja: ${targets[0].pekerjaNama}\nJumlah catatan: ${targets.length}\nTotal upah: ${formatRupiah(totalBayarSlip)}\nMetode: ${metodeBayar.toUpperCase()}\nSumber dana: ${sumberDana}${slipAkunId ? ` · ${akunList.find((a) => a.id === slipAkunId)?.nama ?? ""}` : ""}`,
+      async () => {
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -411,6 +426,8 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     } finally {
       setSaving(false);
     }
+      },
+    );
   }
 
   function bagikanLinkNota(token: string, nama: string, noHp: string | null = null) {
@@ -452,6 +469,10 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       Alert.alert("Validasi", `Jumlah harus antara 1 dan sisa tagihan ${formatRupiah(sisa)}.`);
       return;
     }
+    konfirmasiSimpan(
+      `Pelunasan Talangan — ${t.pemberi}`,
+      `Total: ${formatRupiah(Number(t.jumlah))} · Terbayar: ${formatRupiah(t.terbayar)} · Sisa: ${formatRupiah(sisa)}\nDibayar: ${formatRupiah(jumlah)} via ${talMetode.toUpperCase()}${jumlah < sisa ? `\n→ Sisa setelah ini: ${formatRupiah(sisa - jumlah)}` : "\n→ Status jadi LUNAS"}`,
+      async () => {
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -482,6 +503,8 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     } finally {
       setSaving(false);
     }
+      },
+    );
   }
 
   const totalPiutangBelum = piutang
