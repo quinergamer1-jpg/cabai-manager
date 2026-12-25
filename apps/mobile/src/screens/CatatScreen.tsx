@@ -20,6 +20,7 @@ import {
 } from "@cabai/core";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
+import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
 import { KameraCapModal } from "../components/KameraCapModal";
 
@@ -190,18 +191,11 @@ export default function CatatScreen({ onBukaPetak }: { onBukaPetak?: () => void 
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: siklusData, error: errS } = await supabase
-        .from("siklus")
-        .select("id, tanggal_mulai")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (errS) throw errS;
-
-      const aktifId = siklusData?.[0]?.id ?? null;
+      const aktif = await fetchSiklusAktif<{ id: string; tanggal_mulai: string }>("id, tanggal_mulai");
+      const aktifId = aktif?.id ?? null;
       setSiklusId(aktifId);
-      setTanggalTanam(siklusData?.[0]?.tanggal_mulai ?? null);
-      setHst(hitungHst(siklusData?.[0]?.tanggal_mulai));
+      setTanggalTanam(aktif?.tanggal_mulai ?? null);
+      setHst(hitungHst(aktif?.tanggal_mulai));
 
       const { data: prodData, error: errP } = await supabase
         .from("produk")

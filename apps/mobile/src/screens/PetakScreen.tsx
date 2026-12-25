@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { supabase } from "../lib/supabase";
+import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg } from "../lib/utils";
 
 interface PetakRow {
@@ -33,15 +34,8 @@ export default function PetakScreen({ onBack }: { onBack: () => void }) {
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const { data: siklusList, error: errS } = await supabase
-        .from("siklus")
-        .select("id")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (errS) throw errS;
-
-      const aktifId = siklusList?.[0]?.id ?? null;
+      const aktif = await fetchSiklusAktif<{ id: string }>("id");
+      const aktifId = aktif?.id ?? null;
       setSiklusId(aktifId);
       if (!aktifId) {
         setPetakList([]);
