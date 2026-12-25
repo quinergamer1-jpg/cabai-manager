@@ -60,7 +60,6 @@ Deno.serve(async (req: Request) => {
       : { data: [] };
     const invSiklusMap = new Map((invSiklus ?? []).map((r) => [r.id, r.siklus_id]));
 
-    const satuSiklus = siklusList.length === 1;
     const blokPerSiklus = new Map<string, string>();
     for (const s of siklusList) {
       // setoran tidak punya siklus_id — relasi lewat investor; investor punya deleted_at, setoran tidak
@@ -217,21 +216,20 @@ Deno.serve(async (req: Request) => {
             ? "Selamat sore"
             : "Selamat malam";
 
-    // Routing per chat: siklus_id eksplisit > siklus investor > semua (pengelola)
-    // Investor tanpa pemetaan TIDAK dikirimi apa pun saat ada >1 siklus (anti bocor data).
+    // Routing per chat:
+    //  - chat.siklus_id terisi        -> hanya siklus itu
+    //  - chat.investor_id -> ikut siklus investor tsb
+    //  - tidak terpetakan             -> SEMUA siklus (perilaku lama, untuk grup bersama)
+    // Pemisahan data hanya terjadi kalau grup memang dipetakan ke siklus.
     let terkirim = 0;
     for (const c of chatList ?? []) {
       let targetIds: string[];
-      if (satuSiklus) {
-        targetIds = [siklusList[0].id];
-      } else if (c.siklus_id) {
+      if (c.siklus_id) {
         targetIds = [c.siklus_id];
       } else if (c.investor_id && invSiklusMap.get(c.investor_id)) {
         targetIds = [invSiklusMap.get(c.investor_id)!];
-      } else if (c.peran === "pengelola") {
-        targetIds = siklusList.map((s) => s.id);
       } else {
-        continue; // investor tidak terpetakan -> skip
+        targetIds = siklusList.map((s) => s.id);
       }
       const blok = targetIds
         .map((id) => blokPerSiklus.get(id))
