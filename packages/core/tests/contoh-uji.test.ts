@@ -21,6 +21,7 @@ import {
   hitungNotaPembelianProporsional,
   hitungRingkasanPanen,
   hitungTargetPanenKg,
+  hitungPangsaKategori,
 } from "../src/index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -168,5 +169,23 @@ describe("Rumus operasional: pembelian, stok, dan petikan", () => {
     assert.equal(hitungTargetPanenKg(0, 80_000), null);
     assert.equal(hitungTargetPanenKg(1_000_000, 0), null);
     assert.equal(hitungRingkasanPanen([], 10_000_000).totalKg, 0);
+  });
+
+  it("menghitung pangsa kategori dalam basis 10.000", () => {
+    const hasil = hitungPangsaKategori([
+      { kategori: "tenaga_kerja", total: 600_000 },
+      { kategori: "obat", total: 200_000 },
+      { kategori: "pupuk_dasar", total: 200_000 },
+      { kategori: "kosong", total: 0 },
+    ]);
+    assert.equal(hasil.length, 3);
+    assert.equal(hasil[0].kategori, "tenaga_kerja");
+    assert.equal(hasil[0].pangsaBps, 6000); // 60%
+    assert.equal(hasil[1].pangsaBps, 2000); // 20%
+    assert.deepEqual(
+      hasil.map((h) => h.pangsaBps),
+      [6000, 2000, 2000],
+    );
+    assert.deepEqual(hitungPangsaKategori([{ kategori: "a", total: 0 }]), []);
   });
 });

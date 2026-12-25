@@ -104,6 +104,8 @@ Deno.serve(async (req) => {
       absRows,
       petakRows,
       talDetailRows,
+      pgAllRows,
+      pbAllRows,
       piuRows,
       pbagiRows,
     ] = await Promise.all([
@@ -155,6 +157,15 @@ Deno.serve(async (req) => {
       ),
       safe(supabase.from("absensi").select("pekerja_id, upah, status_bayar").limit(2000)),
       safe(supabase.from("petak").select("nama, luas_m2").eq("siklus_id", inv.siklus_id)),
+      safe(
+        supabase.from("pengeluaran").select("kategori, total").eq("siklus_id", inv.siklus_id),
+      ),
+      safe(
+        supabase
+          .from("pembelian")
+          .select("total, produk:produk_id(jenis)")
+          .eq("siklus_id", inv.siklus_id),
+      ),
       safe(
         supabase
           .from("talangan")
@@ -277,6 +288,22 @@ Deno.serve(async (req) => {
       tujuan: t.tujuan,
     }));
 
+    const groupSum = (rows: any[], keyFn: (r: any) => string) => {
+      const m = new Map<string, number>();
+      for (const r of rows) {
+        const k = keyFn(r) || "lain";
+        m.set(k, (m.get(k) ?? 0) + Number(r.total ?? 0));
+      }
+      return Array.from(m.entries()).map(([kategori, total]) => ({ kategori, total }));
+    };
+    const analisis = {
+      pengeluaran_per_kategori: groupSum(pgAllRows as any[], (r) => r.kategori),
+      pembelian_per_jenis: groupSum(
+        pbAllRows as any[],
+        (r) => (r.produk as { jenis?: string } | null)?.jenis ?? "lain",
+      ),
+    };
+
     const setoranSendiri = (setList ?? [])
       .filter((s) => s.investor_id === inv.id)
       .map((s) => {
@@ -361,6 +388,7 @@ Deno.serve(async (req) => {
           })),
           talangan: talanganList,
         },
+        analisis,
       }),
       { status: 200, headers: CORS },
     );

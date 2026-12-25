@@ -8,7 +8,12 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { hitungRingkasanPanen, hitungTargetPanenKg } from "@cabai/core";
+import {
+  hitungPangsaKategori,
+  hitungRingkasanPanen,
+  hitungTargetPanenKg,
+  type ItemPangsa,
+} from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
 
 interface InvestorData {
@@ -96,6 +101,28 @@ interface InvestorData {
     petak: { nama: string; luas_m2: number | null }[];
     talangan: { tanggal: string; pemberi: string; jumlah: number; status: string; tujuan: string }[];
   };
+  analisis?: {
+    pengeluaran_per_kategori: { kategori: string; total: number }[];
+    pembelian_per_jenis: { kategori: string; total: number }[];
+  };
+}
+
+const WARNA_SEGMEN = ["#2E7D32", "#1565C0", "#F9A825", "#C62828", "#6A1B9A", "#00838F", "#EF6C00", "#546E7A"];
+
+function StackedBar({ items }: { items: ItemPangsa[] }) {
+  return (
+    <View style={{ flexDirection: "row", height: 18, borderRadius: 6, overflow: "hidden", marginTop: 6 }}>
+      {items.map((it, i) => (
+        <View
+          key={it.kategori}
+          style={{
+            width: `${Math.max(0.5, it.pangsaBps / 100)}%`,
+            backgroundColor: WARNA_SEGMEN[i % WARNA_SEGMEN.length],
+          }}
+        />
+      ))}
+    </View>
+  );
 }
 
 const LABEL_JENIS: Record<string, string> = {
@@ -399,6 +426,61 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           </Bagian>
         ) : null;
       })()}
+
+      {data.analisis &&
+      (hitungPangsaKategori(data.analisis.pengeluaran_per_kategori).length > 0 ||
+        hitungPangsaKategori(data.analisis.pembelian_per_jenis).length > 0) ? (
+        <Bagian judul="📊 Analisis Keuangan" ringkasan="porsi pengeluaran & pembelian">
+          {(() => {
+            const perKeluar = hitungPangsaKategori(data.analisis!.pengeluaran_per_kategori);
+            const perBeli = hitungPangsaKategori(data.analisis!.pembelian_per_jenis);
+            const totalKeluar = perKeluar.reduce((a, b) => a + b.total, 0);
+            const totalBeli = perBeli.reduce((a, b) => a + b.total, 0);
+            return (
+              <>
+                {perKeluar.length > 0 ? (
+                  <View style={{ marginBottom: 8 }}>
+                    <Text style={[styles.label, { marginBottom: 2 }]}>
+                      Pengeluaran per kategori — total {formatRupiah(totalKeluar)}
+                    </Text>
+                    <StackedBar items={perKeluar} />
+                    {perKeluar.map((it, i) => (
+                      <View key={it.kategori} style={[styles.rowItem, { flexDirection: "row", justifyContent: "space-between" }]}>
+                        <Text style={styles.muted}>
+                          <Text style={{ color: WARNA_SEGMEN[i % WARNA_SEGMEN.length], fontWeight: "700" }}>■ </Text>
+                          {LABEL_KATEGORI[it.kategori] ?? it.kategori}
+                        </Text>
+                        <Text style={styles.muted}>
+                          {formatPersenBps(it.pangsaBps)} · {formatRupiah(it.total)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+                {perBeli.length > 0 ? (
+                  <View>
+                    <Text style={[styles.label, { marginBottom: 2 }]}>
+                      Pembelian per jenis produk — total {formatRupiah(totalBeli)}
+                    </Text>
+                    <StackedBar items={perBeli} />
+                    {perBeli.map((it, i) => (
+                      <View key={it.kategori} style={[styles.rowItem, { flexDirection: "row", justifyContent: "space-between" }]}>
+                        <Text style={styles.muted}>
+                          <Text style={{ color: WARNA_SEGMEN[i % WARNA_SEGMEN.length], fontWeight: "700" }}>■ </Text>
+                          {it.kategori === "pupuk" ? "Pupuk" : it.kategori === "kocor" ? "Kocor" : it.kategori === "semprot" ? "Semprot" : "Lainnya"}
+                        </Text>
+                        <Text style={styles.muted}>
+                          {formatPersenBps(it.pangsaBps)} · {formatRupiah(it.total)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </>
+            );
+          })()}
+        </Bagian>
+      ) : null}
 
       {data.transparansi ? (
         <>

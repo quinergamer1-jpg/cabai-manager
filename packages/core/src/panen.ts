@@ -56,3 +56,36 @@ export function hitungTargetPanenKg(sisaModal: number, hargaPerKg: number): numb
   // presisi 3 desimal mengikuti numeric(12,3)
   return Math.ceil((sisaModal / hargaPerKg) * 1000) / 1000;
 }
+
+export interface ItemKategori {
+  kategori: string;
+  total: number;
+}
+
+export interface ItemPangsa extends ItemKategori {
+  /** Pangsa terhadap total, basis 10.000 (mis. 2500 = 25%). */
+  pangsaBps: number;
+}
+
+/**
+ * Kelompokkan nominal per kategori lalu hitung pangsa persentase (basis 10.000).
+ * Hanya nilai > 0 yang dihitung; hasil diurutkan terbesar dulu.
+ */
+export function hitungPangsaKategori(items: ItemKategori[]): ItemPangsa[] {
+  const map = new Map<string, number>();
+  let grand = 0;
+  for (const it of items) {
+    const v = Math.round(Number(it.total) || 0);
+    if (v <= 0) continue;
+    map.set(it.kategori, (map.get(it.kategori) ?? 0) + v);
+    grand += v;
+  }
+  if (grand <= 0) return [];
+  return Array.from(map.entries())
+    .map(([kategori, total]) => ({
+      kategori,
+      total,
+      pangsaBps: Math.round((total * 10000) / grand),
+    }))
+    .sort((a, b) => b.total - a.total);
+}
