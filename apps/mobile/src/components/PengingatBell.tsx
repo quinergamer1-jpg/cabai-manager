@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { formatRupiah } from "../lib/format";
 import { hitungHst, todayIso } from "../lib/utils";
@@ -13,16 +13,25 @@ interface DanaInfo {
   tanggalBatas: string;
 }
 
-export function PengingatBell({ siklusId }: { siklusId: string | null }) {
+export function PengingatBell({
+  siklusId,
+  onCount,
+}: {
+  siklusId: string | null;
+  onCount?: (jumlah: number) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [pengingat, setPengingat] = useState<PengingatItem[]>([]);
   const [dana, setDana] = useState<DanaInfo | null>(null);
+  const onCountRef = useRef(onCount);
+  onCountRef.current = onCount;
 
   const muat = useCallback(async () => {
     if (!siklusId) {
       setPengingat([]);
       setDana(null);
+      onCountRef.current?.(0);
       return;
     }
     setLoading(true);
@@ -37,6 +46,7 @@ export function PengingatBell({ siklusId }: { siklusId: string | null }) {
       if (!sik) {
         setPengingat([]);
         setDana(null);
+        onCountRef.current?.(0);
         return;
       }
 
@@ -62,15 +72,15 @@ export function PengingatBell({ siklusId }: { siklusId: string | null }) {
         ]);
 
       const hst = hitungHst(sik.tanggal_mulai);
-      setPengingat(
-        hitungPengingatCerdas({
-          siklusId: sik.id,
-          hst,
-          aplikasiList: appList ?? [],
-          pengingatLog: logList ?? [],
-          petakCount: (petakList ?? []).length,
-        }),
-      );
+      const daftar = hitungPengingatCerdas({
+        siklusId: sik.id,
+        hst,
+        aplikasiList: appList ?? [],
+        pengingatLog: logList ?? [],
+        petakCount: (petakList ?? []).length,
+      });
+      setPengingat(daftar);
+      onCountRef.current?.(daftar.length);
 
       const invIds = (invList ?? []).map((i) => i.id);
       let terkumpul = 0;
@@ -92,6 +102,7 @@ export function PengingatBell({ siklusId }: { siklusId: string | null }) {
     } catch {
       setPengingat([]);
       setDana(null);
+      onCountRef.current?.(0);
     } finally {
       setLoading(false);
     }

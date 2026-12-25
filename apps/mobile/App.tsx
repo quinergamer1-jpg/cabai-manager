@@ -44,6 +44,14 @@ export default function App() {
   const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
   const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
   const [showSiklusPicker, setShowSiklusPicker] = useState(false);
+  const [badgeCounts, setBadgeCounts] = useState<{ catat: number; lainnya: number }>({
+    catat: 0,
+    lainnya: 0,
+  });
+  const [seenCounts, setSeenCounts] = useState<{ catat: number; lainnya: number }>({
+    catat: 0,
+    lainnya: 0,
+  });
 
   useEffect(() => {
     if (!session) return;
@@ -60,6 +68,67 @@ export default function App() {
         }
       });
   }, [session, tab]);
+
+  // Badge tab Lainnya: piutang belum + upah belum + talangan belum lunas
+  useEffect(() => {
+    if (!session || !selectedSiklusId) {
+      setBadgeCounts((prev) => ({ ...prev, lainnya: 0 }));
+      return;
+    }
+    let batal = false;
+    (async () => {
+      try {
+        const { data: petik } = await supabase
+          .from("petikan")
+          .select("id")
+          .eq("siklus_id", selectedSiklusId);
+        const petikIds = (petik ?? []).map((p) => p.id);
+
+        const hitung = async (tabel: string, filter: Record<string, string>, kolom = "id") => {
+          let q = supabase.from(tabel).select(kolom, { count: "exact", head: true });
+          for (const [k, v] of Object.entries(filter)) q = q.eq(k, v);
+          const { count } = await q;
+          return count ?? 0;
+        };
+
+        const [piutang, upah, talangan] = await Promise.all([
+          petikIds.length > 0
+            ? supabase
+                .from("penjualan_piutang")
+                .select("id", { count: "exact", head: true })
+                .in("petikan_id", petikIds)
+                .eq("status", "belum")
+                .then((r) => r.count ?? 0)
+            : Promise.resolve(0),
+          hitung("absensi", { siklus_id: selectedSiklusId, status_bayar: "belum" }),
+          hitung("talangan", { siklus_id: selectedSiklusId, status: "belum_lunas" }),
+        ]);
+        if (!batal) {
+          setBadgeCounts((prev) => ({ ...prev, lainnya: piutang + upah + talangan }));
+        }
+      } catch {
+        // Abaikan: badge opsional
+      }
+    })();
+    return () => {
+      batal = true;
+    };
+  }, [session, selectedSiklusId, tab]);
+
+  // Saat tab aktif dibuka, tandai badge sebagai sudah dilihat
+  useEffect(() => {
+    if (tab === "catat" || tab === "lainnya") {
+      setSeenCounts((prev) => ({ ...prev, [tab]: badgeCounts[tab] }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  function bukaTab(key: TabKey) {
+    if (key === "catat" || key === "lainnya") {
+      setSeenCounts((prev) => ({ ...prev, [key]: badgeCounts[key] }));
+    }
+    setTab(key);
+  }
 
   const investorToken =
     Platform.OS === "web" && typeof window !== "undefined"
@@ -140,15 +209,20 @@ export default function App() {
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <Text style={styles.headerTitle}>Cabai Manager</Text>
             <View style={{ flexDirection: "row", alignItems: "center" }}>
-              <PengingatBell siklusId={selectedSiklusId} />
+              <PengingatBell
+                siklusId={selectedSiklusId}
+                onCount={(n) => setBadgeCounts((prev) => ({ ...prev, catat: n }))}
+              />
               {siklusList.length > 0 && (
                 <TouchableOpacity
                   style={styles.siklusBadge}
                   onPress={() => setShowSiklusPicker(true)}
                 >
+                  <Text style={styles.siklusBadgeLabel}>Siklus:</Text>
                   <Text style={styles.siklusBadgeText} numberOfLines={1}>
-                    {siklusList.find((s) => s.id === selectedSiklusId)?.nama ?? "-"} ▾
+                    {siklusList.find((s) => s.id === selectedSiklusId)?.nama ?? "-"}
                   </Text>
+                  <Text style={styles.siklusBadgeArrow}>▾</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -303,15 +377,28 @@ export default function App() {
             ["periode", "Periode"],
             ["lainnya", "Lainnya"],
           ] as [TabKey, string][]
-        ).map(([key, label]) => (
-          <TouchableOpacity
-            key={key}
-            style={[styles.tabItem, tab === key && styles.tabItemActive]}
-            onPress={() => setTab(key)}
-          >
-            <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
-          </TouchableOpacity>
-        ))}
+        ).map(([key, label]) => {
+          const badge =
+            key === "catat" || key === "lainnya"
+              ? Math.max(0, badgeCounts[key] - seenCounts[key])
+              : 0;
+          return (
+            <TouchableOpacity
+              key={key}
+              style={[styles.tabItem, tab === key && styles.tabItemActive]}
+              onPress={() => bukaTab(key)}
+            >
+              <View>
+                <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
+                {badge > 0 && (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>{badge > 9 ? "9+" : badge}</Text>
+                  </View>
+                )}
+              </View>
+            </TouchableOpacity>
+          );
+        })}
       </View>
       </SafeAreaView>
     </SafeAreaProvider>
@@ -370,12 +457,20 @@ const styles = StyleSheet.create({
   pickerItemTextActive: { color: "#1B5E20" },
   pickerCheck: { fontSize: 16, fontWeight: "700", color: "#1B5E20" },
   siklusBadge: {
-    backgroundColor: "rgba(255,255,255,0.2)",
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.15)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.6)",
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
+    paddingVertical: 6,
+    borderRadius: 8,
+    marginLeft: 8,
+    maxWidth: 220,
   },
-  siklusBadgeText: { color: "#FFFFFF", fontSize: 12, fontWeight: "600" },
+  siklusBadgeLabel: { color: "#C8E6C9", fontSize: 12, fontWeight: "600" },
+  siklusBadgeText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700", flexShrink: 1 },
+  siklusBadgeArrow: { color: "#FFFFFF", fontSize: 12, fontWeight: "700", marginLeft: 4 },
   body: { flex: 1 },
   bodyContent: { padding: 16, width: "100%", maxWidth: 640, alignSelf: "center" },
   stack: { gap: 12 },
@@ -424,6 +519,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   tabItemActive: { borderTopWidth: 3, borderTopColor: "#1B5E20" },
+  tabBadge: {
+    position: "absolute",
+    top: -4,
+    right: -14,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: "#C62828",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  tabBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
   tabText: { fontSize: 13, color: "#616161", fontWeight: "500" },
   tabTextActive: { color: "#1B5E20", fontWeight: "700" },
 });
