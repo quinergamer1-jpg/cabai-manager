@@ -40,7 +40,10 @@ Deno.serve(async (req: Request) => {
         .select("id, nama, tanggal_mulai, kebutuhan_modal")
         .is("ditutup_at", null)
         .order("created_at", { ascending: false }),
-      supabase.from("chat_telegram").select("chat_id").eq("aktif", true),
+      supabase
+        .from("chat_telegram")
+        .select("chat_id, peran, siklus_id, investor_id")
+        .eq("aktif", true),
     ]);
 
     if (!siklusList || siklusList.length === 0 || !chatList || chatList.length === 0) {
@@ -50,7 +53,15 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const blokSiklus: string[] = [];
+    // Petakan investor_id -> siklus_id untuk routing chat tanpa siklus_id
+    const invIdsSemua = [...new Set((chatList ?? []).map((c) => c.investor_id).filter(Boolean))];
+    const { data: invSiklus } = invIdsSemua.length
+      ? await supabase.from("investor").select("id, siklus_id").in("id", invIdsSemua)
+      : { data: [] };
+    const invSiklusMap = new Map((invSiklus ?? []).map((r) => [r.id, r.siklus_id]));
+
+    const satuSiklus = siklusList.length === 1;
+    const blokPerSiklus = new Map<string, string>();
     for (const s of siklusList) {
       // setoran tidak punya siklus_id — relasi lewat investor; investor punya deleted_at, setoran tidak
       const { data: invRows } = await supabase
@@ -178,21 +189,22 @@ Deno.serve(async (req: Request) => {
         ? Math.max(0, Math.floor((new Date(hariIni).getTime() - new Date(s.tanggal_mulai).getTime()) / 86400000))
         : null;
 
-      blokSiklus.push(
-        [
-          `📊 *${s.nama}* (Rekap 7 hari terakhir)`,
-          s.tanggal_mulai ? `🗓 Mulai ${String(s.tanggal_mulai).slice(0, 10)}${hst !== null ? ` · HST ${hst}` : ""}` : "",
-          sambutanFase,
-          ...catatanKondisi,
-          `- Aktivitas lapangan: ${(app ?? []).length}x`,
-          `- Pembelian: ${formatRp(totalBeli)}`,
-          `- Pengeluaran ops: ${formatRp(totalKeluar)}`,
-          `- Panen: ${totalKg} kg (${formatRp(totalOmzet)})`,
-          `- Kas masuk (7h): ${formatRp(totalKasMasuk)} | Kas keluar (7h): ${formatRp(totalKasKeluar)}`,
-          `- Saldo cadangan: ${formatRp(saldoCad)}`,
-          `- Modal kembali: ${formatRp(modalKembali)} | Sisa: ${formatRp(sisaModal)}`,
-        ].join("\n"),
-      );
+      const blok = [
+        `📊 *${s.nama}* (Rekap 7 hari terakhir)`,
+        s.tanggal_mulai ? `🗓 Mulai ${String(s.tanggal_mulai).slice(0, 10)}${hst !== null ? ` · HST ${hst}` : ""}` : "",
+        sambutanFase,
+        ...catatanKondisi,
+        `- Aktivitas lapangan: ${(app ?? []).length}x`,
+        `- Pembelian: ${formatRp(totalBeli)}`,
+        `- Pengeluaran ops: ${formatRp(totalKeluar)}`,
+        `- Panen: ${totalKg} kg (${formatRp(totalOmzet)})`,
+        `- Kas masuk (7h): ${formatRp(totalKasMasuk)} | Kas keluar (7h): ${formatRp(totalKasKeluar)}`,
+        `- Saldo cadangan: ${formatRp(saldoCad)}`,
+        `- Modal kembali: ${formatRp(modalKembali)} | Sisa: ${formatRp(sisaModal)}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+      blokPerSiklus.set(s.id, blok);
     }
 
     const jamWib = (new Date().getUTCHours() + 7) % 24;
@@ -205,12 +217,33 @@ Deno.serve(async (req: Request) => {
             ? "Selamat sore"
             : "Selamat malam";
 
-    const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blokSiklus.join("\n\n")}`;
-    for (const c of chatList) {
+    // Routing per chat: siklus_id eksplisit > siklus investor > semua (pengelola)
+    // Investor tanpa pemetaan TIDAK dikirimi apa pun saat ada >1 siklus (anti bocor data).
+    let terkirim = 0;
+    for (const c of chatList ?? []) {
+      let targetIds: string[];
+      if (satuSiklus) {
+        targetIds = [siklusList[0].id];
+      } else if (c.siklus_id) {
+        targetIds = [c.siklus_id];
+      } else if (c.investor_id && invSiklusMap.get(c.investor_id)) {
+        targetIds = [invSiklusMap.get(c.investor_id)!];
+      } else if (c.peran === "pengelola") {
+        targetIds = siklusList.map((s) => s.id);
+      } else {
+        continue; // investor tidak terpetakan -> skip
+      }
+      const blok = targetIds
+        .map((id) => blokPerSiklus.get(id))
+        .filter(Boolean)
+        .join("\n\n");
+      if (!blok) continue;
+      const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blok}`;
       await kirimPesan(Number(c.chat_id), pesan);
+      terkirim++;
     }
 
-    return new Response(JSON.stringify({ ok: true, terkirim: chatList.length }), {
+    return new Response(JSON.stringify({ ok: true, terkirim }), {
       status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

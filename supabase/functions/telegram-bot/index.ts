@@ -69,7 +69,7 @@ Deno.serve(async (req) => {
     // Otorisasi: hanya chat_id yang terdaftar dan aktif di chat_telegram
     const { data: terdaftar, error: errTerdaftar } = await supabase
       .from("chat_telegram")
-      .select("id, nama, peran, investor_id, aktif")
+      .select("id, nama, peran, investor_id, siklus_id, aktif")
       .eq("chat_id", chatId)
       .eq("aktif", true)
       .maybeSingle();
@@ -93,13 +93,36 @@ Deno.serve(async (req) => {
       return new Response("OK", { status: 200 });
     }
 
-    const { data: siklus } = await supabase
-      .from("siklus")
-      .select("id, nama, kebutuhan_modal, aset_nilai")
-      .is("ditutup_at", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    // Resolve siklus untuk chat ini: mapping eksplisit > siklus investor > siklus terbuka terbaru
+    let siklusIdTarget: string | null = terdaftar.siklus_id ?? null;
+    if (!siklusIdTarget && terdaftar.investor_id) {
+      const { data: inv } = await supabase
+        .from("investor")
+        .select("siklus_id")
+        .eq("id", terdaftar.investor_id)
+        .maybeSingle();
+      siklusIdTarget = inv?.siklus_id ?? null;
+    }
+
+    let siklus: { id: string; nama: string; kebutuhan_modal: number; aset_nilai: number } | null = null;
+    if (siklusIdTarget) {
+      const { data } = await supabase
+        .from("siklus")
+        .select("id, nama, kebutuhan_modal, aset_nilai")
+        .eq("id", siklusIdTarget)
+        .maybeSingle();
+      siklus = data ?? null;
+    }
+    if (!siklus) {
+      const { data } = await supabase
+        .from("siklus")
+        .select("id, nama, kebutuhan_modal, aset_nilai")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      siklus = data ?? null;
+    }
 
     if (!siklus) {
       await kirimPesan(chatId, "Belum ada siklus aktif.");

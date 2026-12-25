@@ -48,9 +48,8 @@ Deno.serve(async (req: Request) => {
       const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
       const { data: chats, error: errChat } = await supabase
         .from("chat_telegram")
-        .select("chat_id")
-        .eq("aktif", true)
-        .limit(1);
+        .select("chat_id, peran")
+        .eq("aktif", true);
 
       if (errChat || !chats || chats.length === 0) {
         return jsonResponse(
@@ -58,7 +57,9 @@ Deno.serve(async (req: Request) => {
           400,
         );
       }
-      targetChatId = String(chats[0].chat_id);
+      // Utamakan chat pengelola; fallback chat pertama
+      const target = chats.find((c) => c.peran === "pengelola") ?? chats[0];
+      targetChatId = String(target.chat_id);
     }
 
     // Konversi data URL / base64 menjadi Blob
