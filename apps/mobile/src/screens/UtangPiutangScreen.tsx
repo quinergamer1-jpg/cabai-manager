@@ -62,6 +62,7 @@ interface TalanganItem {
   tujuan: string;
   status: "belum_lunas" | "lunas";
   tanggal_lunas: string | null;
+  terbayar: number;
 }
 
 export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () => void; siklusId?: string | null }) {
@@ -81,6 +82,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [talTarget, setTalTarget] = useState<TalanganItem | null>(null);
   const [talMetode, setTalMetode] = useState<"tunai" | "transfer">("tunai");
   const [talAkunId, setTalAkunId] = useState<string | null>(null);
+  const [talJumlahStr, setTalJumlahStr] = useState("");
   const [cariPekerja, setCariPekerja] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -127,7 +129,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       const siklusMap = new Map((siklusData ?? []).map((s) => [s.id, s.nama ?? "Siklus"]));
       const pekMap = new Map((pekData ?? []).map((p) => [p.id, { nama: p.nama ?? "Pekerja", siklusId: p.siklus_id, noHp: p.no_hp ?? null }]));
 
-      const [{ data: piuData }, { data: absData }, { data: talData }, { data: slipData }, { data: pelData }] =
+      const [{ data: piuData }, { data: absData }, { data: talData }, { data: slipData }, { data: pelData }, { data: kkData }] =
         await Promise.all([
           supabase
             .from("penjualan_piutang")
@@ -158,6 +160,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           supabase
             .from("penjualan_piutang_pelunasan")
             .select("piutang_id, jumlah")
+            .is("deleted_at", null),
+          supabase
+            .from("kas_keluar")
+            .select("referensi_id, jumlah")
+            .eq("tujuan", "talangan")
             .is("deleted_at", null),
         ]);
 
@@ -206,6 +213,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           };
         }),
       );
+      const terbayarTalMap = new Map<string, number>();
+      for (const k of kkData ?? []) {
+        if (!k.referensi_id) continue;
+        terbayarTalMap.set(k.referensi_id, (terbayarTalMap.get(k.referensi_id) ?? 0) + Number(k.jumlah));
+      }
       setTalangan(
         (talData ?? []).map((t) => ({
           id: t.id,
@@ -217,6 +229,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           tujuan: t.tujuan,
           status: t.status,
           tanggal_lunas: t.tanggal_lunas,
+          terbayar: terbayarTalMap.get(t.id) ?? 0,
         })),
       );
     } catch (e) {
@@ -421,8 +434,10 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   }
 
   function bukaLunasiTalangan(t: TalanganItem) {
+    const sisa = Number(t.jumlah) - t.terbayar;
     setTalTarget(t);
     setTalMetode("tunai");
+    setTalJumlahStr(formatInputRibuan(String(Math.max(0, sisa))));
     setTalAkunId(
       akunList.find((a) => a.jenis === "kas")?.id ?? akunList[0]?.id ?? null,
     );
@@ -431,6 +446,12 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   async function simpanLunasiTalangan() {
     const t = talTarget;
     if (!t) return;
+    const sisa = Number(t.jumlah) - t.terbayar;
+    const jumlah = Number(talJumlahStr.replace(/\D/g, "") || "0");
+    if (jumlah <= 0 || jumlah > sisa) {
+      Alert.alert("Validasi", `Jumlah harus antara 1 dan sisa tagihan ${formatRupiah(sisa)}.`);
+      return;
+    }
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -440,22 +461,24 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         tanggal: todayIso(),
         tujuan: "talangan",
         referensi_id: t.id,
-        jumlah: Number(t.jumlah),
+        jumlah,
         metode: talMetode,
         akun_id: talAkunId,
-        keterangan: `Pelunasan talangan ${t.pemberi}`,
+        keterangan: `Pelunasan talangan ${t.pemberi}${jumlah < sisa ? " (sebagian)" : ""}`,
         created_by: penggunaId,
       });
       if (errK) throw errK;
-      const { error } = await supabase
-        .from("talangan")
-        .update({ status: "lunas", tanggal_lunas: todayIso() })
-        .eq("id", t.id);
-      if (error) throw error;
+      if (jumlah >= sisa) {
+        const { error } = await supabase
+          .from("talangan")
+          .update({ status: "lunas", tanggal_lunas: todayIso() })
+          .eq("id", t.id);
+        if (error) throw error;
+      }
       setTalTarget(null);
       await muatData();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi talangan."));
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pembayaran talangan."));
     } finally {
       setSaving(false);
     }
@@ -469,7 +492,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     .reduce((a, b) => a + Number(b.upah), 0);
   const totalTalanganBelum = talangan
     .filter((t) => t.status === "belum_lunas")
-    .reduce((a, b) => a + Number(b.jumlah), 0);
+    .reduce((a, b) => a + Math.max(0, Number(b.jumlah) - b.terbayar), 0);
 
   return (
     <View style={styles.stack}>
@@ -756,16 +779,19 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                 )}
                 <Text style={styles.muted}>
                   💰 {formatRupiah(Number(t.jumlah))}
+                  {t.terbayar > 0 ? ` · terbayar ${formatRupiah(t.terbayar)}` : ""}
                 </Text>
                 <Text style={styles.muted}>
                   📅 {t.tanggal} · 🎯 {t.tujuan}
                 </Text>
                 <Text style={styles.muted}>
-                  {t.status === "lunas" ? `✅ Lunas pada ${t.tanggal_lunas ?? "-"}` : "⏳ Belum lunas"}
+                  {t.status === "lunas"
+                    ? `✅ Lunas pada ${t.tanggal_lunas ?? "-"}`
+                    : `⏳ Sisa ${formatRupiah(Math.max(0, Number(t.jumlah) - t.terbayar))}`}
                 </Text>
-                {t.status === "belum_lunas" ? (
+                {t.status === "belum_lunas" && Number(t.jumlah) - t.terbayar > 0 ? (
                   <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12 }]} onPress={() => bukaLunasiTalangan(t)}>
-                    <Text style={styles.secondaryBtnText}>Tandai Lunas</Text>
+                    <Text style={styles.secondaryBtnText}>Bayar (bisa sebagian)</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>
@@ -1015,8 +1041,19 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Bayar Talangan</Text>
             <Text style={styles.muted}>
-              {talTarget?.pemberi} · {formatRupiah(talTarget?.jumlah ?? 0)} · {talTarget?.tujuan}
+              {talTarget?.pemberi} · Total {formatRupiah(talTarget?.jumlah ?? 0)} · Terbayar{" "}
+              {formatRupiah(talTarget?.terbayar ?? 0)} · Sisa{" "}
+              {formatRupiah(Math.max(0, (talTarget?.jumlah ?? 0) - (talTarget?.terbayar ?? 0)))} ·{" "}
+              {talTarget?.tujuan}
             </Text>
+            <Text style={[styles.muted, { fontWeight: "700", marginTop: 8 }]}>Jumlah Dibayar (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={talJumlahStr}
+              onChangeText={(t) => setTalJumlahStr(formatInputRibuan(t))}
+              placeholder="Jumlah"
+              keyboardType="numeric"
+            />
             <Text style={[styles.muted, { fontWeight: "700", marginTop: 8 }]}>Dibayar dari Akun</Text>
             <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
               {(["tunai", "transfer"] as const).map((m) => (
@@ -1071,7 +1108,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                 disabled={saving}
               >
                 <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
-                  {saving ? "Menyimpan..." : "Simpan & Lunasi"}
+                  {saving ? "Menyimpan..." : "Simpan Pembayaran"}
                 </Text>
               </TouchableOpacity>
             </View>

@@ -697,7 +697,8 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           sumber: "penjualan_tunai",
           referensi_id: petikanId,
           jumlah: omzet,
-          metode: "tunai",
+          metode: pengMetode,
+          akun_id: pengAkunId ?? akunDefault(pengMetode),
           keterangan: `Penjualan tunai ${petikKg} kg`,
           created_by: penggunaId,
         });
