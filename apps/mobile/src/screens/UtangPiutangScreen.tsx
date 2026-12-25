@@ -375,6 +375,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           total,
           sumber_dana: sumberDana,
           akun_id: slipAkunId,
+          metode: metodeBayar,
           status_anggaran: "dalam_pagu",
           created_by: penggunaId,
         });

@@ -133,7 +133,7 @@ export async function fetchRincianAkun(akunId: string): Promise<RincianTransaksi
       .limit(20),
     supabase
       .from("pengeluaran")
-      .select("tanggal, total, kategori, barang_jasa, sumber_dana")
+      .select("tanggal, total, kategori, barang_jasa, sumber_dana, metode")
       .eq("akun_id", akunId)
       .order("tanggal", { ascending: false })
       .limit(20),
@@ -184,7 +184,7 @@ export async function fetchRincianAkun(akunId: string): Promise<RincianTransaksi
       tanggal: p.tanggal,
       keterangan: `Pengeluaran · ${p.barang_jasa ?? p.kategori}`,
       jumlah: -Number(p.total),
-      metode: null,
+      metode: p.metode ?? null,
     });
   }
   for (const b of pb ?? []) {

@@ -10,11 +10,12 @@
 -- =========================================================
 -- 1. Kolom akun_id + metode
 -- =========================================================
-alter table setoran   add column if not exists akun_id uuid references akun_dana(id);
-alter table pembelian add column if not exists akun_id uuid references akun_dana(id);
-alter table pembelian add column if not exists metode text not null default 'tunai';
-alter table talangan  add column if not exists akun_id uuid references akun_dana(id);
-alter table talangan  add column if not exists metode text not null default 'tunai';
+alter table setoran     add column if not exists akun_id uuid references akun_dana(id);
+alter table pembelian   add column if not exists akun_id uuid references akun_dana(id);
+alter table pembelian   add column if not exists metode text not null default 'tunai';
+alter table talangan    add column if not exists akun_id uuid references akun_dana(id);
+alter table talangan    add column if not exists metode text not null default 'tunai';
+alter table pengeluaran add column if not exists metode text not null default 'tunai';
 
 create index if not exists setoran_akun_idx    on setoran (akun_id);
 create index if not exists pembelian_akun_idx  on pembelian (akun_id);
@@ -45,6 +46,32 @@ create index if not exists kas_keluar_siklus_idx on kas_keluar (siklus_id);
 create index if not exists kas_keluar_akun_idx   on kas_keluar (akun_id);
 
 alter table kas_keluar enable row level security;
+
+-- Trigger akun untuk pengeluaran/kas_masuk: hormati metode (tunai->kas, transfer->bank)
+create or replace function isi_akun_default() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.akun_id is null then
+    if tg_table_name = 'kas_masuk' then
+      new.akun_id := akun_dana_default_untuk(
+        case when new.metode = 'transfer' then 'bank' else 'kas' end
+      );
+      if new.akun_id is null then
+        new.akun_id := akun_dana_default_untuk(null);
+      end if;
+    else
+      if new.sumber_dana is null or new.sumber_dana = 'kas' then
+        new.akun_id := akun_dana_default_untuk(
+          case when coalesce(new.metode, 'tunai') = 'transfer' then 'bank' else 'kas' end
+        );
+        if new.akun_id is null then
+          new.akun_id := akun_dana_default_untuk(null);
+        end if;
+      end if;
+    end if;
+  end if;
+  return new;
+end $$;
 
 -- =========================================================
 -- 3. Trigger auto-assign akun untuk tabel baru

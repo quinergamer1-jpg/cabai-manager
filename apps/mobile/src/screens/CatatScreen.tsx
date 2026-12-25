@@ -206,6 +206,10 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
   const [keluarBiayaTambahan, setKeluarBiayaTambahan] = useState("");
   const [keluarStatusBayarUpah, setKeluarStatusBayarUpah] = useState<"sudah" | "belum">("sudah");
 
+  // Akun kas untuk semua pengeluaran di screen ini (opsional, default otomatis)
+  const [pengMetode, setPengMetode] = useState<"tunai" | "transfer">("tunai");
+  const [pengAkunId, setPengAkunId] = useState<string | null>(null);
+
   // Detail / Edit Produk & Koreksi Stok
   const [selectedProduk, setSelectedProduk] = useState<ProdukRow | null>(null);
   const [editProdNama, setEditProdNama] = useState("");
@@ -591,6 +595,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           total: biayaLain,
           sumber_dana: "kas",
           status_anggaran: "dalam_pagu",
+          ...akunFields(),
           created_by: penggunaId,
         });
       }
@@ -614,6 +619,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
             total: b.nilai,
             sumber_dana: "kas",
             status_anggaran: "dalam_pagu",
+            ...akunFields(),
             created_by: penggunaId,
           })),
         );
@@ -721,6 +727,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
             total: b.nilai,
             sumber_dana: petikSumberDana,
             status_anggaran: "dalam_pagu",
+            ...(petikSumberDana === "kas" ? akunFields() : {}),
             created_by: penggunaId,
           })),
         );
@@ -773,6 +780,48 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
     } finally {
       setSaving(false);
     }
+  }
+
+  function akunFields(): { akun_id: string | null; metode: "tunai" | "transfer" } {
+    return { akun_id: pengAkunId ?? akunDefault(pengMetode), metode: pengMetode };
+  }
+
+  function renderAkunPicker() {
+    if (akunList.length === 0) return null;
+    return (
+      <View style={{ marginTop: 8 }}>
+        <Text style={styles.label}>Bayar dari Akun (opsional)</Text>
+        <View style={styles.chipRow}>
+          {(["tunai", "transfer"] as const).map((m) => (
+            <TouchableOpacity
+              key={m}
+              style={[styles.chip, pengMetode === m && styles.chipActive]}
+              onPress={() => {
+                setPengMetode(m);
+                setPengAkunId(akunDefault(m));
+              }}
+            >
+              <Text style={[styles.chipText, pengMetode === m && styles.chipTextActive]}>
+                {m === "transfer" ? "Transfer" : "Tunai"}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={styles.chipRow}>
+          {akunList.map((a) => (
+            <TouchableOpacity
+              key={a.id}
+              style={[styles.chip, pengAkunId === a.id && styles.chipActive]}
+              onPress={() => setPengAkunId(a.id)}
+            >
+              <Text style={[styles.chipText, pengAkunId === a.id && styles.chipTextActive]}>
+                {a.nama}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+    );
   }
 
   function akunDefault(metode: "tunai" | "transfer"): string | null {
@@ -958,6 +1007,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
             total: rincian.totalUpah,
             sumber_dana: keluarSumber,
             status_anggaran: "dalam_pagu",
+            ...(keluarSumber === "kas" ? akunFields() : {}),
             created_by: penggunaId,
           });
           if (errUpah) throw errUpah;
@@ -973,6 +1023,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
             total: rincian.biayaTambahan,
             sumber_dana: keluarSumber,
             status_anggaran: "dalam_pagu",
+            ...(keluarSumber === "kas" ? akunFields() : {}),
             created_by: penggunaId,
           });
           if (errTamb) throw errTamb;
@@ -989,6 +1040,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
           total: totalManual,
           sumber_dana: keluarSumber,
           status_anggaran: "dalam_pagu",
+          ...(keluarSumber === "kas" ? akunFields() : {}),
           created_by: penggunaId,
         });
         if (error) throw error;
@@ -1829,6 +1881,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                 placeholder="BBM (Rp)"
                 keyboardType="numeric"
               />
+              {renderAkunPicker()}
             </View>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
@@ -2104,6 +2157,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                   </TouchableOpacity>
                 ))}
               </View>
+              {petikSumberDana === "kas" ? renderAkunPicker() : null}
             </View>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
@@ -2489,6 +2543,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                   </TouchableOpacity>
                 ))}
               </View>
+              {keluarSumber === "kas" ? renderAkunPicker() : null}
               <View style={styles.rowBtns}>
                 <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                   <Text style={styles.cancelBtnText}>Batal</Text>
