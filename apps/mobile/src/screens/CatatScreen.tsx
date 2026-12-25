@@ -498,6 +498,14 @@ export default function CatatScreen({
 
       const { error } = await supabase.from("pembelian").insert(rows);
       if (error) throw error;
+
+      if (beliSumber === "cadangan" && hasilNota.grandTotal > 0) {
+        await catatMutasiKeluarCadangan(
+          hasilNota.grandTotal,
+          `Pembelian produk${supplier.trim() ? ` — ${supplier.trim()}` : ""}`,
+        );
+      }
+
       setBeliJumlah("");
       setBeliIsiKemasan("1");
       setBeliHargaStr("");
