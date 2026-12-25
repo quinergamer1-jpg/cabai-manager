@@ -119,13 +119,20 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
     try {
       let aktif: SiklusRow | null = null;
       if (siklusId) {
-        const { data: siklusList } = await supabase
+        const { data: siklusList, error: errSiklus } = await supabase
           .from("siklus")
           .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana")
           .eq("id", siklusId)
+          .is("ditutup_at", null)
           .limit(1);
+        if (errSiklus) {
+          console.error("Error fetch siklus by ID:", errSiklus);
+        }
         aktif = siklusList?.[0] ?? null;
-      } else {
+      }
+
+      // Fallback ke fetchSiklusAktif jika siklusId tidak valid atau tidak ada
+      if (!aktif) {
         aktif = await fetchSiklusAktif<SiklusRow>(
           "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana",
         );
