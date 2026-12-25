@@ -130,16 +130,16 @@ export default function App() {
       ? new URLSearchParams(window.location.search).get("investor_token")
       : null;
 
-  const ttdPekerjaId =
+  const notaToken =
     typeof window !== "undefined"
-      ? new URLSearchParams(window.location.search).get("ttd_pekerja")
+      ? new URLSearchParams(window.location.search).get("nota")
       : null;
 
-  if (ttdPekerjaId) {
+  if (notaToken) {
     return (
       <SafeAreaProvider>
         <SafeAreaView style={styles.root}>
-          <TtdPekerjaLinkScreen pekerjaId={ttdPekerjaId} />
+          <TtdPekerjaLinkScreen token={notaToken} />
         </SafeAreaView>
       </SafeAreaProvider>
     );

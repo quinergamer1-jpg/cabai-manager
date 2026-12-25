@@ -10,84 +10,120 @@ import {
   View,
 } from "react-native";
 import { TtdCanvas } from "../components/TtdCanvas";
+import { cetakNotaSlip, type RincianSlipItem } from "../lib/cetak";
 import { formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg } from "../lib/utils";
 
 interface TtdPekerjaLinkScreenProps {
-  pekerjaId: string;
+  token: string;
 }
 
-interface AbsensiBelumRow {
+interface SlipData {
   id: string;
-  tanggal: string;
-  kegiatan: string | null;
-  jumlah_hari: number;
-  upah: number;
+  nama_pekerja: string;
+  total_upah: number;
+  jumlah_catatan: number;
+  rincian: RincianSlipItem[];
+  metode_bayar: string;
+  created_at: string;
+  status_ttd: "menunggu" | "ditandatangani";
+  ttd_pekerja: string | null;
+  ttd_pada: string | null;
 }
 
-export default function TtdPekerjaLinkScreen({ pekerjaId }: TtdPekerjaLinkScreenProps) {
+export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProps) {
   const [loading, setLoading] = useState(true);
-  const [namaPekerja, setNamaPekerja] = useState("Pekerja");
-  const [items, setItems] = useState<AbsensiBelumRow[]>([]);
+  const [slip, setSlip] = useState<SlipData | null>(null);
+  const [tidakDitemukan, setTidakDitemukan] = useState(false);
   const [paraf, setParaf] = useState("");
   const [ttdData, setTtdData] = useState<string | null>(null);
-  const [selesai, setSelesai] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const [{ data: pek }, { data: abs }] = await Promise.all([
-        supabase.from("pekerja").select("nama").eq("id", pekerjaId).single(),
-        supabase
-          .from("absensi")
-          .select("id, tanggal, kegiatan, jumlah_hari, upah")
-          .eq("pekerja_id", pekerjaId)
-          .eq("status_bayar", "belum")
-          .order("tanggal", { ascending: false }),
-      ]);
-      if (pek?.nama) {
-        setNamaPekerja(pek.nama);
-        setParaf(pek.nama);
+      const { data, error } = await supabase.rpc("publik_slip_by_token", {
+        p_token: token,
+      });
+      if (error) throw error;
+      const s = data as SlipData | null;
+      if (!s) {
+        setTidakDitemukan(true);
+        return;
       }
-      setItems((abs ?? []) as AbsensiBelumRow[]);
+      setSlip(s);
+      setParaf(s.nama_pekerja);
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal memuat data upah pekerja."));
+      Alert.alert("Gagal", getErrMsg(e, "Gagal memuat nota pembayaran."));
+      setTidakDitemukan(true);
     } finally {
       setLoading(false);
     }
-  }, [pekerjaId]);
+  }, [token]);
 
   useEffect(() => {
     muatData();
   }, [muatData]);
 
-  const totalUpah = items.reduce((a, b) => a + Number(b.upah ?? 0), 0);
+  function formatTanggal(iso: string | null | undefined): string {
+    if (!iso) return "-";
+    try {
+      return new Date(iso).toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      });
+    } catch {
+      return iso.slice(0, 10);
+    }
+  }
 
   async function simpanTtd() {
-    if (items.length === 0) return;
+    if (!slip) return;
     if (!paraf.trim() && !ttdData) {
       Alert.alert("Wajib", "Silakan tanda tangan di layar atau isi nama lengkap.");
       return;
     }
     setSaving(true);
     try {
-      const ids = items.map((i) => i.id);
-      const ttdFinal = ttdData
-        ? `${paraf.trim() || namaPekerja} [TTD HP Pekerja]`
-        : paraf.trim();
-      const { error } = await supabase
-        .from("absensi")
-        .update({ status_bayar: "lunas", ttd_pekerja: ttdFinal })
-        .in("id", ids);
+      const { data, error } = await supabase.rpc("publik_ttd_slip", {
+        p_token: token,
+        p_nama: paraf.trim(),
+        p_ttd: paraf.trim(),
+      });
       if (error) throw error;
-      setSelesai(true);
+      const res = data as { ok?: boolean; pesan?: string } | null;
+      if (!res?.ok) {
+        Alert.alert("Gagal", res?.pesan ?? "Gagal menyimpan tanda tangan.");
+        return;
+      }
+      setSlip({
+        ...slip,
+        status_ttd: "ditandatangani",
+        ttd_pekerja: paraf.trim() || slip.nama_pekerja,
+        ttd_pada: new Date().toISOString(),
+      });
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan tanda tangan."));
     } finally {
       setSaving(false);
     }
+  }
+
+  function cetak() {
+    if (!slip) return;
+    cetakNotaSlip({
+      namaPekerja: slip.nama_pekerja,
+      tanggalBayar: formatTanggal(slip.created_at),
+      metodeBayar: slip.metode_bayar,
+      totalUpah: Number(slip.total_upah),
+      rincian: slip.rincian ?? [],
+      ttdNama: slip.ttd_pekerja,
+      ttdPada: formatTanggal(slip.ttd_pada),
+      ttdGambar: ttdData,
+      recordId: slip.id,
+    });
   }
 
   if (loading) {
@@ -98,54 +134,74 @@ export default function TtdPekerjaLinkScreen({ pekerjaId }: TtdPekerjaLinkScreen
     );
   }
 
+  if (tidakDitemukan || !slip) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.title}>Nota Tidak Ditemukan</Text>
+        <Text style={styles.muted}>
+          Link ini sudah tidak berlaku atau nota sudah dihapus. Minta link baru ke pengelola.
+        </Text>
+      </View>
+    );
+  }
+
+  const sudahTtd = slip.status_ttd === "ditandatangani";
+
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Konfirmasi & TTD Penerimaan Upah</Text>
-      <Text style={styles.subtitle}>Pekerja: {namaPekerja}</Text>
+      <Text style={styles.title}>NOTA PEMBAYARAN UPAH</Text>
+      <Text style={styles.subtitle}>
+        {slip.nama_pekerja} · {formatTanggal(slip.created_at)} ·{" "}
+        {slip.metode_bayar === "transfer" ? "Transfer" : "Tunai"}
+      </Text>
 
-      {selesai ? (
-        <View style={styles.card}>
-          <Text style={[styles.title, { color: "#1B5E20" }]}>Terima Kasih!</Text>
-          <Text style={styles.muted}>
-            Tanda tangan penerimaan upah sebesar {formatRupiah(totalUpah)} sudah tercatat lunas.
-          </Text>
-        </View>
-      ) : items.length === 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.muted}>Tidak ada tagihan upah yang belum dibayar.</Text>
-        </View>
-      ) : (
-        <View style={styles.card}>
-          <Text style={styles.total}>Total Upah: {formatRupiah(totalUpah)}</Text>
-          <Text style={styles.muted}>Rincian ({items.length} catatan):</Text>
-          {items.map((it) => (
-            <Text key={it.id} style={styles.itemText}>
-              • {it.tanggal} · {it.kegiatan ?? "-"} ({it.jumlah_hari} hari) ={" "}
-              {formatRupiah(Number(it.upah))}
+      <View style={styles.card}>
+        <Text style={styles.total}>Total Dibayar: {formatRupiah(Number(slip.total_upah))}</Text>
+        <Text style={styles.muted}>Rincian ({slip.jumlah_catatan} catatan):</Text>
+        {(slip.rincian ?? []).map((it, i) => (
+          <View key={i} style={styles.itemRow}>
+            <Text style={styles.itemText}>
+              • {it.tanggal} · {it.kegiatan ?? "-"} ({it.jumlah_hari} hari)
             </Text>
-          ))}
+            <Text style={styles.itemUpah}>{formatRupiah(Number(it.upah))}</Text>
+          </View>
+        ))}
 
-          <Text style={styles.label}>Nama Penerima</Text>
-          <TextInput
-            style={styles.input}
-            value={paraf}
-            onChangeText={setParaf}
-            placeholder="Nama lengkap"
-          />
-
-          <TtdCanvas onChangeSignature={setTtdData} />
-
-          <TouchableOpacity
-            style={[styles.btn, saving && { opacity: 0.6 }]}
-            onPress={simpanTtd}
-            disabled={saving}
-          >
-            <Text style={styles.btnText}>
-              {saving ? "Menyimpan..." : "Konfirmasi & Simpan TTD"}
+        {sudahTtd ? (
+          <View style={[styles.card, { marginTop: 12, borderColor: "#2E7D32" }]}>
+            <Text style={[styles.muted, { color: "#2E7D32", fontWeight: "700" }]}>
+              ✓ Sudah ditandatangani{slip.ttd_pekerja ? ` oleh ${slip.ttd_pekerja}` : ""}
+              {slip.ttd_pada ? ` · ${formatTanggal(slip.ttd_pada)}` : ""}
             </Text>
-          </TouchableOpacity>
-        </View>
-      )}
+          </View>
+        ) : (
+          <>
+            <Text style={styles.label}>Nama Penerima</Text>
+            <TextInput
+              style={styles.input}
+              value={paraf}
+              onChangeText={setParaf}
+              placeholder="Nama lengkap"
+            />
+
+            <TtdCanvas onChangeSignature={setTtdData} />
+
+            <TouchableOpacity
+              style={[styles.btn, saving && { opacity: 0.6 }]}
+              onPress={simpanTtd}
+              disabled={saving}
+            >
+              <Text style={styles.btnText}>
+                {saving ? "Menyimpan..." : "Saya Sudah Menerima Uang — Tanda Tangani"}
+              </Text>
+            </TouchableOpacity>
+          </>
+        )}
+
+        <TouchableOpacity style={[styles.btn, { backgroundColor: "#455A64", marginTop: 8 }]} onPress={cetak}>
+          <Text style={styles.btnText}>Simpan / Cetak Nota (PDF)</Text>
+        </TouchableOpacity>
+      </View>
     </ScrollView>
   );
 }
@@ -153,8 +209,8 @@ export default function TtdPekerjaLinkScreen({ pekerjaId }: TtdPekerjaLinkScreen
 const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 32 },
   container: { padding: 20, maxWidth: 480, alignSelf: "center", width: "100%" },
-  title: { fontSize: 20, fontWeight: "700", color: "#1B4332", marginBottom: 4 },
-  subtitle: { fontSize: 15, fontWeight: "600", color: "#374151", marginBottom: 12 },
+  title: { fontSize: 20, fontWeight: "700", color: "#1B4332", marginBottom: 4, textAlign: "center" },
+  subtitle: { fontSize: 13, color: "#616161", marginBottom: 12, textAlign: "center" },
   card: {
     backgroundColor: "#FFFFFF",
     borderRadius: 12,
@@ -164,7 +220,9 @@ const styles = StyleSheet.create({
   },
   total: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginBottom: 8 },
   muted: { fontSize: 13, color: "#616161", marginBottom: 6 },
-  itemText: { fontSize: 13, color: "#212121", marginBottom: 4 },
+  itemRow: { flexDirection: "row", justifyContent: "space-between", gap: 8, marginBottom: 4 },
+  itemText: { fontSize: 13, color: "#212121", flex: 1 },
+  itemUpah: { fontSize: 13, fontWeight: "600", color: "#212121" },
   label: { fontSize: 13, fontWeight: "600", color: "#374151", marginTop: 12, marginBottom: 4 },
   input: {
     borderWidth: 1,

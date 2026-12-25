@@ -12,8 +12,7 @@ import {
 } from "react-native";
 import { formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, getPenggunaId, todayIso } from "../lib/utils";
-import { TtdCanvas } from "../components/TtdCanvas";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 interface PiutangItem {
   id: string;
@@ -35,6 +34,10 @@ interface UpahItem {
   upah: number;
   status_bayar: "belum" | "lunas";
   ttd_pekerja: string | null;
+  slip_pembayaran_id: string | null;
+  dibayar_at: string | null;
+  slipToken: string | null;
+  slipStatusTtd: string | null;
 }
 
 interface TalanganItem {
@@ -54,20 +57,34 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [piutang, setPiutang] = useState<PiutangItem[]>([]);
   const [upah, setUpah] = useState<UpahItem[]>([]);
   const [talangan, setTalangan] = useState<TalanganItem[]>([]);
-  const [ttdTarget, setTtdTarget] = useState<UpahItem | null>(null);
-  const [ttdBulkItems, setTtdBulkItems] = useState<UpahItem[] | null>(null);
-  const [ttdInput, setTtdInput] = useState("");
-  const [ttdCanvasData, setTtdCanvasData] = useState<string | null>(null);
+  const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
+  const [slipItems, setSlipItems] = useState<UpahItem[] | null>(null);
+  const [slipTersimpan, setSlipTersimpan] = useState<{ token: string; nama: string; total: number } | null>(null);
   const [metodeBayar, setMetodeBayar] = useState<"tunai" | "transfer">("tunai");
   const [sumberDana, setSumberDana] = useState<"kas" | "aset" | "cadangan">("kas");
   const [cariPekerja, setCariPekerja] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  // Helper untuk filter 7 hari terakhir
-  function filter7HariTerakhir(items: UpahItem[]): UpahItem[] {
-    const now = new Date();
-    const weekAgo = new Date(now.getTime() - 7 * 86400000);
-    const weekAgoStr = weekAgo.toISOString().slice(0, 10);
-    return items.filter((u) => u.tanggal >= weekAgoStr);
+  function toggleItem(id: string) {
+    setTerpilih((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSemua(items: UpahItem[]) {
+    const belumIds = items.filter((i) => i.status_bayar === "belum").map((i) => i.id);
+    const semuaSudah = belumIds.every((id) => terpilih.has(id));
+    setTerpilih((prev) => {
+      const next = new Set(prev);
+      for (const id of belumIds) {
+        if (semuaSudah) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
   }
 
   const muatData = useCallback(async () => {
@@ -88,7 +105,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       const siklusMap = new Map((siklusData ?? []).map((s) => [s.id, s.nama ?? "Siklus"]));
       const pekMap = new Map((pekData ?? []).map((p) => [p.id, { nama: p.nama ?? "Pekerja", siklusId: p.siklus_id }]));
 
-      const [{ data: piuData }, { data: absData }, { data: talData }] =
+      const [{ data: piuData }, { data: absData }, { data: talData }, { data: slipData }] =
         await Promise.all([
           supabase
             .from("penjualan_piutang")
@@ -99,11 +116,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           pekIds.length > 0
             ? supabase
                 .from("absensi")
-                .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar, ttd_pekerja")
+                .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, status_bayar, ttd_pekerja, slip_pembayaran_id, dibayar_at")
                 .in("pekerja_id", pekIds)
                 .order("status_bayar", { ascending: true })
                 .order("tanggal", { ascending: false })
-                .limit(50)
+                .limit(100)
             : Promise.resolve({ data: [] }),
           supabase
             .from("talangan")
@@ -111,7 +128,16 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             .order("status", { ascending: true })
             .order("tanggal", { ascending: false })
             .limit(50),
+          supabase
+            .from("slip_pembayaran")
+            .select("id, token_akses, status_ttd")
+            .is("deleted_at", null)
+            .limit(200),
         ]);
+
+      const slipMap = new Map(
+        (slipData ?? []).map((s) => [s.id, { token: s.token_akses, status: s.status_ttd }]),
+      );
 
       setPiutang(piuData ?? []);
       setUpah(
@@ -130,6 +156,10 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             upah: Number(a.upah),
             status_bayar: a.status_bayar,
             ttd_pekerja: a.ttd_pekerja ?? null,
+            slip_pembayaran_id: a.slip_pembayaran_id ?? null,
+            dibayar_at: a.dibayar_at ?? null,
+            slipToken: a.slip_pembayaran_id ? (slipMap.get(a.slip_pembayaran_id)?.token ?? null) : null,
+            slipStatusTtd: a.slip_pembayaran_id ? (slipMap.get(a.slip_pembayaran_id)?.status ?? null) : null,
           };
         }),
       );
@@ -170,53 +200,91 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     }
   }
 
-  async function lunasiUpahDenganTtd() {
-    const targets = ttdBulkItems ?? (ttdTarget ? [ttdTarget] : []);
+  async function buatSlip() {
+    const targets = slipItems ?? [];
     if (targets.length === 0) return;
-    if (!ttdInput.trim() && !ttdCanvasData) {
-      Alert.alert("Wajib", "Isi paraf nama pekerja atau tanda tangan di layar.");
-      return;
-    }
+    setSaving(true);
     try {
+      const penggunaId = await getPenggunaId();
+      const totalBayar = targets.reduce((a, b) => a + b.upah, 0);
+      const rincian = targets.map((t) => ({
+        absensi_id: t.id,
+        tanggal: t.tanggal,
+        kegiatan: t.kegiatan,
+        jumlah_hari: t.jumlah_hari,
+        upah: t.upah,
+      }));
+
+      const { data: slipBaru, error: errSlip } = await supabase
+        .from("slip_pembayaran")
+        .insert({
+          pekerja_id: targets[0].pekerja_id,
+          nama_pekerja: targets[0].pekerjaNama,
+          siklus_id: targets[0].siklusId,
+          total_upah: totalBayar,
+          jumlah_catatan: targets.length,
+          rincian,
+          metode_bayar: metodeBayar,
+          sumber_dana: sumberDana,
+          created_by: penggunaId,
+        })
+        .select("id, token_akses")
+        .single();
+      if (errSlip) throw errSlip;
+
       const ids = targets.map((t) => t.id);
-      const ttdFinal = ttdCanvasData
-        ? `${ttdInput.trim() || targets[0].pekerjaNama} [TTD Digital]`
-        : ttdInput.trim();
       const { error } = await supabase
         .from("absensi")
-        .update({ status_bayar: "lunas", ttd_pekerja: ttdFinal })
+        .update({
+          status_bayar: "lunas",
+          slip_pembayaran_id: slipBaru.id,
+          dibayar_at: new Date().toISOString(),
+        })
         .in("id", ids);
       if (error) throw error;
 
-      const totalBayar = targets.reduce((acc, t) => acc + t.upah, 0);
-      if (totalBayar > 0) {
-        // Gunakan siklusId dari target pertama (pekerja bisa lintas siklus)
-        const siklusIdTarget = targets[0].siklusId;
-        if (siklusIdTarget) {
-          const penggunaId = await getPenggunaId();
-          const namaPekerja = targets[0].pekerjaNama;
-          const { error: errPeng } = await supabase.from("pengeluaran").insert({
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-            siklus_id: siklusIdTarget,
-            tanggal: new Date().toISOString().slice(0, 10),
-            kategori: "tenaga_kerja",
-            barang_jasa: `Pelunasan Upah ${namaPekerja} (${targets.length} catatan, ${metodeBayar.toUpperCase()})`,
-            total: totalBayar,
-            sumber_dana: sumberDana,
-            status_anggaran: "dalam_pagu",
-            created_by: penggunaId,
-          });
-          if (errPeng) throw errPeng;
-        }
+      // Catat pengeluaran per siklus yang terkait
+      const perSiklus = new Map<string, number>();
+      for (const t of targets) {
+        if (!t.siklusId) continue;
+        perSiklus.set(t.siklusId, (perSiklus.get(t.siklusId) ?? 0) + t.upah);
+      }
+      for (const [sid, total] of perSiklus) {
+        const { error: errPeng } = await supabase.from("pengeluaran").insert({
+          id: makeUuid(),
+          siklus_id: sid,
+          tanggal: todayIso(),
+          kategori: "tenaga_kerja",
+          barang_jasa: `Pelunasan Upah ${targets[0].pekerjaNama} (${targets.length} catatan, slip, ${metodeBayar.toUpperCase()})`,
+          total,
+          sumber_dana: sumberDana,
+          status_anggaran: "dalam_pagu",
+          created_by: penggunaId,
+        });
+        if (errPeng) throw errPeng;
       }
 
-      setTtdTarget(null);
-      setTtdBulkItems(null);
-      setTtdInput("");
+      setSlipTersimpan({
+        token: slipBaru.token_akses,
+        nama: targets[0].pekerjaNama,
+        total: totalBayar,
+      });
+      setTerpilih(new Set());
+      setSlipItems(null);
       await muatData();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal melunasi upah."));
+      Alert.alert("Gagal", getErrMsg(e, "Gagal membuat slip pembayaran."));
+    } finally {
+      setSaving(false);
     }
+  }
+
+  function bagikanLinkNota(token: string, nama: string) {
+    const link = `https://quinergamer1-jpg.github.io/cabai-manager/?nota=${token}`;
+    const teks = `Halo ${nama}, ini nota pembayaran upah Anda. Buka link, periksa rincian, lalu tanda tangani sebagai bukti sudah menerima uang: ${link}`;
+    void Linking.openURL(
+      `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(teks)}`,
+    );
   }
 
   async function lunasiTalangan(id: string) {
@@ -368,41 +436,32 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                     ? `💰 Belum dibayar: ${formatRupiah(org.totalBelum)} (${org.jmlBelum} catatan)`
                     : "✅ Semua catatan sudah lunas"}
                 </Text>
-                {org.jmlBelum > 1 ? (
+                {org.jmlBelum > 0 ? (
                   <>
                     <TouchableOpacity
                       style={[styles.secondaryBtn, { marginTop: 8, backgroundColor: "#E8F5E9" }]}
-                      onPress={() => {
-                        const belumItems = org.items.filter((x) => x.status_bayar === "belum");
-                        setTtdInput(org.nama);
-                        setTtdTarget(null);
-                        setTtdBulkItems(belumItems);
-                      }}
+                      onPress={() => toggleSemua(org.items)}
                     >
                       <Text style={styles.secondaryBtnText}>
-                        Lunasi Semua ({formatRupiah(org.totalBelum)}) & Konfirmasi TTD
+                        {org.items.filter((i) => i.status_bayar === "belum" && terpilih.has(i.id)).length === org.jmlBelum
+                          ? "Hapus Semua Centang"
+                          : `Centang Semua Belum Bayar (${org.jmlBelum})`}
                       </Text>
                     </TouchableOpacity>
                     {(() => {
-                      const belum7Hari = filter7HariTerakhir(org.items.filter((x) => x.status_bayar === "belum"));
-                      if (belum7Hari.length >= 2) {
-                        const total7Hari = belum7Hari.reduce((a, b) => a + b.upah, 0);
-                        return (
-                          <TouchableOpacity
-                            style={[styles.secondaryBtn, { marginTop: 6, backgroundColor: "#FFF3E0", borderColor: "#FF9800" }]}
-                            onPress={() => {
-                              setTtdInput(org.nama);
-                              setTtdTarget(null);
-                              setTtdBulkItems(belum7Hari);
-                            }}
-                          >
-                            <Text style={[styles.secondaryBtnText, { color: "#E65100" }]}>
-                              Lunasi 7 Hari Terakhir ({formatRupiah(total7Hari)}) & Konfirmasi TTD
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      }
-                      return null;
+                      const dipilih = org.items.filter((i) => i.status_bayar === "belum" && terpilih.has(i.id));
+                      if (dipilih.length === 0) return null;
+                      const total = dipilih.reduce((a, b) => a + b.upah, 0);
+                      return (
+                        <TouchableOpacity
+                          style={[styles.secondaryBtn, { marginTop: 6, backgroundColor: "#1B5E20" }]}
+                          onPress={() => setSlipItems(dipilih)}
+                        >
+                          <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
+                            Buat Slip Pembayaran ({dipilih.length} catatan · {formatRupiah(total)})
+                          </Text>
+                        </TouchableOpacity>
+                      );
                     })()}
                   </>
                 ) : null}
@@ -418,9 +477,30 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                     }}
                   >
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                      <Text style={styles.muted}>
-                        📅 {u.tanggal}
-                      </Text>
+                      {u.status_bayar === "belum" ? (
+                        <TouchableOpacity
+                          style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}
+                          onPress={() => toggleItem(u.id)}
+                        >
+                          <View
+                            style={{
+                              width: 22,
+                              height: 22,
+                              borderRadius: 6,
+                              borderWidth: 2,
+                              borderColor: "#2E7D32",
+                              backgroundColor: terpilih.has(u.id) ? "#2E7D32" : "#FFFFFF",
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            {terpilih.has(u.id) ? <Text style={{ color: "#FFFFFF", fontWeight: "700" }}>✓</Text> : null}
+                          </View>
+                          <Text style={styles.muted}>📅 {u.tanggal}</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <Text style={styles.muted}>📅 {u.tanggal}</Text>
+                      )}
                       <View style={[
                         styles.statusBadgeSmall,
                         u.status_bayar === "lunas" ? styles.statusLunas : styles.statusBelum
@@ -429,7 +509,9 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                           styles.statusTextSmall,
                           u.status_bayar === "lunas" ? styles.statusTextLunas : styles.statusTextBelum
                         ]}>
-                          {u.status_bayar === "lunas" ? "LUNAS" : "BELUM"}
+                          {u.status_bayar === "lunas"
+                            ? u.slipStatusTtd === "ditandatangani" ? "TTD ✓" : "LUNAS"
+                            : "BELUM"}
                         </Text>
                       </View>
                     </View>
@@ -443,18 +525,14 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                     </Text>
                     {u.ttd_pekerja ? (
                       <Text style={[styles.muted, { color: "#1B5E20", fontStyle: "italic" }]}>
-                        ✍️ TTD/Bukti: {u.ttd_pekerja}
+                        ✍️ Diterima: {u.ttd_pekerja}
                       </Text>
                     ) : null}
-                    {u.status_bayar === "belum" ? (
-                      <TouchableOpacity
-                        style={[styles.secondaryBtn, { marginTop: 8 }]}
-                        onPress={() => {
-                          setTtdInput(u.pekerjaNama);
-                          setTtdTarget(u);
-                        }}
-                      >
-                        <Text style={styles.secondaryBtnText}>Bayar & Konfirmasi TTD</Text>
+                    {u.slipToken ? (
+                      <TouchableOpacity onPress={() => bagikanLinkNota(u.slipToken!, u.pekerjaNama)}>
+                        <Text style={[styles.muted, { color: "#0088CC", fontWeight: "600" }]}>
+                          🔗 {u.slipStatusTtd === "ditandatangani" ? "Lihat/Kirim Ulang Nota" : "Kirim Link Nota ke Pekerja"}
+                        </Text>
                       </TouchableOpacity>
                     ) : null}
                   </View>
@@ -509,17 +587,19 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           )}
         </>
       )}
-      <Modal visible={ttdTarget !== null || ttdBulkItems !== null} animationType="slide" transparent>
+      <Modal visible={slipItems !== null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.sectionTitle}>Konfirmasi Bayar Upah</Text>
+            <Text style={styles.sectionTitle}>Buat Slip Pembayaran Upah</Text>
             <Text style={styles.muted}>
-              {ttdBulkItems
-                ? `${ttdBulkItems[0]?.pekerjaNama} (${ttdBulkItems.length} catatan) · ${formatRupiah(
-                    ttdBulkItems.reduce((a, b) => a + b.upah, 0),
-                  )}`
-                : `${ttdTarget?.pekerjaNama} · ${formatRupiah(ttdTarget?.upah ?? 0)}`}
+              {slipItems?.[0]?.pekerjaNama} · {slipItems?.length ?? 0} catatan ·{" "}
+              {formatRupiah((slipItems ?? []).reduce((a, b) => a + b.upah, 0))}
             </Text>
+            {(slipItems ?? []).map((it) => (
+              <Text key={it.id} style={[styles.muted, { marginTop: 2 }]}>
+                • {it.tanggal} · {it.kegiatan ?? "-"} ({it.jumlah_hari} hari) = {formatRupiah(it.upah)}
+              </Text>
+            ))}
             <Text style={[styles.muted, { marginTop: 8 }]}>Metode Pembayaran:</Text>
             <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
               {(["tunai", "transfer"] as const).map((m) => (
@@ -566,48 +646,58 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={[styles.muted, { marginTop: 8 }]}>
-              Paraf / Nama Pekerja atau ID Pesan Telegram Grup Upah:
+            <Text style={[styles.muted, { marginTop: 8, color: "#8D6E63" }]}>
+              Setelah slip dibuat, upah ditandai lunas & tercatat sebagai pengeluaran. Pekerja menandatangani
+              lewat link nota — item yang tidak dicentang tetap menjadi hutang.
             </Text>
-            <TextInput
-              style={styles.input}
-              value={ttdInput}
-              onChangeText={setTtdInput}
-              placeholder="Contoh: Ahmad / TG-1234"
-            />
-            <TtdCanvas onChangeSignature={setTtdCanvasData} />
-            <TouchableOpacity
-              style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#0088CC" }]}
-              onPress={() => {
-                const pid = ttdBulkItems?.[0]?.pekerja_id ?? ttdTarget?.pekerja_id ?? "";
-                const linkTtd = `https://quinergamer1-jpg.github.io/cabai-manager/?ttd_pekerja=${encodeURIComponent(pid)}`;
-                const teks = `Silakan buka link ini di HP Anda untuk konfirmasi & TTD penerimaan upah: ${linkTtd}`;
-                void Linking.openURL(
-                  `https://t.me/share/url?url=${encodeURIComponent(linkTtd)}&text=${encodeURIComponent(teks)}`,
-                );
-              }}
-            >
-              <Text style={[styles.secondaryBtnText, { color: "#0088CC" }]}>
-                Kirim Link TTD ke HP Pekerja (Telegram)
-              </Text>
-            </TouchableOpacity>
             <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
               <TouchableOpacity
                 style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
-                onPress={() => {
-                  setTtdTarget(null);
-                  setTtdBulkItems(null);
-                }}
+                onPress={() => setSlipItems(null)}
               >
                 <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32" }]}
-                onPress={lunasiUpahDenganTtd}
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32", opacity: saving ? 0.6 : 1 }]}
+                onPress={buatSlip}
+                disabled={saving}
               >
-                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>Simpan Lunas</Text>
+                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
+                  {saving ? "Membuat..." : "Buat Slip & Link TTD"}
+                </Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={slipTersimpan !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Slip Pembayaran Dibuat</Text>
+            <Text style={styles.muted}>
+              {slipTersimpan?.nama} · {formatRupiah(slipTersimpan?.total ?? 0)}
+            </Text>
+            <Text style={[styles.muted, { marginTop: 8 }]}>
+              Kirim link ini ke pekerja. Ia akan melihat rincian kerja, lalu menandatangani sebagai bukti
+              sudah menerima uang.
+            </Text>
+            <TouchableOpacity
+              style={[styles.secondaryBtn, { marginTop: 12, borderColor: "#0088CC" }]}
+              onPress={() => {
+                if (slipTersimpan) bagikanLinkNota(slipTersimpan.token, slipTersimpan.nama);
+              }}
+            >
+              <Text style={[styles.secondaryBtnText, { color: "#0088CC" }]}>
+                Kirim Link Nota ke HP Pekerja (Telegram)
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#757575" }]}
+              onPress={() => setSlipTersimpan(null)}
+            >
+              <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Tutup</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

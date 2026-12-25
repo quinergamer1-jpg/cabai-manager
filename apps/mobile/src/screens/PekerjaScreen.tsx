@@ -146,14 +146,31 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     }
   }
 
-  async function buatLinkTtdPekerja(pekerjaId: string) {
-    const linkTtd = `https://quinergamer1-jpg.github.io/cabai-manager/?ttd_pekerja=${pekerjaId}`;
-    const teks = `Silakan buka link ini di HP Anda untuk konfirmasi & TTD penerimaan upah: ${linkTtd}`;
+  async function buatLinkNotaPekerja(pekerjaId: string, namaPekerja: string | null) {
     try {
+      // Ambil slip terbaru yang belum TTD, fallback ke slip terakhir
+      const { data: slips } = await supabase
+        .from("slip_pembayaran")
+        .select("token_akses, status_ttd, created_at")
+        .eq("pekerja_id", pekerjaId)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(10);
+      const daftar = slips ?? [];
+      const slip = daftar.find((s) => s.status_ttd === "menunggu") ?? daftar[0];
+      if (!slip) {
+        Alert.alert(
+          "Belum ada nota",
+          "Belum ada slip pembayaran untuk pekerja ini. Buat dulu di menu Utang & Piutang.",
+        );
+        return;
+      }
+      const linkNota = `https://quinergamer1-jpg.github.io/cabai-manager/?nota=${slip.token_akses}`;
+      const teks = `Halo ${namaPekerja ?? "Bapak/Ibu"}, ini nota pembayaran upah Anda. Buka link, periksa rincian, lalu tanda tangani sebagai bukti sudah menerima uang: ${linkNota}`;
       await Linking.openURL(
-        `https://t.me/share/url?url=${encodeURIComponent(linkTtd)}&text=${encodeURIComponent(teks)}`,
+        `https://t.me/share/url?url=${encodeURIComponent(linkNota)}&text=${encodeURIComponent(teks)}`,
       );
-    } catch (e) {
+    } catch {
       Alert.alert("Gagal", "Tidak bisa membuka Telegram share.");
     }
   }
@@ -267,9 +284,9 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                   )}
                   <TouchableOpacity
                     style={[styles.secondaryBtn, { marginTop: 8 }]}
-                    onPress={() => buatLinkTtdPekerja(p.id)}
+                    onPress={() => buatLinkNotaPekerja(p.id, p.nama)}
                   >
-                    <Text style={styles.secondaryBtnText}>Buat Link TTD</Text>
+                    <Text style={styles.secondaryBtnText}>Kirim Link Nota Upah</Text>
                   </TouchableOpacity>
                 </View>
               );
@@ -490,9 +507,9 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
             <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
-                onPress={() => detailPekerjaTarget && buatLinkTtdPekerja(detailPekerjaTarget.id)}
+                onPress={() => detailPekerjaTarget && buatLinkNotaPekerja(detailPekerjaTarget.id, detailPekerjaTarget.nama)}
               >
-                <Text style={styles.primaryBtnText}>Buat Link TTD</Text>
+                <Text style={styles.primaryBtnText}>Kirim Link Nota Upah</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.secondaryBtn, styles.flexBtn]}

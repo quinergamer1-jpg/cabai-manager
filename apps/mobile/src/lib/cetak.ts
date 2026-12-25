@@ -124,6 +124,62 @@ export function cetakBeritaAcaraPorsi(params: {
   bukaPrintHtml(`Berita Acara - ${params.siklusNama}`, html);
 }
 
+export interface RincianSlipItem {
+  tanggal: string;
+  kegiatan: string | null;
+  jumlah_hari: number;
+  upah: number;
+}
+
+export function cetakNotaSlip(params: {
+  namaPekerja: string;
+  tanggalBayar: string;
+  metodeBayar: string;
+  totalUpah: number;
+  rincian: RincianSlipItem[];
+  ttdNama?: string | null;
+  ttdPada?: string | null;
+  ttdGambar?: string | null;
+  recordId?: string;
+}): void {
+  const rows = params.rincian
+    .map(
+      (r, i) => `<tr>
+        <td>${i + 1}</td>
+        <td>${r.tanggal}</td>
+        <td>${r.kegiatan ?? "-"}</td>
+        <td style="text-align:center">${r.jumlah_hari}</td>
+        <td style="text-align:right">${formatRupiah(r.upah)}</td>
+      </tr>`,
+    )
+    .join("");
+
+  const ttdGambarHtml = params.ttdGambar
+    ? `<img src="${params.ttdGambar}" style="max-height:64px;max-width:180px" />`
+    : `<div class="ttd-space"></div>`;
+
+  const html = `
+    <h1>NOTA PEMBAYARAN UPAH</h1>
+    <h2>Diterima dari: Pengelola · Tanggal: ${params.tanggalBayar} · Metode: ${params.metodeBayar === "transfer" ? "Transfer" : "Tunai"}</h2>
+    <table>
+      <thead>
+        <tr><th>No</th><th>Tanggal</th><th>Kegiatan</th><th>Hari</th><th>Upah</th></tr>
+      </thead>
+      <tbody>${rows}</tbody>
+      <tfoot>
+        <tr><th colspan="4" style="text-align:right">TOTAL DIBAYAR</th><th style="text-align:right">${formatRupiah(params.totalUpah)}</th></tr>
+      </tfoot>
+    </table>
+    <p style="margin-top:16px">Telah diterima upah di atas sejumlah <strong>${formatRupiah(params.totalUpah)}</strong> untuk pekerjaan sebagai berikut, dan menyatakan tidak ada tagihan upah lain atas rincian di atas.</p>
+    <div class="ttd">
+      <div class="ttd-box">Pekerja,<div style="min-height:64px">${ttdGambarHtml}</div><strong>${params.ttdNama ?? params.namaPekerja}</strong>${params.ttdPada ? `<br/><small>${params.ttdPada}</small>` : ""}</div>
+      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    </div>
+  `;
+  void catatGenerateDokumen(params.recordId, "nota_slip_upah");
+  bukaPrintHtml(`Nota Upah - ${params.namaPekerja}`, html);
+}
+
 export function cetakLaporanTutupSiklus(params: {
   siklusNama: string;
   tanggalTutup: string;
