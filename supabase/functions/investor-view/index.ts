@@ -421,6 +421,19 @@ Deno.serve(async (req) => {
     const modalKembaliAnda = (pbagiRows as any[]).reduce((a, r) => a + Number(r.pembayaran ?? 0), 0);
     const bagianLabaAnda = (pbagiRows as any[]).reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0);
 
+    // --- Proyeksi penutupan siklus (urutan MoU 11, sama dengan wizard tutup siklus) ---
+    const saldoCadangan = Number(cad?.[0]?.saldo_sesudah ?? 0);
+    const cadanganUntukModal = Math.min(saldoCadangan, sisaModal);
+    const cadanganSisa = saldoCadangan - cadanganUntukModal;
+    const sisaModalAkhir = sisaModal - cadanganUntukModal;
+    const totalBeli = (pbAllRows as any[]).reduce((a, r) => a + Number(r.total ?? 0), 0);
+    const totalKeluar = (pgAllRows as any[]).reduce((a, r) => a + Number(r.total ?? 0), 0);
+    const totalOmzet = (petAll as any[]).reduce((a, p) => a + Number(p.omzet ?? 0), 0);
+    const labaBersih = sisaModalAkhir === 0 ? totalLabaPeriode + cadanganSisa : 0;
+    const hakInvestorTotal = Math.round((labaBersih * 4000) / 10000);
+    const hakPengelolaTotal = labaBersih - hakInvestorTotal;
+    const hakInvestorSendiri = Math.round((hakInvestorTotal * porsiBps) / 10000);
+
     return new Response(
       JSON.stringify({
         investor: { nama: inv.nama, status: inv.status },
@@ -478,6 +491,28 @@ Deno.serve(async (req) => {
         },
         analisis,
         grafik: { kas_per_bulan: kasPerBulan, petikan_per_grade: petikanPerGrade },
+        penutupan: {
+          status_siklus: siklus?.status ?? "berjalan",
+          total_modal: totalSetoranSemua,
+          total_beli: totalBeli,
+          total_keluar: totalKeluar,
+          total_omzet: totalOmzet,
+          total_kg: (petAll as any[]).reduce((a, p) => a + Number(p.kg ?? 0), 0),
+          saldo_cadangan: saldoCadangan,
+          cadangan_untuk_modal: cadanganUntukModal,
+          cadangan_sisa: cadanganSisa,
+          sisa_modal_sebelum: sisaModal,
+          sisa_modal_akhir: sisaModalAkhir,
+          modal_kembali: modalKembali,
+          total_laba_periode: totalLabaPeriode,
+          laba_bersih: labaBersih,
+          hak_investor_total: hakInvestorTotal,
+          hak_pengelola_total: hakPengelolaTotal,
+          porsi_bps: porsiBps,
+          estimasi_hak_anda: siklus?.status === "ditutup" ? hakInvestorSendiri : estimasiLabaInvestor,
+          modal_kembali_anda: modalKembaliAnda,
+          bagian_laba_anda: bagianLabaAnda,
+        },
       }),
       { status: 200, headers: CORS },
     );

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -130,6 +131,28 @@ interface InvestorData {
     kas_per_bulan: { bulan: string; masuk: number; keluar: number }[];
     petikan_per_grade: { grade: string; kg: number }[];
   };
+  penutupan?: {
+    status_siklus: string;
+    total_modal: number;
+    total_beli: number;
+    total_keluar: number;
+    total_omzet: number;
+    total_kg: number;
+    saldo_cadangan: number;
+    cadangan_untuk_modal: number;
+    cadangan_sisa: number;
+    sisa_modal_sebelum: number;
+    sisa_modal_akhir: number;
+    modal_kembali: number;
+    total_laba_periode: number;
+    laba_bersih: number;
+    hak_investor_total: number;
+    hak_pengelola_total: number;
+    porsi_bps: number;
+    estimasi_hak_anda: number;
+    modal_kembali_anda: number;
+    bagian_laba_anda: number;
+  };
 }
 
 const LABEL_JENIS_OBS: Record<string, string> = {
@@ -237,6 +260,59 @@ function Bagian({
   );
 }
 
+function cetakLaporanInvestor(
+  data: InvestorData,
+  penutupan: NonNullable<InvestorData["penutupan"]>,
+) {
+  if (Platform.OS !== "web" || typeof window === "undefined") return;
+  const baris = (t: string, v: string) =>
+    `<tr><td style="padding:6px 10px;border-bottom:1px solid #ddd">${t}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:right"><b>${v}</b></td></tr>`;
+  const setoranRows = data.setoran_sendiri
+    .map(
+      (s) =>
+        `<tr><td style="padding:6px 10px;border-bottom:1px solid #ddd">Tahap ${s.tahap} · ${s.tanggal}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:right">${formatRupiah(Number(s.jumlah))} (${s.metode_label ?? s.cara_bayar})</td></tr>`,
+    )
+    .join("");
+  const ditutup = penutupan.status_siklus === "ditutup";
+  const html = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Laporan Akhir - ${data.siklus.nama}</title>
+<style>body{font-family:Arial,sans-serif;padding:32px;color:#111;line-height:1.5}h1{font-size:18px;text-align:center}h2{font-size:14px;text-align:center;color:#444;font-weight:normal}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #333;padding:8px;font-size:13px;text-align:left}.ttd{display:flex;justify-content:space-between;margin-top:48px}.ttd-box{width:42%;text-align:center}.ttd-space{height:64px}.note{font-size:12px;color:#555;margin-top:24px}</style></head><body>
+<h1>LAPORAN AKHIR SIKLUS</h1>
+<h2>Siklus: <b>${data.siklus.nama}</b> · Investor: <b>${data.investor.nama}</b> · Status: <b>${ditutup ? "DITUTUP" : "BERJALAN (proyeksi)"}</b></h2>
+<h2>Ringkasan Keuangan</h2>
+<table><tbody>
+${baris("Total setoran modal investor", formatRupiah(penutupan.total_modal))}
+${baris("Total pembelian (pupuk/obat/dll)", formatRupiah(penutupan.total_beli))}
+${baris("Total pengeluaran operasional", formatRupiah(penutupan.total_keluar))}
+${baris(`Total panen (${penutupan.total_kg} kg)`, formatRupiah(penutupan.total_omzet))}
+${baris("Saldo dana pemeliharaan (cadangan)", formatRupiah(penutupan.saldo_cadangan))}
+${baris("Cadangan dipakai untuk pengembalian modal", formatRupiah(penutupan.cadangan_untuk_modal))}
+${baris("Sisa cadangan setelah modal", formatRupiah(penutupan.cadangan_sisa))}
+${baris("Sisa modal sebelum penutupan", formatRupiah(penutupan.sisa_modal_sebelum))}
+${baris("Sisa modal akhir", formatRupiah(penutupan.sisa_modal_akhir))}
+${baris("Akumulasi laba periode", formatRupiah(penutupan.total_laba_periode))}
+${baris("Laba bersih akhir", formatRupiah(penutupan.laba_bersih))}
+</tbody></table>
+<h2>Pembagian Hasil (MoU: investor 40% · pengelola 60%)</h2>
+<table><tbody>
+${baris("Bagian investor / pemilik modal (40%)", formatRupiah(penutupan.hak_investor_total))}
+${baris("Bagian pengelola (60%)", formatRupiah(penutupan.hak_pengelola_total))}
+${baris(`Porsi ${data.investor.nama} (${formatPersenBps(penutupan.porsi_bps)})`, formatRupiah(penutupan.estimasi_hak_anda))}
+${baris("Pengembalian modal yang sudah diterima investor ini", formatRupiah(penutupan.modal_kembali_anda))}
+${baris("Bagian laba yang sudah dibagikan ke investor ini", formatRupiah(penutupan.bagian_laba_anda))}
+</tbody></table>
+<h2>Setoran Modal Investor Ini</h2>
+<table><thead><tr><th>Tahap / Tanggal</th><th>Jumlah</th></tr></thead><tbody>${setoranRows || "<tr><td colspan='2'>Belum ada setoran</td></tr>"}</tbody></table>
+<p class="note">Dokumen ini digenerate otomatis dari data siklus. ${ditutup ? "Angka bersifat final sesuai siklus yang sudah ditutup." : "Status siklus masih berjalan — angka adalah proyeksi dan dapat berubah."}</p>
+<div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div><div class="ttd-box">Investor,<div class="ttd-space"></div>( ${data.investor.nama} )</div></div>
+</body></html>`;
+  const win = window.open("", "_blank");
+  if (!win) return;
+  win.document.write(html);
+  win.document.close();
+  win.focus();
+  win.print();
+}
+
 export default function InvestorViewScreen({ token }: { token: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -331,6 +407,62 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           </>
         ) : null}
       </View>
+
+      {data.penutupan ? (
+        <Bagian
+          judul="📄 Laporan Akhir Siklus"
+          ringkasan={
+            data.penutupan.status_siklus === "ditutup"
+              ? `Final · laba ${formatRupiah(data.penutupan.laba_bersih)}`
+              : `Proyeksi · laba ${formatRupiah(data.penutupan.laba_bersih)}`
+          }
+        >
+          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+            {data.penutupan.status_siklus === "ditutup"
+              ? "✅ Siklus sudah ditutup — angka final."
+              : "⏳ Siklus masih berjalan — angka di bawah adalah proyeksi."}
+          </Text>
+          <Text style={styles.muted}>
+            Total setoran modal: {formatRupiah(data.penutupan.total_modal)} · Total panen:{" "}
+            {data.penutupan.total_kg} kg / {formatRupiah(data.penutupan.total_omzet)}
+          </Text>
+          <Text style={styles.muted}>
+            Pembelian: {formatRupiah(data.penutupan.total_beli)} · Pengeluaran:{" "}
+            {formatRupiah(data.penutupan.total_keluar)} · Cadangan:{" "}
+            {formatRupiah(data.penutupan.saldo_cadangan)}
+          </Text>
+          <Text style={styles.muted}>
+            Modal kembali: {formatRupiah(data.penutupan.modal_kembali)} · Sisa modal:{" "}
+            {formatRupiah(data.penutupan.sisa_modal_akhir)}
+          </Text>
+          <Text style={styles.muted}>
+            Cadangan untuk modal: {formatRupiah(data.penutupan.cadangan_untuk_modal)} · Sisa
+            cadangan: {formatRupiah(data.penutupan.cadangan_sisa)}
+          </Text>
+          <Text style={styles.muted}>
+            Laba bersih: <Text style={{ fontWeight: "700" }}>{formatRupiah(data.penutupan.laba_bersih)}</Text>{" "}
+            → Investor 40%: {formatRupiah(data.penutupan.hak_investor_total)} · Pengelola 60%:{" "}
+            {formatRupiah(data.penutupan.hak_pengelola_total)}
+          </Text>
+          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+            Porsi Anda {formatPersenBps(data.penutupan.porsi_bps)}:{" "}
+            {formatRupiah(data.penutupan.estimasi_hak_anda)}
+            {data.penutupan.status_siklus === "ditutup" ? " (final)" : " (estimasi)"}
+          </Text>
+          <Text style={[styles.muted, { fontSize: 12 }]}>
+            Nilai sisa pupuk/obat diperhitungkan dalam laba akhir sesuai keputusan penutupan (MoU 11
+            ayat 2).
+          </Text>
+          {Platform.OS === "web" ? (
+            <TouchableOpacity
+              style={[styles.statusBadge, { alignSelf: "flex-start", marginTop: 8 }]}
+              onPress={() => cetakLaporanInvestor(data, data.penutupan!)}
+            >
+              <Text style={styles.statusBadgeText}>🖨 Simpan / Cetak PDF Laporan Ini</Text>
+            </TouchableOpacity>
+          ) : null}
+        </Bagian>
+      ) : null}
 
       {data.posisi_kas ? (
         <View style={styles.card}>
