@@ -395,6 +395,11 @@ export default function PeriodeScreen() {
   return (
     <View style={styles.stack}>
       <View style={styles.card}>
+        <Text style={styles.label}>Siklus Aktif</Text>
+        <Text style={styles.value}>{siklus.nama}</Text>
+      </View>
+
+      <View style={styles.card}>
         <Text style={styles.label}>
           Saldo Dana Pemeliharaan ({formatPersenBps(siklus.pct_cadangan)} sampai{" "}
           {formatRupiah(siklus.batas_cadangan)})

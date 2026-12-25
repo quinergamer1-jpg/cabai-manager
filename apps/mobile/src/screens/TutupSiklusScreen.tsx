@@ -188,7 +188,10 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       </TouchableOpacity>
 
       <Text style={styles.sectionTitle}>Tutup Siklus · Langkah {langkah}/5</Text>
-      <Text style={styles.muted}>{data.siklusNama}</Text>
+      <View style={styles.card}>
+        <Text style={styles.label}>Siklus Aktif</Text>
+        <Text style={styles.value}>{data.siklusNama}</Text>
+      </View>
 
       {langkah === 1 && (
         <View style={styles.card}>

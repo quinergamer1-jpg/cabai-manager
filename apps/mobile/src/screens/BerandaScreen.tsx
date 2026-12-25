@@ -310,6 +310,15 @@ export default function BerandaScreen({
 
   return (
     <View style={styles.stack}>
+      {/* Indikator Siklus Aktif */}
+      {data && (
+        <View style={styles.card}>
+          <Text style={styles.label}>Siklus Aktif</Text>
+          <Text style={styles.value}>{data.siklusNama}</Text>
+          {data.hst !== null && <Text style={styles.muted}>HST: {data.hst} hari</Text>}
+        </View>
+      )}
+
       {/* Pengingat Dana Investor */}
       {danaStatus !== "cukup" && (
         <View

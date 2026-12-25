@@ -78,6 +78,11 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
       <Text style={styles.sectionTitle}>Log Audit & Ekspor CSV</Text>
 
       <View style={styles.card}>
+        <Text style={styles.label}>Siklus Aktif</Text>
+        <Text style={styles.value}>Semua siklus (audit log bersifat global)</Text>
+      </View>
+
+      <View style={styles.card}>
         <Text style={styles.label}>Yang diaudit:</Text>
         <Text style={styles.muted}>
           • Semua perubahan data (create, update, soft_delete)

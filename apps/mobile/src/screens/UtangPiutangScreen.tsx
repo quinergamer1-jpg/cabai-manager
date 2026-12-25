@@ -246,6 +246,13 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
 
       <Text style={styles.sectionTitle}>Rekap Utang & Piutang</Text>
 
+      {siklusId && (
+        <View style={styles.card}>
+          <Text style={styles.label}>Siklus Aktif</Text>
+          <Text style={styles.value}>ID: {siklusId}</Text>
+        </View>
+      )}
+
       <View style={styles.card}>
         <Text style={styles.muted}>Piutang penjualan belum dibayar: {formatRupiah(totalPiutangBelum)}</Text>
         <Text style={styles.muted}>Utang upah pekerja belum dibayar: {formatRupiah(totalUpahBelum)}</Text>

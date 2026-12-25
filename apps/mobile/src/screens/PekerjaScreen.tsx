@@ -325,6 +325,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
 
       <Text style={styles.sectionTitle}>Pekerja & Absensi Harian</Text>
 
+      {siklusId && (
+        <View style={styles.card}>
+          <Text style={styles.label}>Siklus Aktif</Text>
+          <Text style={styles.value}>ID: {siklusId}</Text>
+        </View>
+      )}
+
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color="#1B5E20" />
