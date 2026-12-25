@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import {
+  hitungKeluarCadangan,
   hitungOmzetPetikan,
   hitungNotaPembelianProporsional,
   hitungRincianPengeluaranOps,
@@ -43,6 +44,12 @@ interface ProdukRow {
 interface PetakRow {
   id: string;
   nama: string;
+}
+
+interface PekerjaRow {
+  id: string;
+  nama: string;
+  upah_default?: number;
 }
 
 interface PetikanRow {
@@ -113,7 +120,7 @@ export default function CatatScreen({
   const [hst, setHst] = useState<number | null>(null);
   const [produkList, setProdukList] = useState<ProdukRow[]>([]);
   const [petakList, setPetakList] = useState<PetakRow[]>([]);
-  const [pekerjaList, setPekerjaList] = useState<PetakRow[]>([]);
+  const [pekerjaList, setPekerjaList] = useState<PekerjaRow[]>([]);
   const [stokMap, setStokMap] = useState<Record<string, number>>({});
   const [stokDetail, setStokDetail] = useState<Record<string, { masuk: number; keluar: number }>>({});
   const [petikanList, setPetikanList] = useState<PetikanRow[]>([]);
@@ -169,6 +176,14 @@ export default function CatatScreen({
   const [appBiayaRokokStr, setAppBiayaRokokStr] = useState("");
   const [appBiayaMakanStr, setAppBiayaMakanStr] = useState("");
   const [appBiayaBbmStr, setAppBiayaBbmStr] = useState("");
+
+  // Upah pekerja & sumber dana aktivitas
+  const [appUpahPekerjaIds, setAppUpahPekerjaIds] = useState<string[]>([]);
+  const [appUpahNilai, setAppUpahNilai] = useState<Record<string, string>>({});
+  const [appUpahStatus, setAppUpahStatus] = useState<"sudah" | "belum">("belum");
+  const [appSumber, setAppSumber] = useState<"kas" | "aset" | "cadangan">("kas");
+  const [appMetode, setAppMetode] = useState<"tunai" | "transfer">("tunai");
+  const [appAkunId, setAppAkunId] = useState<string | null>(null);
 
   // Form Petik
   const [petikKg, setPetikKg] = useState("");
@@ -289,7 +304,7 @@ export default function CatatScreen({
             .order("nama", { ascending: true }),
           supabase
             .from("pekerja")
-            .select("id, nama")
+            .select("id, nama, upah_default")
             .eq("siklus_id", aktifId)
             .is("deleted_at", null)
             .order("nama", { ascending: true }),
@@ -344,7 +359,13 @@ export default function CatatScreen({
       );
       setAplikasiList(appData ?? []);
       setPetakList(ptkData ?? []);
-      setPekerjaList((pekData ?? []).map((p) => ({ id: p.id, nama: p.nama ?? "Pekerja" })));
+      setPekerjaList(
+        (pekData ?? []).map((p: any) => ({
+          id: p.id,
+          nama: p.nama ?? "Pekerja",
+          upah_default: Number(p.upah_default ?? 0),
+        })),
+      );
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data operasional."));
     } finally {
@@ -607,9 +628,9 @@ export default function CatatScreen({
           kategori: "lain",
           barang_jasa: appBiayaLainKet.trim() || `Konsumsi ${jenisAplikasi}`,
           total: biayaLain,
-          sumber_dana: "kas",
+          sumber_dana: appSumber,
           status_anggaran: "dalam_pagu",
-          ...akunFields(),
+          ...appKasFields(),
           created_by: penggunaId,
         });
       }
@@ -631,12 +652,67 @@ export default function CatatScreen({
             kategori: "lain",
             barang_jasa: `${b.nama} - ${jenisAplikasi}`,
             total: b.nilai,
-            sumber_dana: "kas",
+            sumber_dana: appSumber,
             status_anggaran: "dalam_pagu",
-            ...akunFields(),
+            ...appKasFields(),
             created_by: penggunaId,
           })),
         );
+      }
+
+      // Upah pekerja untuk aktivitas ini
+      const upahRows = appUpahPekerjaIds
+        .map((pid) => ({
+          pekerja_id: pid,
+          upah: Number((appUpahNilai[pid] ?? "").replace(/\D/g, "") || "0"),
+        }))
+        .filter((u) => u.upah > 0);
+
+      let totalUpahAktivitas = 0;
+      if (upahRows.length > 0) {
+        totalUpahAktivitas = upahRows.reduce((s, u) => s + u.upah, 0);
+        const petakNamaAktivitas = petakList.find((p) => p.id === appPetakId)?.nama ?? "";
+        const { error: errAbs } = await supabase.from("absensi").insert(
+          upahRows.map((u) => ({
+            id: makeUuid(),
+            siklus_id: siklusId,
+            pekerja_id: u.pekerja_id,
+            petak_id: appPetakId,
+            tanggal: todayIso(),
+            jenis_kegiatan: jenisAplikasi,
+            kegiatan: `${jenisAplikasi} ${petakNamaAktivitas}`.trim(),
+            jumlah_hari: 1,
+            upah: u.upah,
+            status_bayar: appUpahStatus === "sudah" ? "lunas" : "belum",
+            created_by: penggunaId,
+          })),
+        );
+        if (errAbs) throw errAbs;
+
+        if (appUpahStatus === "sudah") {
+          const { error: errPeng } = await supabase.from("pengeluaran").insert({
+            id: makeUuid(),
+            siklus_id: siklusId,
+            tanggal: todayIso(),
+            kategori: "tenaga_kerja",
+            barang_jasa: `Upah ${upahRows.length} pekerja (${jenisAplikasi})`,
+            total: totalUpahAktivitas,
+            sumber_dana: appSumber,
+            status_anggaran: "dalam_pagu",
+            ...appKasFields(),
+            created_by: penggunaId,
+          });
+          if (errPeng) throw errPeng;
+        }
+      }
+
+      // Potong saldo cadangan bila sumber dana = cadangan
+      const totalBiayaAktivitas =
+        biayaLain +
+        biayaDetail.reduce((s, b) => s + b.nilai, 0) +
+        (appUpahStatus === "sudah" ? totalUpahAktivitas : 0);
+      if (appSumber === "cadangan") {
+        await catatMutasiKeluarCadangan(totalBiayaAktivitas, `Pengeluaran aktivitas ${jenisAplikasi}`);
       }
 
       setAppJumlahHabis("");
@@ -648,6 +724,12 @@ export default function CatatScreen({
       setAppBiayaRokokStr("");
       setAppBiayaMakanStr("");
       setAppBiayaBbmStr("");
+      setAppUpahPekerjaIds([]);
+      setAppUpahNilai({});
+      setAppUpahStatus("belum");
+      setAppSumber("kas");
+      setAppMetode("tunai");
+      setAppAkunId(null);
       setMode(null);
       await muatData();
     } catch (e) {
@@ -766,11 +848,16 @@ export default function CatatScreen({
           kegiatan: `Petik ${kgPerOrg} kg (${petikKg} kg total) di ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "Petak"}`,
           jumlah_hari: 0.5,
           upah: upahPerOrg,
-          status_bayar: petikUpahStatus,
+          status_bayar: petikUpahStatus === "sudah" ? "lunas" : "belum",
           created_by: penggunaId,
         }));
         const { error: errAbs } = await supabase.from("absensi").insert(absRows);
         if (errAbs) throw errAbs;
+      }
+
+      if (petikSumberDana === "cadangan") {
+        const totalBiayaPanen = biayaPanenItems.reduce((s, b) => s + b.nilai, 0);
+        await catatMutasiKeluarCadangan(totalBiayaPanen, `Biaya panen ${petikKg} kg`);
       }
 
       setPetikKg("");
@@ -799,6 +886,41 @@ export default function CatatScreen({
 
   function akunFields(): { akun_id: string | null; metode: "tunai" | "transfer" } {
     return { akun_id: pengAkunId ?? akunDefault(pengMetode), metode: pengMetode };
+  }
+
+  function appKasFields(): { akun_id?: string | null; metode?: "tunai" | "transfer" } {
+    return appSumber === "kas"
+      ? { akun_id: appAkunId ?? akunDefault(appMetode), metode: appMetode }
+      : {};
+  }
+
+  async function catatMutasiKeluarCadangan(jumlah: number, keterangan: string) {
+    if (!siklusId || jumlah <= 0) return;
+    const penggunaId = await getPenggunaId();
+    const { data: cadLast } = await supabase
+      .from("cadangan_mutasi")
+      .select("saldo_sesudah")
+      .eq("siklus_id", siklusId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const saldoCad = Number(cadLast?.saldo_sesudah ?? 0);
+    const hasil = hitungKeluarCadangan(jumlah, saldoCad);
+    if (hasil.keluar <= 0) return;
+    const { error } = await supabase.from("cadangan_mutasi").insert({
+      id: makeUuid(),
+      siklus_id: siklusId,
+      tanggal: todayIso(),
+      jenis: "keluar",
+      jumlah: hasil.keluar,
+      saldo_sesudah: hasil.saldoSesudah,
+      keterangan:
+        hasil.kurang > 0
+          ? `${keterangan} (kurang ${formatRupiah(hasil.kurang)} tidak tertutup cadangan)`
+          : keterangan,
+      created_by: penggunaId,
+    });
+    if (error) throw error;
   }
 
   function akunUntukMetode(metode: "tunai" | "transfer"): AkunDana[] {
@@ -858,6 +980,91 @@ export default function CatatScreen({
             </TouchableOpacity>
           ))}
         </View>
+      </View>
+    );
+  }
+
+  function renderAppSumberPicker() {
+    const kandidat = akunUntukMetode(appMetode);
+    return (
+      <View style={{ marginTop: 8 }}>
+        <Text style={styles.label}>Sumber Dana</Text>
+        <View style={styles.chipRow}>
+          {(
+            [
+              { key: "kas", label: "Kas" },
+              { key: "aset", label: "Aset" },
+              { key: "cadangan", label: "Cadangan" },
+            ] as const
+          ).map((s) => (
+            <TouchableOpacity
+              key={s.key}
+              style={[styles.chip, appSumber === s.key && styles.chipActive]}
+              onPress={() => setAppSumber(s.key)}
+            >
+              <Text style={[styles.chipText, appSumber === s.key && styles.chipTextActive]}>
+                {s.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {appSumber === "kas" ? (
+          <>
+            <View style={styles.chipRow}>
+              {(["tunai", "transfer"] as const).map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.chip, appMetode === m && styles.chipActive]}
+                  onPress={() => {
+                    setAppMetode(m);
+                    setAppAkunId(akunDefault(m));
+                  }}
+                >
+                  <Text style={[styles.chipText, appMetode === m && styles.chipTextActive]}>
+                    {m === "transfer" ? "Transfer" : "Tunai"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {kandidat.length > 0 ? (
+              <View style={styles.chipRow}>
+                {kandidat.map((a) => (
+                  <TouchableOpacity
+                    key={a.id}
+                    style={[styles.chip, appAkunId === a.id && styles.chipActive]}
+                    onPress={() => setAppAkunId(a.id)}
+                  >
+                    <Text style={[styles.chipText, appAkunId === a.id && styles.chipTextActive]}>
+                      {a.nama}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : (
+              <>
+                <Text style={styles.muted}>
+                  {appMetode === "tunai"
+                    ? "Belum ada akun Kas Tunai — kas pengelola tetap bisa dipakai tanpa rekening."
+                    : "Belum ada rekening Bank/E-Wallet terdaftar."}
+                </Text>
+                {onBukaAkunDana ? (
+                  <TouchableOpacity
+                    style={[styles.secondaryBtn, { marginTop: 6 }]}
+                    onPress={onBukaAkunDana}
+                  >
+                    <Text style={styles.secondaryBtnText}>＋ Tambah Akun Dana</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </>
+            )}
+          </>
+        ) : (
+          <Text style={styles.muted}>
+            {appSumber === "aset"
+              ? "Dibayar dari aset (bukan kas) — tidak memotong saldo kas/cadangan."
+              : "Dipotong langsung dari saldo cadangan dana."}
+          </Text>
+        )}
       </View>
     );
   }
@@ -1040,7 +1247,7 @@ export default function CatatScreen({
           kegiatan: kegiatanLabel,
           jumlah_hari: lamaHari,
           upah: rincian.upahPerPekerja,
-          status_bayar: keluarStatusBayarUpah,
+          status_bayar: keluarStatusBayarUpah === "sudah" ? "lunas" : "belum",
           created_by: penggunaId,
         }));
         const { error: errAbs } = await supabase.from("absensi").insert(absensiRows);
@@ -1093,6 +1300,15 @@ export default function CatatScreen({
           created_by: penggunaId,
         });
         if (error) throw error;
+      }
+
+      if (keluarSumber === "cadangan") {
+        const totalKeluarOps =
+          totalManual +
+          (jmlPekerja > 0
+            ? rincian.biayaTambahan + (keluarStatusBayarUpah === "sudah" ? rincian.totalUpah : 0)
+            : 0);
+        await catatMutasiKeluarCadangan(totalKeluarOps, `Pengeluaran ${kegiatanLabel}`);
       }
 
       setKeluarBarang("");
@@ -1960,8 +2176,85 @@ export default function CatatScreen({
                 placeholder="BBM (Rp)"
                 keyboardType="numeric"
               />
-              {renderAkunPicker()}
+              {renderAppSumberPicker()}
             </View>
+            {pekerjaList.length > 0 ? (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>Upah Pekerja Aktivitas (opsional)</Text>
+                <View style={styles.chipRow}>
+                  {pekerjaList.map((pk) => {
+                    const aktif = appUpahPekerjaIds.includes(pk.id);
+                    return (
+                      <TouchableOpacity
+                        key={pk.id}
+                        style={[styles.chip, aktif && styles.chipActive]}
+                        onPress={() => {
+                          setAppUpahPekerjaIds((prev) =>
+                            aktif ? prev.filter((x) => x !== pk.id) : [...prev, pk.id],
+                          );
+                          if (!aktif) {
+                            setAppUpahNilai((prev) => ({
+                              ...prev,
+                              [pk.id]:
+                                prev[pk.id] ??
+                                formatInputRibuan(String(pk.upah_default ?? "")),
+                            }));
+                          }
+                        }}
+                      >
+                        <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                          {pk.nama}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                {appUpahPekerjaIds.map((pid) => {
+                  const pk = pekerjaList.find((p) => p.id === pid);
+                  if (!pk) return null;
+                  return (
+                    <TextInput
+                      key={pid}
+                      style={[styles.input, { marginTop: 6 }]}
+                      value={appUpahNilai[pid] ?? ""}
+                      onChangeText={(t) =>
+                        setAppUpahNilai((prev) => ({ ...prev, [pid]: formatInputRibuan(t) }))
+                      }
+                      placeholder={`Upah ${pk.nama} (Rp)`}
+                      keyboardType="numeric"
+                    />
+                  );
+                })}
+                {appUpahPekerjaIds.length > 0 ? (
+                  <>
+                    <Text style={styles.label}>Status Pembayaran Upah</Text>
+                    <View style={styles.chipRow}>
+                      {(
+                        [
+                          { key: "belum", label: "Belum Dibayar (Hutang)" },
+                          { key: "sudah", label: "Sudah Dibayar" },
+                        ] as const
+                      ).map((st) => (
+                        <TouchableOpacity
+                          key={st.key}
+                          style={[styles.chip, appUpahStatus === st.key && styles.chipActive]}
+                          onPress={() => setAppUpahStatus(st.key)}
+                        >
+                          <Text
+                            style={[
+                              styles.chipText,
+                              appUpahStatus === st.key && styles.chipTextActive,
+                            ]}
+                          >
+                            {st.label}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            ) : null}
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                 <Text style={styles.cancelBtnText}>Batal</Text>
@@ -1974,6 +2267,13 @@ export default function CatatScreen({
                   const biayaMakan = Number(appBiayaMakanStr.replace(/\D/g, "") || "0");
                   const biayaBbm = Number(appBiayaBbmStr.replace(/\D/g, "") || "0");
                   const totalBiaya = biayaKopi + biayaRokok + biayaMakan + biayaBbm;
+                  const upahTerisi = appUpahPekerjaIds
+                    .map((pid) => ({
+                      nama: pekerjaList.find((p) => p.id === pid)?.nama ?? "?",
+                      upah: Number((appUpahNilai[pid] ?? "").replace(/\D/g, "") || "0"),
+                    }))
+                    .filter((u) => u.upah > 0);
+                  const totalUpah = upahTerisi.reduce((s, u) => s + u.upah, 0);
                   setDoubleCheck({
                     judul: `Konfirmasi Aktivitas (${jenisAplikasi})`,
                     baris: [
@@ -1981,6 +2281,13 @@ export default function CatatScreen({
                       `Jumlah Habis: ${appJumlahHabis || "0"}`,
                       `Biaya Tambahan: ${formatRupiah(totalBiaya)}`,
                       `Detail: Kopi ${formatRupiah(biayaKopi)}, Rokok ${formatRupiah(biayaRokok)}, Makan ${formatRupiah(biayaMakan)}, BBM ${formatRupiah(biayaBbm)}`,
+                      ...(upahTerisi.length > 0
+                        ? [
+                            `Upah: ${upahTerisi.map((u) => `${u.nama} ${formatRupiah(u.upah)}`).join(", ")} — Total ${formatRupiah(totalUpah)}`,
+                            `Status Upah: ${appUpahStatus === "sudah" ? "Sudah Dibayar" : "Belum Dibayar (Hutang)"}`,
+                          ]
+                        : []),
+                      `Sumber Dana: ${appSumber === "kas" ? `Kas (${appMetode === "transfer" ? "Transfer" : "Tunai"})` : appSumber === "aset" ? "Aset" : "Cadangan"}`,
                     ],
                     onConfirm: simpanAplikasi,
                   });
