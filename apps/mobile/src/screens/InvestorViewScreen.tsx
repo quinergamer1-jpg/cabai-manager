@@ -450,8 +450,8 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             {data.penutupan.status_siklus === "ditutup" ? " (final)" : " (estimasi)"}
           </Text>
           <Text style={[styles.muted, { fontSize: 12 }]}>
-            Nilai sisa pupuk/obat diperhitungkan dalam laba akhir sesuai keputusan penutupan (MoU 11
-            ayat 2).
+            Nilai sisa pupuk/obat diperhitungkan dalam laba akhir: dijual ke Pengelola sebesar 50%
+            nilai beli asli (tanpa ongkir), atau dipakai siklus berikutnya bila disepakati.
           </Text>
           {Platform.OS === "web" ? (
             <TouchableOpacity

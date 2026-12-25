@@ -198,7 +198,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       "Keputusan sisa pupuk/obat: " +
       (opsiStok === "pakai_berikut"
         ? "dipakai di siklus berikutnya (wajib ada kesepakatan tertulis)."
-        : "dibeli Pengelola (80% segel utuh / 50% terbuka).");
+        : "dijual ke Pengelola sebesar 50% nilai beli asli, tanpa ongkir — hasilnya masuk kas akhir.");
     if (Platform.OS === "web" && typeof window !== "undefined") {
       if (window.confirm("Kunci Siklus?\n\n" + pesan)) void doKunci();
       return;
@@ -273,7 +273,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           <Text style={styles.value}>2. Sisa Pupuk & Obat (MoU 11 ayat 2)</Text>
           <Text style={styles.muted}>
             Ini hanya untuk stok yang tersisa di akhir siklus — pupuk/obat yang dibeli di tengah
-            siklus (termasuk susulan) tidak termasuk aturan ini. Pilih salah satu:
+            siklus (termasuk susulan) tidak termasuk aturan ini. Sesuai kesepakatan: sisa stok
+            dinilai 50% dari nilai beli asli (tanpa ongkir) dan dijual ke Pengelola, atau dipakai
+            di siklus berikutnya bila disepakati tertulis. Pilih salah satu:
           </Text>
           <TouchableOpacity
             style={[styles.chip, opsiStok === "pakai_berikut" && styles.chipActive]}
@@ -288,7 +290,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
             onPress={() => setOpsiStok("beli_pengelola")}
           >
             <Text style={[styles.chipText, opsiStok === "beli_pengelola" && styles.chipTextActive]}>
-              Dibeli Pengelola (80% segel utuh / 50% terbuka)
+              Dijual ke Pengelola (50% nilai asli, tanpa ongkir)
             </Text>
           </TouchableOpacity>
         </View>

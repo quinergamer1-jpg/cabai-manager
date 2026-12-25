@@ -6,7 +6,7 @@ Format: tanggal · topik · keputusan · rujukan.
 |---|---|---|---|
 | 1 | Periode | Satu rekap = satu periode, sekitar 14 hari atau saat kas surplus | MoU 6 ayat 1 |
 | 2 | Dasar porsi | Sementara dari kebutuhan modal sebelum 7 Feb 2027, final dari uang diterima sesudahnya | MoU 15 ayat 3 |
-| 3 | Sisa pupuk dan obat | Dibeli pengelola (80% segel utuh, 50% terbuka) bila pengelola punya biaya. Perlu kesepakatan tertulis. | MoU 11 ayat 2 |
+| 3 | Sisa pupuk, obat, dan aset | Dinilai 50% dari nilai beli asli (tanpa ongkir) dan dijual ke Pengelola; atau dipakai siklus berikutnya bila disepakati tertulis. Nilainya masuk kas akhir sebelum pembagian. | Kesepakatan baru — revisi MoU/proposal |
 | 4 | Talangan | Wajib persetujuan tertulis investor | MoU 14 ayat 1 |
 | 5 | Penghentian panen | Peringatan otomatis, keputusan di pengelola | MoU 8 |
 | 6 | Gagal total dan pembatalan | Status khusus, sisa dibagi sesuai porsi | MoU 7 ayat 3, 15 ayat 7 |

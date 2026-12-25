@@ -2,7 +2,7 @@
 
 ## Wizard tutup siklus (5 langkah)
 1. **Cek kelengkapan.** Daftar petikan, pengeluaran, dan setoran yang belum lengkap. Bisa lanjut dengan konfirmasi.
-2. **Sisa pupuk dan obat (MoU 11 ayat 2).** Pilih: dipakai siklus berikutnya, atau dibeli pengelola (80% segel utuh, 50% terbuka). Pilihan kedua hanya bila pengelola punya biaya (keputusan pengelola, perlu kesepakatan tertulis). Nilai uang masuk kas.
+2. **Sisa pupuk, obat, dan aset (kesepakatan baru).** Pilih: dipakai siklus berikutnya (perlu kesepakatan tertulis), atau dijual ke Pengelola dinilai 50% dari nilai beli asli tanpa ongkir. Hasil penjualan masuk kas akhir. Nilai sisa aset ikut dalam laba akhir dan dibagi sesuai porsi.
 3. **Kas dan cadangan.** Tampilkan kas akhir dan saldo cadangan.
 4. **Pengembalian modal.** Sisa cadangan dipakai dulu untuk modal. Tampilkan sisa modal per pihak.
 5. **Laba dan pembagian.** Bila sisa modal = 0: laba bersih, 60% pengelola, 40% pemilik modal sesuai porsi. Aset ikut dalam 40%.

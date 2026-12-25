@@ -146,11 +146,11 @@ Prinsip UI:
 - Stok bertambah dari pembelian dan berkurang dari pengaplikasian dan pemakaian.
 - Stok bisa bernilai negatif? Tidak. Pemakaian yang melebihi stok ditolak dengan peringatan.
 
-**Sisa pupuk dan obat di akhir siklus (MoU 11 ayat 2)**
-- Default: dibeli oleh Pengelola bila Pengelola punya biaya, dengan harga 80% dari nota untuk segel utuh atau 50% untuk kemasan terbuka.
-- Uangnya masuk kas sebelum pembagian.
-- Bila Pengelola tidak punya biaya, sisa stok dipakai di siklus berikutnya (perlu disepakati tertulis).
-- **Catatan kesesuaian MoU:** MoU Pasal 11 ayat 2 menyatakan "dibeli Pihak Pertama bila tidak disepakati dipakai", tanpa syarat punya biaya. Syarat tersebut adalah keputusan pengelola dan perlu dituangkan dalam kesepakatan tertulis (MoU Pasal 12 ayat 2) sebelum dipakai.
+**Sisa pupuk, obat, dan aset di akhir siklus (kesepakatan baru — revisi MoU/proposal)**
+- Default: dinilai 50% dari nilai beli asli (tanpa ongkir) dan dijual ke Pengelola.
+- Hasil penjualan masuk kas akhir sebelum pembagian laba.
+- Bila disepakati tertulis, sisa stok dapat dipakai di siklus berikutnya.
+- Nilai sisa aset ikut dalam perhitungan laba akhir dan dibagi sesuai porsi (40% investor, 60% pengelola).
 
 ### 4.6 Aktivitas lapangan (Prop 6, G)
 
@@ -647,7 +647,7 @@ Estimasi realistis: 2–3 minggu untuk MVP lengkap.
 |---|---|---|---|
 | 1 | Periode | Satu rekap = satu periode, sekitar 14 hari atau saat kas surplus | MoU 6 ayat 1 |
 | 2 | Dasar porsi | Sementara dari kebutuhan modal sebelum 7 Feb 2027, final dari uang diterima sesudahnya | MoU 15 ayat 3 |
-| 3 | Sisa pupuk dan obat | Dibeli Pengelola (80% segel utuh, 50% terbuka) jika Pengelola punya biaya | MoU 11 ayat 2 |
+| 3 | Sisa pupuk, obat, dan aset | Dinilai 50% nilai beli asli (tanpa ongkir), dijual ke Pengelola; atau dipakai siklus berikutnya bila disepakati | Kesepakatan baru (revisi MoU/proposal) |
 | 4 | Talangan | Wajib persetujuan tertulis investor | MoU 14 |
 | 5 | Penghentian panen | Peringatan otomatis, keputusan di Pengelola | MoU 8 |
 | 6 | Gagal total dan pembatalan | Status khusus, sisa dibagi sesuai porsi | MoU 7 ayat 3, MoU 15 ayat 7 |
@@ -687,7 +687,7 @@ Estimasi realistis: 2–3 minggu untuk MVP lengkap.
 - Pengelola tidak wajib mengganti kerugian, kecuali terbukti kecurangan, penyalahgunaan dana, atau kelalaian berat (MoU Pasal 7 ayat 2). Berlaku juga untuk pembatalan (Pasal 15 ayat 7), dengan syarat yang sama.
 - Penundaan tanam, pengurangan tanaman, dan turunnya hasil akibat setoran terlambat bukan kelalaian Pengelola (MoU Pasal 15 ayat 6). Aplikasi menyimpan catatan ini sebagai alasan.
 - Bukti setoran: kuitansi yang ditandatangani Pengelola, atau transfer yang sudah masuk rekening usaha (MoU Pasal 15 ayat 2).
-- Keputusan sisa pupuk dan obat (4.5) perlu kesepakatan tertulis, karena MoU belum mengatur syarat "jika Pengelola punya biaya".
+- Keputusan sisa pupuk dan obat (4.5) mengikuti kesepakatan baru: dinilai 50% nilai beli asli tanpa ongkir, dijual ke Pengelola; atau dipakai siklus berikutnya bila disepakati tertulis. Perlu dituangkan dalam MoU/proposal yang ditandatangani investor.
 - Skema database awal sudah dibuat di `supabase/migrations/0001_init.sql`. Sesuai PRD bagian 7. Belum diuji dijalankan di Supabase.
 
 ## 20. Revisi v1.1.2
