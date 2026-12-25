@@ -105,6 +105,54 @@ interface InvestorData {
     pengeluaran_per_kategori: { kategori: string; total: number }[];
     pembelian_per_jenis: { kategori: string; total: number }[];
   };
+  grafik?: {
+    kas_per_bulan: { bulan: string; masuk: number; keluar: number }[];
+    petikan_per_grade: { grade: string; kg: number }[];
+  };
+}
+
+const LABEL_JENIS_OBS: Record<string, string> = {
+  pertumbuhan: "Pertumbuhan",
+  hama: "Hama",
+  penyakit: "Penyakit",
+};
+const LABEL_JENIS_PRODUK: Record<string, string> = {
+  pupuk: "Pupuk",
+  kocor: "Kocor",
+  semprot: "Semprot",
+  lain: "Lainnya",
+};
+
+function BlokPangsa({
+  judul,
+  items,
+  labelFn,
+}: {
+  judul: string;
+  items: ItemPangsa[];
+  labelFn: (k: string) => string;
+}) {
+  const total = items.reduce((a, b) => a + b.total, 0);
+  if (items.length === 0) return null;
+  return (
+    <View style={{ marginBottom: 10 }}>
+      <Text style={[styles.label, { marginBottom: 2 }]}>
+        {judul} — total {total % 1 === 0 ? total.toLocaleString("id-ID") : total.toFixed(1)}
+      </Text>
+      <StackedBar items={items} />
+      {items.map((it, i) => (
+        <View key={it.kategori} style={[styles.rowItem, { flexDirection: "row", justifyContent: "space-between" }]}>
+          <Text style={styles.muted}>
+            <Text style={{ color: WARNA_SEGMEN[i % WARNA_SEGMEN.length], fontWeight: "700" }}>■ </Text>
+            {labelFn(it.kategori)}
+          </Text>
+          <Text style={styles.muted}>
+            {formatPersenBps(it.pangsaBps)} · {it.total.toLocaleString("id-ID")}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
 }
 
 const WARNA_SEGMEN = ["#2E7D32", "#1565C0", "#F9A825", "#C62828", "#6A1B9A", "#00838F", "#EF6C00", "#546E7A"];
@@ -481,6 +529,81 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           })()}
         </Bagian>
       ) : null}
+
+      {(() => {
+        const ap = data.budidaya?.aplikasi_per_jenis ?? [];
+        const obs = data.transparansi?.pengamatan ?? [];
+        const pekerja = data.transparansi?.pekerja ?? [];
+        const grade = data.grafik?.petikan_per_grade ?? [];
+        const kasBulan = data.grafik?.kas_per_bulan ?? [];
+        const adaData =
+          ap.length > 0 || obs.length > 0 || pekerja.length > 0 || grade.length > 0 || kasBulan.length > 0;
+        if (!adaData) return null;
+
+        const aktivitasItems = hitungPangsaKategori(
+          ap.map((a) => ({ kategori: a.jenis, total: a.jumlah })),
+        );
+        const obsMap = new Map<string, number>();
+        for (const o of obs) obsMap.set(o.jenis, (obsMap.get(o.jenis) ?? 0) + 1);
+        const obsItems = hitungPangsaKategori(
+          Array.from(obsMap.entries()).map(([kategori, total]) => ({ kategori, total })),
+        );
+        const upahItems = hitungPangsaKategori(
+          pekerja.map((w) => ({ kategori: w.nama, total: w.upah_terbayar })),
+        );
+        const gradeItems = hitungPangsaKategori(
+          grade.map((g) => ({ kategori: g.grade, total: g.kg })),
+        );
+        const maxKas = Math.max(...kasBulan.map((k) => Math.max(k.masuk, k.keluar)), 1);
+
+        return (
+          <Bagian judul="📈 Grafik" ringkasan="aktivitas, panen, upah & kas">
+            <BlokPangsa
+              judul="Aktivitas lapangan per jenis"
+              items={aktivitasItems}
+              labelFn={(k) => LABEL_JENIS[k] ?? k}
+            />
+            <BlokPangsa
+              judul="Panen per grade (kg)"
+              items={gradeItems}
+              labelFn={(k) => (k === "tanpa grade" ? "Tanpa grade" : `Grade ${k}`)}
+            />
+            <BlokPangsa
+              judul="Upah terbayar per pekerja (Rp)"
+              items={upahItems}
+              labelFn={(k) => k}
+            />
+            <BlokPangsa
+              judul="Pengamatan per jenis"
+              items={obsItems}
+              labelFn={(k) => LABEL_JENIS_OBS[k] ?? k}
+            />
+            {kasBulan.length > 0 ? (
+              <View style={{ marginBottom: 10 }}>
+                <Text style={[styles.label, { marginBottom: 2 }]}>Arus kas per bulan (Rp)</Text>
+                {kasBulan.map((k) => (
+                  <View key={k.bulan} style={{ marginTop: 6 }}>
+                    <Text style={[styles.muted, { fontSize: 11 }]}>{k.bulan}</Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", height: 10, marginTop: 2 }}>
+                      <View style={{ width: `${(k.masuk / maxKas) * 100}%`, height: "100%", backgroundColor: "#2E7D32", borderRadius: 2 }} />
+                    </View>
+                    <View style={{ flexDirection: "row", alignItems: "center", height: 10, marginTop: 2 }}>
+                      <View style={{ width: `${(k.keluar / maxKas) * 100}%`, height: "100%", backgroundColor: "#C62828", borderRadius: 2 }} />
+                    </View>
+                    <Text style={[styles.muted, { fontSize: 11 }]}>
+                      <Text style={{ color: "#2E7D32" }}>■ Masuk</Text> {formatRupiah(k.masuk)} ·{" "}
+                      <Text style={{ color: "#C62828" }}>■ Keluar</Text> {formatRupiah(k.keluar)}
+                    </Text>
+                  </View>
+                ))}
+                <Text style={[styles.muted, { fontSize: 11, marginTop: 4 }]}>
+                  Masuk = setoran + kas masuk + talangan · Keluar = kas keluar + pengeluaran & pembelian tunai
+                </Text>
+              </View>
+            ) : null}
+          </Bagian>
+        );
+      })()}
 
       {data.transparansi ? (
         <>

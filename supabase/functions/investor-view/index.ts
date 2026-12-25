@@ -110,10 +110,10 @@ Deno.serve(async (req) => {
       pbagiRows,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
-      safe(supabase.from("kas_masuk").select("akun_id, jumlah").is("deleted_at", null)),
-      safe(supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null)),
-      safe(supabase.from("setoran").select("akun_id, jumlah").in("investor_id", invIds)),
-      safe(supabase.from("talangan").select("akun_id, jumlah").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("kas_masuk").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
+      safe(supabase.from("kas_keluar").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
+      safe(supabase.from("setoran").select("akun_id, jumlah, tanggal").in("investor_id", invIds)),
+      safe(supabase.from("talangan").select("akun_id, jumlah, tanggal").eq("siklus_id", inv.siklus_id)),
       safe(
         supabase
           .from("pengeluaran")
@@ -130,7 +130,7 @@ Deno.serve(async (req) => {
           .order("tanggal", { ascending: false })
           .limit(30),
       ),
-      safe(supabase.from("petikan").select("kg, omzet").eq("siklus_id", inv.siklus_id)), // petAll untuk total budidaya
+      safe(supabase.from("petikan").select("kg, omzet, grade").eq("siklus_id", inv.siklus_id)),
       safe(
         supabase
           .from("aplikasi")
@@ -146,7 +146,7 @@ Deno.serve(async (req) => {
           .select("tanggal, jenis, tingkat, tindakan, jumlah_mati, petak:petak_id(nama)")
           .eq("siklus_id", inv.siklus_id)
           .order("tanggal", { ascending: false })
-          .limit(20),
+          .limit(100),
       ),
       safe(
         supabase
@@ -158,12 +158,15 @@ Deno.serve(async (req) => {
       safe(supabase.from("absensi").select("pekerja_id, upah, status_bayar").limit(2000)),
       safe(supabase.from("petak").select("nama, luas_m2").eq("siklus_id", inv.siklus_id)),
       safe(
-        supabase.from("pengeluaran").select("kategori, total").eq("siklus_id", inv.siklus_id),
+        supabase
+          .from("pengeluaran")
+          .select("kategori, total, tanggal, sumber_dana")
+          .eq("siklus_id", inv.siklus_id),
       ),
       safe(
         supabase
           .from("pembelian")
-          .select("total, produk:produk_id(jenis)")
+          .select("total, tanggal, sumber_dana, produk:produk_id(jenis)")
           .eq("siklus_id", inv.siklus_id),
       ),
       safe(
@@ -304,6 +307,40 @@ Deno.serve(async (req) => {
       ),
     };
 
+    // --- Grafik: arus kas per bulan (masuk vs keluar) ---
+    const bulanMap = new Map<string, { masuk: number; keluar: number }>();
+    const bump = (tgl: any, sisi: "masuk" | "keluar", jml: any) => {
+      const b = String(tgl ?? "").slice(0, 7);
+      if (b.length !== 7) return;
+      const cur = bulanMap.get(b) ?? { masuk: 0, keluar: 0 };
+      cur[sisi] += Number(jml ?? 0);
+      bulanMap.set(b, cur);
+    };
+    for (const r of kmRows as any[]) bump(r.tanggal, "masuk", r.jumlah);
+    for (const r of setRows as any[]) bump(r.tanggal, "masuk", r.jumlah);
+    for (const r of talRows as any[]) bump(r.tanggal, "masuk", r.jumlah);
+    for (const r of kkRows as any[]) bump(r.tanggal, "keluar", r.jumlah);
+    for (const r of pgAllRows as any[]) {
+      if (!r.sumber_dana || r.sumber_dana === "kas") bump(r.tanggal, "keluar", r.total);
+    }
+    for (const r of pbAllRows as any[]) {
+      if (!r.sumber_dana || r.sumber_dana === "kas") bump(r.tanggal, "keluar", r.total);
+    }
+    const kasPerBulan = Array.from(bulanMap.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([bulan, v]) => ({ bulan, masuk: v.masuk, keluar: v.keluar }));
+
+    // --- Grafik: panen per grade ---
+    const gradeMap = new Map<string, number>();
+    for (const p of petAll as any[]) {
+      const g = String(p.grade ?? "").trim() || "tanpa grade";
+      gradeMap.set(g, (gradeMap.get(g) ?? 0) + Number(p.kg ?? 0));
+    }
+    const petikanPerGrade = Array.from(gradeMap.entries()).map(([grade, kg]) => ({
+      grade,
+      kg: Number(kg.toFixed(3)),
+    }));
+
     const setoranSendiri = (setList ?? [])
       .filter((s) => s.investor_id === inv.id)
       .map((s) => {
@@ -389,6 +426,7 @@ Deno.serve(async (req) => {
           talangan: talanganList,
         },
         analisis,
+        grafik: { kas_per_bulan: kasPerBulan, petikan_per_grade: petikanPerGrade },
       }),
       { status: 200, headers: CORS },
     );
