@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, todayIso } from "../lib/utils";
+import { getErrMsg, getPenggunaId, todayIso } from "../lib/utils";
 import { TtdCanvas } from "../components/TtdCanvas";
 
 interface PiutangItem {
@@ -193,7 +193,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         // Gunakan siklusId dari target pertama (pekerja bisa lintas siklus)
         const siklusIdTarget = targets[0].siklusId;
         if (siklusIdTarget) {
-          const { data: userData } = await supabase.auth.getUser();
+          const penggunaId = await getPenggunaId();
           const namaPekerja = targets[0].pekerjaNama;
           const { error: errPeng } = await supabase.from("pengeluaran").insert({
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
@@ -204,7 +204,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             total: totalBayar,
             sumber_dana: sumberDana,
             status_anggaran: "dalam_pagu",
-            created_by: userData.user?.id ?? null,
+            created_by: penggunaId,
           });
           if (errPeng) throw errPeng;
         }
