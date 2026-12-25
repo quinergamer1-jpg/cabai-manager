@@ -1605,7 +1605,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                   onPress={() => setBeliSumber(s)}
                 >
                   <Text style={[styles.chipText, beliSumber === s && styles.chipTextActive]}>
-                    {s}
+                    {s === "aset" ? "Aset (bukan kas)" : s === "cadangan" ? "Cadangan" : "Kas"}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -2152,7 +2152,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                     onPress={() => setPetikSumberDana(s)}
                   >
                     <Text style={[styles.chipText, petikSumberDana === s && styles.chipTextActive]}>
-                      {s}
+                      {s === "aset" ? "Aset (bukan kas)" : s === "cadangan" ? "Cadangan" : "Kas"}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -2538,7 +2538,7 @@ export default function CatatScreen({ onBukaPetak, siklusId: siklusIdProp }: { o
                     onPress={() => setKeluarSumber(s)}
                   >
                     <Text style={[styles.chipText, keluarSumber === s && styles.chipTextActive]}>
-                      {s}
+                      {s === "aset" ? "Aset (bukan kas)" : s === "cadangan" ? "Cadangan" : "Kas"}
                     </Text>
                   </TouchableOpacity>
                 ))}

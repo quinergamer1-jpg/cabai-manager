@@ -67,7 +67,7 @@ Deno.serve(async (req) => {
           .limit(1),
         supabase
           .from("periode")
-          .select("nomor, tanggal, pengembalian_modal, sisa_modal")
+          .select("nomor, tanggal, pengembalian_modal, sisa_modal, laba_periode")
           .eq("siklus_id", inv.siklus_id)
           .order("nomor", { ascending: false }),
         supabase
@@ -111,7 +111,7 @@ Deno.serve(async (req) => {
       safe(supabase.from("pembelian").select("akun_id, total, sumber_dana").eq("siklus_id", inv.siklus_id)),
       safe(supabase.from("petikan").select("kg, omzet").eq("siklus_id", inv.siklus_id)),
       safe(supabase.from("aplikasi").select("jenis").eq("siklus_id", inv.siklus_id).is("deleted_at", null)),
-      safe(supabase.from("penjualan_piutang").select("jumlah, status").eq("siklus_id", inv.siklus_id)),
+      safe(supabase.from("penjualan_piutang").select("pembeli, jumlah, status, jatuh_tempo, tanggal_bayar").eq("siklus_id", inv.siklus_id).order("created_at", { ascending: false })),
     ]);
 
     const mapMasuk = new Map<string, number>();
@@ -150,6 +150,14 @@ Deno.serve(async (req) => {
       piutang_lunas: piuRows.filter((p) => p.status === "lunas").reduce((a, p) => a + Number(p.jumlah), 0),
     };
 
+    const piutang_detail = piuRows.map((p) => ({
+      pembeli: p.pembeli,
+      jumlah: Number(p.jumlah),
+      status: p.status,
+      jatuh_tempo: p.jatuh_tempo,
+      tanggal_bayar: p.tanggal_bayar,
+    }));
+
     const setoranSendiri = (setList ?? []).filter((s) => s.investor_id === inv.id);
     const totalSetoranSendiri = setoranSendiri.reduce((a, s) => a + Number(s.jumlah), 0);
     const totalSetoranSemua = (setList ?? []).reduce((a, s) => a + Number(s.jumlah), 0);
@@ -164,6 +172,11 @@ Deno.serve(async (req) => {
     const sisaModal = perList?.[0]
       ? Number(perList[0].sisa_modal)
       : Number(siklus?.kebutuhan_modal ?? 0);
+
+    // Estimasi bagian laba: laba_periode akumulasi x 40% (bagian pemilik modal)
+    // x porsi modal investor. Baru final saat siklus ditutup (MoU).
+    const totalLabaPeriode = (perList ?? []).reduce((a, r) => a + Number(r.laba_periode ?? 0), 0);
+    const estimasiLabaInvestor = Math.round((totalLabaPeriode * 4000 * porsiBps) / 10000 / 10000);
 
     return new Response(
       JSON.stringify({
@@ -182,6 +195,8 @@ Deno.serve(async (req) => {
           saldo_cadangan: Number(cad?.[0]?.saldo_sesudah ?? 0),
           modal_kembali: modalKembali,
           sisa_modal: sisaModal,
+          laba_akumulasi: totalLabaPeriode,
+          estimasi_laba_anda: estimasiLabaInvestor,
         },
         setoran_sendiri: setoranSendiri,
         petikan_terakhir: petList ?? [],
@@ -189,7 +204,7 @@ Deno.serve(async (req) => {
           total: totalKasSemua,
           akun: posisiKas,
         },
-        budidaya,
+        budidaya: { ...budidaya, piutang_detail },
       }),
       { status: 200, headers: CORS },
     );

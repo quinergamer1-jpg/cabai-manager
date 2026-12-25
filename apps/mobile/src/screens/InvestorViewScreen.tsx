@@ -13,6 +13,8 @@ interface InvestorData {
     saldo_cadangan: number;
     modal_kembali: number;
     sisa_modal: number;
+    laba_akumulasi?: number;
+    estimasi_laba_anda?: number;
   };
   setoran_sendiri: { tahap: number; tanggal: string; jumlah: number; cara_bayar: string }[];
   petikan_terakhir: { tanggal: string; kg: number; omzet: number }[];
@@ -27,6 +29,13 @@ interface InvestorData {
     aplikasi_per_jenis: { jenis: string; jumlah: number }[];
     piutang_belum: number;
     piutang_lunas: number;
+    piutang_detail?: {
+      pembeli: string;
+      jumlah: number;
+      status: string;
+      jatuh_tempo: string | null;
+      tanggal_bayar: string | null;
+    }[];
   };
 }
 
@@ -97,6 +106,20 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           🔄 Modal kembali: {formatRupiah(data.posisi.modal_kembali)}
         </Text>
         <Text style={styles.muted}>💎 Sisa modal: {formatRupiah(data.posisi.sisa_modal)}</Text>
+        {data.posisi.laba_akumulasi !== undefined ? (
+          <>
+            <Text style={styles.muted}>
+              📈 Laba akumulasi (sementara): {formatRupiah(data.posisi.laba_akumulasi)}
+            </Text>
+            <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+              Estimasi bagian laba Anda (40% pemilik modal × porsi {formatPersenBps(data.posisi.porsi_bps)}):{" "}
+              {formatRupiah(data.posisi.estimasi_laba_anda ?? 0)}
+            </Text>
+            <Text style={[styles.muted, { fontSize: 12 }]}>
+              *Estimasi — perhitungan final dilakukan saat siklus ditutup sesuai MoU.
+            </Text>
+          </>
+        ) : null}
       </View>
 
       {data.posisi_kas ? (
@@ -141,6 +164,20 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             Piutang penjualan: belum {formatRupiah(data.budidaya.piutang_belum)} · lunas{" "}
             {formatRupiah(data.budidaya.piutang_lunas)}
           </Text>
+          {(data.budidaya.piutang_detail ?? []).length > 0 ? (
+            <View style={{ marginTop: 6 }}>
+              <Text style={[styles.muted, { fontWeight: "700" }]}>Detail Piutang:</Text>
+              {data.budidaya.piutang_detail!.map((p, i) => (
+                <View key={i} style={styles.rowItem}>
+                  <Text style={styles.muted}>
+                    {p.pembeli} · {p.status === "lunas" ? "Lunas" : "Belum"}
+                    {p.jatuh_tempo ? ` · tempo ${p.jatuh_tempo}` : ""}
+                  </Text>
+                  <Text style={styles.muted}>{formatRupiah(Number(p.jumlah))}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
