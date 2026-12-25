@@ -164,17 +164,30 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                   <Text style={styles.value}>{p.nama}</Text>
                   <TouchableOpacity
-                    onPress={async () => {
-                      const { error } = await supabase
-                        .from("petak")
-                        .update({ deleted_at: new Date().toISOString() })
-                        .eq("id", p.id);
-                      if (error) {
-                        Alert.alert("Gagal", getErrMsg(error, "Gagal menghapus petak."));
-                      } else {
-                        await muatData();
-                      }
-                    }}
+                    onPress={() =>
+                      Alert.alert(
+                        "Hapus Petak",
+                        `Yakin ingin menghapus petak "${p.nama}"? Data petakan lama tetap tersimpan.`,
+                        [
+                          { text: "Batal", style: "cancel" },
+                          {
+                            text: "Hapus",
+                            style: "destructive",
+                            onPress: async () => {
+                              const { error } = await supabase
+                                .from("petak")
+                                .update({ deleted_at: new Date().toISOString() })
+                                .eq("id", p.id);
+                              if (error) {
+                                Alert.alert("Gagal", getErrMsg(error, "Gagal menghapus petak."));
+                              } else {
+                                await muatData();
+                              }
+                            },
+                          },
+                        ],
+                      )
+                    }
                   >
                     <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 13 }}>Hapus</Text>
                   </TouchableOpacity>
