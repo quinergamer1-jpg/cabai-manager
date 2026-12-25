@@ -198,6 +198,8 @@ export function cetakLaporanTutupSiklus(params: {
   rincianBeli: Array<{ tanggal: string; supplier: string | null; total: number }>;
   rincianKeluar: Array<{ tanggal: string; kategori: string; barang_jasa: string; total: number }>;
   rincianPetik: Array<{ tanggal: string; kg: number; omzet: number }>;
+  rincianSetoran: Array<{ tanggal: string; investor: string; jumlah: number }>;
+  rincianUpah: Array<{ nama: string; upah: number; terbayar: number; sisa: number }>;
   recordId?: string;
 }) {
   const rowBeli = params.rincianBeli
@@ -229,8 +231,12 @@ export function cetakLaporanTutupSiklus(params: {
       <div>Total Omzet Panen: <b>${formatRupiah(params.totalOmzet)}</b></div>
       <div>Sisa Dana Pemeliharaan: <b>${formatRupiah(params.saldoCadangan)}</b> (Untuk Modal: ${formatRupiah(params.cadanganUntukModal)}, Sisa ke Laba: ${formatRupiah(params.cadanganSisa)})</div>
       <div>Laba Bersih Akhir: <b>${formatRupiah(params.labaBersih)}</b></div>
-      <div>Hak Pengelola (40%): <b>${formatRupiah(params.hakPengelola)}</b> · Hak Investor (60%): <b>${formatRupiah(params.hakInvestor)}</b></div>
+      <div>Hak Investor / Pemilik Modal (40%): <b>${formatRupiah(params.hakInvestor)}</b> · Hak Pengelola (60%): <b>${formatRupiah(params.hakPengelola)}</b></div>
     </div>
+    <h3>Setoran Modal Investor</h3>
+    <table><thead><tr><th>Tanggal</th><th>Investor</th><th>Jumlah</th></tr></thead><tbody>${params.rincianSetoran.map((s) => `<tr><td>${s.tanggal}</td><td>${s.investor}</td><td style="text-align:right">${formatRupiah(s.jumlah)}</td></tr>`).join("") || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
+    <h3>Rekap Upah Pekerja</h3>
+    <table><thead><tr><th>Pekerja</th><th>Total Upah</th><th>Terbayar</th><th>Sisa</th></tr></thead><tbody>${params.rincianUpah.map((u) => `<tr><td>${u.nama}</td><td style="text-align:right">${formatRupiah(u.upah)}</td><td style="text-align:right">${formatRupiah(u.terbayar)}</td><td style="text-align:right">${formatRupiah(u.sisa)}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada data</td></tr>"}</tbody></table>
     <h3>Lampiran Pembelian</h3>
     <table><thead><tr><th>Tanggal</th><th>Toko</th><th>Total</th></tr></thead><tbody>${rowBeli || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
     <h3>Lampiran Pengeluaran & Tenaga Kerja</h3>

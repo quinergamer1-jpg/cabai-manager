@@ -14,6 +14,7 @@ import {
   DEFAULT_PEMBAGIAN_PENGELOLA_BPS,
 } from "@cabai/core";
 import { formatRupiah } from "../lib/format";
+import { cetakLaporanTutupSiklus } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId } from "../lib/utils";
 
@@ -26,6 +27,15 @@ interface RingkasanTutup {
   saldoCadangan: number;
   totalLabaPeriode: number;
   sisaModalSebelum: number;
+  totalModal: number;
+  totalBeli: number;
+  totalKeluar: number;
+  totalOmzet: number;
+  rincianBeli: Array<{ tanggal: string; supplier: string | null; total: number }>;
+  rincianKeluar: Array<{ tanggal: string; kategori: string; barang_jasa: string; total: number }>;
+  rincianPetik: Array<{ tanggal: string; kg: number; omzet: number }>;
+  rincianSetoran: Array<{ tanggal: string; investor: string; jumlah: number }>;
+  rincianUpah: Array<{ nama: string; upah: number; terbayar: number; sisa: number }>;
 }
 
 export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
@@ -63,9 +73,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         return;
       }
 
-      const [{ data: piu }, { data: pekerjas }, { data: cad }, { data: per }] = await Promise.all([
+      const [{ data: piu }, { data: pekerjas }, { data: cad }, { data: per }, { data: beli }, { data: keluar }, { data: petik }, { data: setoran }, { data: inv }] = await Promise.all([
         supabase.from("penjualan_piutang").select("id").eq("status", "belum"),
-        supabase.from("pekerja").select("id").eq("siklus_id", s.id).is("deleted_at", null),
+        supabase.from("pekerja").select("id, nama").eq("siklus_id", s.id).is("deleted_at", null),
         supabase
           .from("cadangan_mutasi")
           .select("saldo_sesudah")
@@ -77,18 +87,37 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           .select("laba_periode, sisa_modal")
           .eq("siklus_id", s.id)
           .order("nomor", { ascending: false }),
+        supabase.from("pembelian").select("tanggal, supplier, total").eq("siklus_id", s.id).order("tanggal"),
+        supabase.from("pengeluaran").select("tanggal, kategori, barang_jasa, total").eq("siklus_id", s.id).order("tanggal"),
+        supabase.from("petikan").select("tanggal, kg, omzet").eq("siklus_id", s.id).order("tanggal"),
+        supabase.from("setoran").select("tanggal, jumlah, investor_id, investor!inner(siklus_id)").eq("investor.siklus_id", s.id).order("tanggal"),
+        supabase.from("investor").select("id, nama").eq("siklus_id", s.id),
       ]);
 
       let absBelum = 0;
       const pIds = (pekerjas ?? []).map((p) => p.id);
+      let absRows: { pekerja_id: string; upah: number | null; terbayar: number | null; status_bayar: string | null }[] = [];
       if (pIds.length > 0) {
         const { data: abs } = await supabase
           .from("absensi")
-          .select("id")
-          .in("pekerja_id", pIds)
-          .eq("status_bayar", "belum");
-        absBelum = (abs ?? []).length;
+          .select("id, pekerja_id, upah, terbayar, status_bayar")
+          .in("pekerja_id", pIds);
+        absRows = abs ?? [];
+        absBelum = absRows.filter((a) => a.status_bayar === "belum" && Number(a.upah ?? 0) - Number(a.terbayar ?? 0) > 0).length;
       }
+
+      const invNama = new Map((inv ?? []).map((i) => [i.id, i.nama]));
+      const upahPerPekerja = new Map<string, { upah: number; terbayar: number }>();
+      for (const a of absRows) {
+        const cur = upahPerPekerja.get(a.pekerja_id) ?? { upah: 0, terbayar: 0 };
+        cur.upah += Number(a.upah ?? 0);
+        cur.terbayar += Number(a.terbayar ?? 0);
+        upahPerPekerja.set(a.pekerja_id, cur);
+      }
+      const rincianUpah = (pekerjas ?? []).map((p) => {
+        const u = upahPerPekerja.get(p.id) ?? { upah: 0, terbayar: 0 };
+        return { nama: p.nama ?? "Pekerja", upah: u.upah, terbayar: u.terbayar, sisa: u.upah - u.terbayar };
+      });
 
       const totalLabaPeriode = (per ?? []).reduce((a, r) => a + Number(r.laba_periode), 0);
       const sisaModalSebelum = per?.[0] ? Number(per[0].sisa_modal) : Number(s.kebutuhan_modal);
@@ -102,6 +131,19 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         saldoCadangan: Number(cad?.[0]?.saldo_sesudah ?? 0),
         totalLabaPeriode,
         sisaModalSebelum,
+        totalModal: (setoran ?? []).reduce((a, r) => a + Number(r.jumlah), 0),
+        totalBeli: (beli ?? []).reduce((a, r) => a + Number(r.total), 0),
+        totalKeluar: (keluar ?? []).reduce((a, r) => a + Number(r.total), 0),
+        totalOmzet: (petik ?? []).reduce((a, r) => a + Number(r.omzet ?? 0), 0),
+        rincianBeli: (beli ?? []).map((b) => ({ tanggal: b.tanggal, supplier: b.supplier, total: Number(b.total) })),
+        rincianKeluar: (keluar ?? []).map((k) => ({ tanggal: k.tanggal, kategori: k.kategori, barang_jasa: k.barang_jasa, total: Number(k.total) })),
+        rincianPetik: (petik ?? []).map((p) => ({ tanggal: p.tanggal, kg: Number(p.kg), omzet: Number(p.omzet ?? 0) })),
+        rincianSetoran: (setoran ?? []).map((st) => ({
+          tanggal: st.tanggal,
+          investor: invNama.get(st.investor_id) ?? "Investor",
+          jumlah: Number(st.jumlah),
+        })),
+        rincianUpah,
       });
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data tutup siklus."));
@@ -114,40 +156,57 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
     muatData();
   }, [muatData]);
 
-  async function kunciSiklus() {
+  async function doKunci() {
     if (!data) return;
-    Alert.alert(
-      "Kunci Siklus?",
-      "Data tidak bisa diubah setelah ini. Siklus akan berstatus ditutup.",
-      [
-        { text: "Batal", style: "cancel" },
-        {
-          text: "Kunci",
-          style: "destructive",
-          onPress: async () => {
-            setSaving(true);
-            try {
-              const penggunaId = await getPenggunaId();
-              const { error } = await supabase
-                .from("siklus")
-                .update({
-                  status: "ditutup",
-                  ditutup_at: new Date().toISOString(),
-                  ditutup_oleh: penggunaId,
-                })
-                .eq("id", data.siklusId);
-              if (error) throw error;
-              Alert.alert("Berhasil", "Siklus telah ditutup dan dikunci.");
-              onBack();
-            } catch (e) {
-              Alert.alert("Gagal", getErrMsg(e, "Gagal menutup siklus."));
-            } finally {
-              setSaving(false);
-            }
-          },
-        },
-      ],
-    );
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const { error } = await supabase
+        .from("siklus")
+        .update({
+          status: "ditutup",
+          ditutup_at: new Date().toISOString(),
+          ditutup_oleh: penggunaId,
+        })
+        .eq("id", data.siklusId);
+      if (error) throw error;
+      try {
+        await supabase.from("audit_log").insert({
+          tabel: "siklus",
+          record_id: data.siklusId,
+          aksi: "tutup",
+          sesudah: { opsi_stok: opsiStok },
+          oleh: penggunaId,
+        });
+      } catch {
+        // Audit tidak boleh menggagalkan penutupan.
+      }
+      Alert.alert("Berhasil", "Siklus telah ditutup dan dikunci.");
+      onBack();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menutup siklus."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function kunciSiklus() {
+    if (!data) return;
+    const pesan =
+      "Siklus akan ditutup dan dikunci permanen.\n\n" +
+      "Setelah ini semua data siklus tidak bisa diubah — koreksi hanya bisa lewat entri baru.\n\n" +
+      "Keputusan sisa pupuk/obat: " +
+      (opsiStok === "pakai_berikut"
+        ? "dipakai di siklus berikutnya (wajib ada kesepakatan tertulis)."
+        : "dibeli Pengelola (80% segel utuh / 50% terbuka).");
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      if (window.confirm("Kunci Siklus?\n\n" + pesan)) void doKunci();
+      return;
+    }
+    Alert.alert("Kunci Siklus?", pesan, [
+      { text: "Batal", style: "cancel" },
+      { text: "Kunci", style: "destructive", onPress: () => void doKunci() },
+    ]);
   }
 
   if (loading) {
@@ -195,15 +254,27 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
 
       {langkah === 1 && (
         <View style={styles.card}>
-          <Text style={styles.value}>1. Cek Kelengkapan</Text>
-          <Text style={styles.muted}>Piutang belum lunas: {data.piutangBelumLunas}</Text>
-          <Text style={styles.muted}>Upah pekerja belum lunas: {data.absensiBelumLunas}</Text>
+          <Text style={styles.value}>1. Cek Kelengkapan Data</Text>
+          <Text style={styles.muted}>
+            Pastikan semua penjualan dan upah pekerja sudah dicatat. Yang masih "belum" berarti
+            uangnya belum masuk kas — akan mengurangi kas akhir siklus.
+          </Text>
+          <Text style={styles.muted}>
+            Piutang penjualan belum lunas: {data.piutangBelumLunas} transaksi
+          </Text>
+          <Text style={styles.muted}>
+            Upah pekerja belum lunas: {data.absensiBelumLunas} catatan
+          </Text>
         </View>
       )}
 
       {langkah === 2 && (
         <View style={styles.card}>
           <Text style={styles.value}>2. Sisa Pupuk & Obat (MoU 11 ayat 2)</Text>
+          <Text style={styles.muted}>
+            Ini hanya untuk stok yang tersisa di akhir siklus — pupuk/obat yang dibeli di tengah
+            siklus (termasuk susulan) tidak termasuk aturan ini. Pilih salah satu:
+          </Text>
           <TouchableOpacity
             style={[styles.chip, opsiStok === "pakai_berikut" && styles.chipActive]}
             onPress={() => setOpsiStok("pakai_berikut")}
@@ -225,45 +296,83 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
 
       {langkah === 3 && (
         <View style={styles.card}>
-          <Text style={styles.value}>3. Kas & Cadangan</Text>
+          <Text style={styles.value}>3. Ringkasan Keuangan Siklus</Text>
           <Text style={styles.muted}>
-            Saldo dana pemeliharaan: {formatRupiah(data.saldoCadangan)}
+            Saldo dana pemeliharaan (cadangan): {formatRupiah(data.saldoCadangan)}
           </Text>
           <Text style={styles.muted}>
-            Akumulasi laba periode: {formatRupiah(data.totalLabaPeriode)}
+            Akumulasi laba periode yang sudah ditutup: {formatRupiah(data.totalLabaPeriode)}
+          </Text>
+          <Text style={styles.muted}>
+            Total setoran investor: {formatRupiah(data.totalModal)} · Total pembelian:{" "}
+            {formatRupiah(data.totalBeli)} · Total pengeluaran: {formatRupiah(data.totalKeluar)} ·
+            Omzet panen: {formatRupiah(data.totalOmzet)}
           </Text>
         </View>
       )}
 
       {langkah === 4 && (
         <View style={styles.card}>
-          <Text style={styles.value}>4. Pengembalian Modal dari Sisa Cadangan</Text>
+          <Text style={styles.value}>4. Pengembalian Modal dari Cadangan</Text>
           <Text style={styles.muted}>
-            Sisa modal sebelum tutup: {formatRupiah(data.sisaModalSebelum)}
+            Sesuai MoU: sisa dana pemeliharaan dipakai DULU untuk menutup modal yang belum
+            kembali, sebelum uangnya dibagi sebagai laba.
           </Text>
           <Text style={styles.muted}>
-            Cadangan dipakai untuk modal: {formatRupiah(cadanganUntukModal)}
+            Sisa modal yang belum kembali (sebelum tutup): {formatRupiah(data.sisaModalSebelum)}
           </Text>
-          <Text style={styles.muted}>Sisa modal akhir: {formatRupiah(sisaModalAkhir)}</Text>
+          <Text style={styles.muted}>
+            Cadangan yang dipakai menutup modal:{" "}
+            {formatRupiah(cadanganUntukModal)}
+            {cadanganUntukModal < data.saldoCadangan
+              ? ` (sisanya ${formatRupiah(cadanganSisa)} masuk hitungan laba)`
+              : ""}
+          </Text>
+          <Text style={styles.muted}>
+            Sisa modal yang masih belum tertutup setelah cadangan habis dipakai:{" "}
+            {formatRupiah(sisaModalAkhir)}
+            {sisaModalAkhir > 0 ? " — laba belum bisa dibagi" : " — modal sudah kembali penuh"}
+          </Text>
         </View>
       )}
 
       {langkah === 5 && (
         <View style={styles.card}>
-          <Text style={styles.value}>5. Laba Bersih & Pembagian (40:60)</Text>
-          <Text style={styles.muted}>Laba bersih dibagi: {formatRupiah(labaBersih)}</Text>
-          <Text style={styles.muted}>Bagian Pengelola (60%): {formatRupiah(bagianPengelola60)}</Text>
+          <Text style={styles.value}>5. Laba Bersih & Pembagian (MoU 6 ayat 4)</Text>
           <Text style={styles.muted}>
-            Bagian Pemilik Modal (40%): {formatRupiah(bagianPemilik40)}
+            Laba bersih hanya ada bila modal sudah kembali penuh. Sesuai MoU: 40% untuk
+            investor/pemilik modal, 60% untuk Pengelola.
           </Text>
-          {Platform.OS === "web" && typeof window !== "undefined" ? (
-            <TouchableOpacity
-              style={[styles.cancelBtn, { marginTop: 8 }]}
-              onPress={() => window.print()}
-            >
-              <Text style={styles.cancelBtnText}>Cetak / Simpan PDF Laporan</Text>
-            </TouchableOpacity>
-          ) : null}
+          <Text style={styles.muted}>Laba bersih dibagi: {formatRupiah(labaBersih)}</Text>
+          <Text style={styles.muted}>Bagian Investor (40%): {formatRupiah(bagianPemilik40)}</Text>
+          <Text style={styles.muted}>Bagian Pengelola (60%): {formatRupiah(bagianPengelola60)}</Text>
+          <TouchableOpacity
+            style={[styles.cancelBtn, { marginTop: 8 }]}
+            onPress={() =>
+              cetakLaporanTutupSiklus({
+                siklusNama: data.siklusNama,
+                tanggalTutup: new Date().toISOString().slice(0, 10),
+                totalModal: data.totalModal,
+                totalBeli: data.totalBeli,
+                totalKeluar: data.totalKeluar,
+                totalOmzet: data.totalOmzet,
+                saldoCadangan: data.saldoCadangan,
+                cadanganUntukModal,
+                cadanganSisa,
+                labaBersih,
+                hakPengelola: bagianPengelola60,
+                hakInvestor: bagianPemilik40,
+                rincianBeli: data.rincianBeli,
+                rincianKeluar: data.rincianKeluar,
+                rincianPetik: data.rincianPetik,
+                rincianSetoran: data.rincianSetoran,
+                rincianUpah: data.rincianUpah,
+                recordId: data.siklusId,
+              })
+            }
+          >
+            <Text style={styles.cancelBtnText}>Cetak / Simpan PDF Laporan Akhir</Text>
+          </TouchableOpacity>
         </View>
       )}
 
