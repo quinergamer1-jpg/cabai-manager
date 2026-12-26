@@ -98,11 +98,34 @@ export function KameraCapModal({
   const [stampedImage, setStampedImage] = useState<string | null>(null);
   const [waktuWib, setWaktuWib] = useState<string>("");
   const [lokasi, setLokasi] = useState<string>("Mengambil lokasi GPS...");
+  const [gpsCoords, setGpsCoords] = useState<{ lat: string; lon: string } | null>(null);
   const [hstText, setHstText] = useState<string>("-");
   const [jenis, setJenis] = useState<"pertumbuhan" | "hama" | "penyakit">(initialJenis);
   const [tingkat, setTingkat] = useState<"ringan" | "sedang" | "berat">(initialTingkat);
   const [catatan, setCatatan] = useState<string>("");
   const [sending, setSending] = useState<boolean>(false);
+
+  function ambilGps() {
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      setLokasi("Mengambil lokasi GPS...");
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude.toFixed(6);
+          const lon = pos.coords.longitude.toFixed(6);
+          setGpsCoords({ lat, lon });
+          setLokasi(`${namaPetak || "Lahan"} (${lat}, ${lon})`);
+        },
+        (err) => {
+          setGpsCoords(null);
+          setLokasi(`${namaPetak || "Lahan"} (GPS gagal: ${err.message || "izin ditolak"})`);
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
+      );
+    } else {
+      setGpsCoords(null);
+      setLokasi(namaPetak || "Lokasi GPS tidak tersedia");
+    }
+  }
 
   useEffect(() => {
     if (!visible) return;
@@ -118,28 +141,15 @@ export function KameraCapModal({
     const hst = hitungHst(tanggalTanam, sekarang);
     setHstText(hst !== null ? formatHst(hst) : "HST belum tersedia");
 
-    if (typeof navigator !== "undefined" && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const lat = pos.coords.latitude.toFixed(5);
-          const lon = pos.coords.longitude.toFixed(5);
-          setLokasi(`${namaPetak || "Lahan"} (${lat}, ${lon})`);
-        },
-        () => {
-          setLokasi(namaPetak || "Lokasi GPS tidak tersedia");
-        },
-        { enableHighAccuracy: true, timeout: 6000 },
-      );
-    } else {
-      setLokasi(namaPetak || "Lokasi tidak tersedia");
-    }
+    ambilGps();
   }, [visible, namaPetak, tanggalTanam, initialJenis, initialTingkat]);
 
   useEffect(() => {
     if (!rawImage) return;
+    // Cap gambar dibuat ringkas agar tidak terlalu ramai; detail koordinat & link Maps dikirim di teks Telegram.
     const baris: string[] = [
       `Waktu: ${waktuWib}`,
-      `Lokasi: ${lokasi} | ${hstText}`,
+      `Lokasi: ${namaPetak || "Lahan"} | ${hstText}`,
       `Masalah: ${jenis.toUpperCase()} (${tingkat})`,
     ];
     if (catatan.trim()) {
@@ -153,7 +163,7 @@ export function KameraCapModal({
     return () => {
       cancelled = true;
     };
-  }, [rawImage, waktuWib, lokasi, hstText, jenis, tingkat, catatan]);
+  }, [rawImage, waktuWib, namaPetak, hstText, jenis, tingkat, catatan]);
 
   function bukaKameraWeb() {
     if (Platform.OS !== "web" || typeof document === "undefined") {
@@ -191,6 +201,7 @@ export function KameraCapModal({
         `📸 Laporan Kejadian (${hstText})`,
         `🕒 ${waktuWib}`,
         `📍 ${lokasi}`,
+        gpsCoords ? `🗺️ Maps: https://maps.google.com/?q=${gpsCoords.lat},${gpsCoords.lon}` : "",
         `⚠️ Masalah: ${jenis} (${tingkat})`,
         catatan.trim() ? `📝 Catatan: ${catatan.trim()}` : "",
       ]
