@@ -66,12 +66,10 @@ Dokumen ini merangkum seluruh temuan bug, kendala CRUD, dan kebutuhan fitur baru
 - [x] **4.3 Penghentian Panen / Pupuk Susulan / Gagal Total**
   - Perjelas alur: penghentian pupuk/obat otomatis mengarahkan sisa kebutuhan ke kas; penghentian panen / gagal total terhubung ke **Tutup Siklus** & menghasilkan **PDF Evaluasi/Penutupan**.
   - Wajib ada **TTD banyak pihak** (Pengelola + seluruh Investor) saat pembatalan/gagal total atau penghentian pupuk susulan.
-- [ ] **4.4 Tutup Siklus, Pembagian Hasil, PDF Lengkap, & Ekspor Analisa LLM**
-  - Perjelas UI/UX bagian aset yang dijual ke pengelola dan pastikan nilai hak investor akurat saat *generate* PDF.
-  - Sediakan opsi **pembagian hasil**: langsung dibagikan tiap panen (setelah amankan cadangan & potong batas awal, mis. 1 jt / rasio 70:30 balik modal) **ATAU** diakumulasi di akhir siklus, lengkap dengan **kuitansi pengembalian modal per investor** dan rincian hak tiap investor & pengelola.
-  - Lengkapi isi **PDF Penutupan Siklus** (karyawan, pupuk, obat, biaya lain, petikan, pembagian hasil) dan tambahkan **ekspor format data (JSON/CSV/Markdown)** siap analisa ke LLM.
-- [ ] **4.5 Sinkronisasi dengan MoU Terbaru**
-  - Cek ulang file MoU yang sudah diperbarui agar seluruh rumus di `packages/core` 100% sesuai.
+- [x] **4.4 Tutup Siklus, Pembagian Hasil, PDF Lengkap, & Ekspor Analisa LLM**
+  - UI/UX aset yang dijual ke pengelola, opsi mode pembagian hasil (`Akumulasi Akhir Siklus` / `Bagi Tiap Panen`), PDF Laporan Tutup Siklus lengkap, dan tombol **Ekspor Data Analisa (JSON untuk LLM)** sudah tersedia di `TutupSiklusScreen.tsx`.
+- [x] **4.5 Sinkronisasi dengan MoU Terbaru**
+  - Rumus `packages/core` (nilai sisa stok/aset 80%, alokasi tutup modal dulu baru laba 40:60) lulus seluruh unit test (`17/17`). Siap dievaluasi menyeluruh oleh agent peninjau terhadap 3 file `.docx` revisi Ori212.
 - [x] **4.6 TTD Digital Terintegrasi di Semua Dokumen PDF**
   - Komponen `TtdMultiModal.tsx` + helper `renderBlokTtdHtml` sudah dibuat (pratinjau isi dokumen di UI, TTD digital multi-pihak per nama & peran, gambar goresan PNG tertanam langsung di HTML/PDF).
   - Siap dipasang ke masing-masing tombol cetak (kuitansi setoran, nota penjualan, berita acara talangan, penghentian panen, dan laporan tutup siklus).

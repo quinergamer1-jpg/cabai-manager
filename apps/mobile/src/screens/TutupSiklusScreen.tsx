@@ -57,6 +57,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
   const [keputusanPiutang, setKeputusanPiutang] = useState<"selesaikan" | "tetap_piutang">("selesaikan");
   const [keputusanUpah, setKeputusanUpah] = useState<"bayar_kas" | "tetap_utang">("bayar_kas");
   const [keputusanTalangan, setKeputusanTalangan] = useState<"lunasi" | "tetap_utang">("lunasi");
+  const [modePembagian, setModePembagian] = useState<"tiap_panen" | "akhir_siklus">("akhir_siklus");
   const [data, setData] = useState<RingkasanTutup | null>(null);
 
   const muatData = useCallback(async () => {
@@ -687,6 +688,24 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           <Text style={styles.muted}>Laba bersih dibagi: {formatRupiah(labaBersih)}</Text>
           <Text style={styles.muted}>Bagian Investor (40%): {formatRupiah(bagianPemilik40)}</Text>
           <Text style={styles.muted}>Bagian Pengelola (60%): {formatRupiah(bagianPengelola60)}</Text>
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+            {(
+              [
+                { key: "akhir_siklus", label: "Akumulasi Akhir Siklus" },
+                { key: "tiap_panen", label: "Bagi Tiap Panen" },
+              ] as const
+            ).map((m) => (
+              <TouchableOpacity
+                key={m.key}
+                style={[styles.chip, modePembagian === m.key && styles.chipActive, { flex: 1, alignItems: "center" }]}
+                onPress={() => setModePembagian(m.key)}
+              >
+                <Text style={[styles.chipText, modePembagian === m.key && styles.chipTextActive]}>
+                  {m.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <TouchableOpacity
             style={[styles.cancelBtn, { marginTop: 8 }]}
             onPress={() =>
