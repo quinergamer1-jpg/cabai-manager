@@ -19,6 +19,8 @@ interface PetakRow {
   siklus_id: string;
   nama: string;
   luas_m2: number | null;
+  jumlah_tanaman?: number | null;
+  lokasi_maps?: string | null;
 }
 
 export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
@@ -31,6 +33,8 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
   const [editing, setEditing] = useState<PetakRow | null>(null);
   const [nama, setNama] = useState("");
   const [luasStr, setLuasStr] = useState("");
+  const [jumlahTanamanStr, setJumlahTanamanStr] = useState("");
+  const [lokasiMaps, setLokasiMaps] = useState("");
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -48,8 +52,9 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
 
       const { data, error } = await supabase
         .from("petak")
-        .select("id, siklus_id, nama, luas_m2")
+        .select("id, siklus_id, nama, luas_m2, jumlah_tanaman, lokasi_maps")
         .eq("siklus_id", aktifId)
+        .is("deleted_at", null)
         .order("nama", { ascending: true });
       if (error) throw error;
       setPetakList(data ?? []);
@@ -76,30 +81,41 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
       Alert.alert("Validasi", "Luas lahan (m²) harus lebih dari 0.");
       return;
     }
+    const jmlTanaman = jumlahTanamanStr.trim() ? Math.round(Number(jumlahTanamanStr.replace(/\D/g, ""))) : null;
+    const mapsClean = lokasiMaps.trim() || null;
 
     konfirmasiSimpan(
       editing ? "Simpan Perubahan Petak" : "Tambah Petak/Lahan",
-      `Nama: ${trimmed}${luasNum ? `\nLuas: ${luasNum} m²` : "\nLuas: belum diisi"}`,
+      `Nama: ${trimmed}${luasNum ? `\nLuas: ${luasNum} m²` : ""}${jmlTanaman ? `\nJumlah tanaman: ${jmlTanaman}` : ""}${mapsClean ? `\nLokasi/Maps: ${mapsClean}` : ""}`,
       async () => {
         setSaving(true);
         try {
-      if (editing) {
-        const { error } = await supabase
-          .from("petak")
-          .update({ nama: trimmed, luas_m2: luasNum })
-          .eq("id", editing.id);
-        if (error) throw error;
-      } else {
-        const { error } = await supabase.from("petak").insert({
-          siklus_id: siklusId,
-          nama: trimmed,
-          luas_m2: luasNum,
-        });
-        if (error) throw error;
-      }
+          if (editing) {
+            const { error } = await supabase
+              .from("petak")
+              .update({
+                nama: trimmed,
+                luas_m2: luasNum,
+                jumlah_tanaman: jmlTanaman,
+                lokasi_maps: mapsClean,
+              })
+              .eq("id", editing.id);
+            if (error) throw error;
+          } else {
+            const { error } = await supabase.from("petak").insert({
+              siklus_id: siklusId,
+              nama: trimmed,
+              luas_m2: luasNum,
+              jumlah_tanaman: jmlTanaman,
+              lokasi_maps: mapsClean,
+            });
+            if (error) throw error;
+          }
           setEditing(null);
           setNama("");
           setLuasStr("");
+          setJumlahTanamanStr("");
+          setLokasiMaps("");
           setShowModal(false);
           await muatData();
         } catch (e) {
@@ -169,6 +185,8 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                   setEditing(p);
                   setNama(p.nama);
                   setLuasStr(p.luas_m2 ? String(p.luas_m2) : "");
+                  setJumlahTanamanStr(p.jumlah_tanaman ? String(p.jumlah_tanaman) : "");
+                  setLokasiMaps(p.lokasi_maps ?? "");
                   setShowModal(true);
                 }}
               >
@@ -176,27 +194,21 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                   <Text style={styles.value}>{p.nama}</Text>
                   <TouchableOpacity
                     onPress={() =>
-                      Alert.alert(
+                      konfirmasiSimpan(
                         "Hapus Petak",
                         `Yakin ingin menghapus petak "${p.nama}"? Data petakan lama tetap tersimpan.`,
-                        [
-                          { text: "Batal", style: "cancel" },
-                          {
-                            text: "Hapus",
-                            style: "destructive",
-                            onPress: async () => {
-                              const { error } = await supabase
-                                .from("petak")
-                                .update({ deleted_at: new Date().toISOString() })
-                                .eq("id", p.id);
-                              if (error) {
-                                Alert.alert("Gagal", getErrMsg(error, "Gagal menghapus petak."));
-                              } else {
-                                await muatData();
-                              }
-                            },
-                          },
-                        ],
+                        async () => {
+                          const { error } = await supabase
+                            .from("petak")
+                            .update({ deleted_at: new Date().toISOString() })
+                            .eq("id", p.id);
+                          if (error) {
+                            Alert.alert("Gagal", getErrMsg(error, "Gagal menghapus petak."));
+                          } else {
+                            await muatData();
+                          }
+                        },
+                        "Ya, Hapus",
                       )
                     }
                   >
@@ -205,7 +217,11 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                 </View>
                 <Text style={styles.muted}>
                   {p.luas_m2 ? `Luas: ${p.luas_m2} m²` : "Luas belum diisi"}
+                  {p.jumlah_tanaman ? ` · ${p.jumlah_tanaman} tanaman` : ""}
                 </Text>
+                {p.lokasi_maps ? (
+                  <Text style={styles.muted}>Maps/Koordinat: {p.lokasi_maps}</Text>
+                ) : null}
                 <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
                   Ketuk untuk edit →
                 </Text>
@@ -235,6 +251,21 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
               onChangeText={setLuasStr}
               placeholder="Contoh: 840"
               keyboardType="numeric"
+            />
+            <Text style={styles.label}>Jumlah tanaman (opsional, untuk hitung HPP)</Text>
+            <TextInput
+              style={styles.input}
+              value={jumlahTanamanStr}
+              onChangeText={setJumlahTanamanStr}
+              placeholder="Contoh: 1400"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Link Google Maps / Koordinat (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={lokasiMaps}
+              onChangeText={setLokasiMaps}
+              placeholder="Contoh: https://maps.app.goo.gl/..."
             />
             <View style={styles.rowBtns}>
               <TouchableOpacity
