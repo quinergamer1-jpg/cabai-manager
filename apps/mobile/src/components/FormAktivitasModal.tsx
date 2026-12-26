@@ -681,6 +681,29 @@ export function FormAktivitasModal({
                         </TouchableOpacity>
                       ))}
                     </View>
+                    {item.met === "transfer" && (
+                      <View style={styles.chipRow}>
+                        {akunList.filter((a) => a.jenis !== "tunai").length === 0 ? (
+                          <Text style={{ fontSize: 12, color: "#C62828" }}>
+                            Belum ada rekening/e-wallet terdaftar di Akun Dana.
+                          </Text>
+                        ) : (
+                          akunList
+                            .filter((a) => a.jenis !== "tunai")
+                            .map((ak) => (
+                              <TouchableOpacity
+                                key={ak.id}
+                                style={[styles.chip, akunPekerjaId === ak.id && styles.chipActive]}
+                                onPress={() => setAkunPekerjaId(ak.id)}
+                              >
+                                <Text style={[styles.chipText, akunPekerjaId === ak.id && styles.chipTextActive]}>
+                                  {ak.nama} ({formatRupiah(Number(ak.saldo ?? 0))})
+                                </Text>
+                              </TouchableOpacity>
+                            ))
+                        )}
+                      </View>
+                    )}
                   </View>
                 ))}
               </View>
