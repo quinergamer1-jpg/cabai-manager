@@ -16,7 +16,7 @@ import {
   hitungPorsiPihak,
 } from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
-import { cetakMutasiArusKas } from "../lib/cetak";
+import { cetakMutasiArusKas, cetakRekapPeriode } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, makeUuid, todayIso } from "../lib/utils";
@@ -37,6 +37,7 @@ interface BagianRow {
   periode_id: string;
   pihak: string;
   pembayaran: number;
+  bagian_laba?: number | null;
 }
 
 interface PeriodeRow {
@@ -92,6 +93,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
     { tanggal: string; jenis: string; keterangan: string; jumlah: number }[]
   >([]);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [totalPembelian, setTotalPembelian] = useState(0);
   const [totalModalKeluar, setTotalModalKeluar] = useState(0);
   const [hppPerTanaman, setHppPerTanaman] = useState<number | null>(null);
 
@@ -129,7 +131,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       setSiklus(aktif);
       if (!aktif) return;
 
-      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }, { data: utangData }, { data: pekerjaData }] = await Promise.all([
+      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }, { data: utangData }, { data: pekerjaData }, { data: beliData }] = await Promise.all([
         supabase
           .from("periode")
           .select(
@@ -169,6 +171,10 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           .select("id")
           .eq("siklus_id", aktif.id)
           .is("deleted_at", null),
+        supabase
+          .from("pembelian")
+          .select("total")
+          .eq("siklus_id", aktif.id),
       ]);
 
       // Saran kewajiban jatuh tempo = upah belum dibayar + utang belum lunas.
@@ -200,6 +206,9 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         petikan: (petikData ?? []).filter(belumRekap).length,
         pengeluaran: (keluarData ?? []).filter(belumRekap).length,
       });
+      setTotalPembelian(
+        (beliData ?? []).reduce((a, r) => a + Number((r as any).total ?? 0), 0),
+      );
       const modalKeluar = Number(aktif.kebutuhan_modal ?? 0) + totalKeluarAll;
       setTotalModalKeluar(modalKeluar);
       const jmlTanaman = Number((aktif as { jumlah_tanaman?: number }).jumlah_tanaman ?? 0);
@@ -214,7 +223,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       if (perIds.length > 0) {
         const { data: bagData } = await supabase
           .from("periode_bagian")
-          .select("id, periode_id, pihak, pembayaran")
+          .select("id, periode_id, pihak, pembayaran, bagian_laba")
           .in("periode_id", perIds);
         setBagianList(bagData ?? []);
       } else {
@@ -471,6 +480,37 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
     );
   }
 
+  async function ambilDetailPeriode(id: string) {
+    const [{ data: petik }, { data: keluar }] = await Promise.all([
+      supabase
+        .from("petikan")
+        .select("tanggal, kg, grade, omzet, pembeli")
+        .eq("periode_id", id)
+        .is("deleted_at", null)
+        .order("tanggal"),
+      supabase
+        .from("pengeluaran")
+        .select("tanggal, kategori, barang_jasa, total")
+        .eq("periode_id", id)
+        .is("deleted_at", null)
+        .order("tanggal"),
+    ]);
+    return [
+      ...(petik ?? []).map((r: any) => ({
+        tanggal: r.tanggal,
+        jenis: "Petikan",
+        keterangan: `${Number(r.kg)} kg${r.grade ? ` · ${r.grade}` : ""}${r.pembeli ? ` · ${r.pembeli}` : ""}`,
+        jumlah: Number(r.omzet),
+      })),
+      ...(keluar ?? []).map((r: any) => ({
+        tanggal: r.tanggal,
+        jenis: "Biaya",
+        keterangan: `${r.barang_jasa ?? r.kategori}`,
+        jumlah: -Number(r.total),
+      })),
+    ].sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
+  }
+
   async function toggleDetailPeriode(id: string) {
     if (detailPerId === id) {
       setDetailPerId(null);
@@ -481,39 +521,40 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
     setDetailLoading(true);
     setDetailItems([]);
     try {
-      const [{ data: petik }, { data: keluar }] = await Promise.all([
-        supabase
-          .from("petikan")
-          .select("tanggal, kg, grade, omzet, pembeli")
-          .eq("periode_id", id)
-          .is("deleted_at", null)
-          .order("tanggal"),
-        supabase
-          .from("pengeluaran")
-          .select("tanggal, kategori, barang_jasa, total")
-          .eq("periode_id", id)
-          .is("deleted_at", null)
-          .order("tanggal"),
-      ]);
-      const items = [
-        ...(petik ?? []).map((r: any) => ({
-          tanggal: r.tanggal,
-          jenis: "Petikan",
-          keterangan: `${Number(r.kg)} kg${r.grade ? ` · ${r.grade}` : ""}${r.pembeli ? ` · ${r.pembeli}` : ""}`,
-          jumlah: Number(r.omzet),
-        })),
-        ...(keluar ?? []).map((r: any) => ({
-          tanggal: r.tanggal,
-          jenis: "Biaya",
-          keterangan: `${r.barang_jasa ?? r.kategori}`,
-          jumlah: -Number(r.total),
-        })),
-      ].sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
-      setDetailItems(items);
+      setDetailItems(await ambilDetailPeriode(id));
     } catch {
       setDetailItems([]);
     } finally {
       setDetailLoading(false);
+    }
+  }
+
+  async function cetakRekap(p: PeriodeRow) {
+    try {
+      const detail = await ambilDetailPeriode(p.id);
+      cetakRekapPeriode({
+        siklusNama: siklus?.nama ?? "-",
+        periode: {
+          nomor: p.nomor,
+          tanggal: p.tanggal,
+          status: p.status,
+          omzet: Number(p.omzet),
+          biaya: Number(p.biaya),
+          kas_tersedia: Number(p.kas_tersedia),
+          cadangan_masuk: Number(p.cadangan_masuk),
+          pengembalian_modal: Number(p.pengembalian_modal),
+          laba_periode: Number(p.laba_periode),
+          sisa_modal: Number(p.sisa_modal),
+          alasan_tunda: p.alasan_tunda,
+          bukti_tunda_ref: p.bukti_tunda_ref,
+        },
+        bagian: bagianList
+          .filter((b) => b.periode_id === p.id)
+          .map((b) => ({ pihak: b.pihak, pembayaran: Number(b.pembayaran), bagian_laba: b.bagian_laba })),
+        detail,
+      });
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal membuat PDF rekap."));
     }
   }
 
@@ -625,10 +666,16 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       {(jmlBelumRekap.petikan > 0 || jmlBelumRekap.pengeluaran > 0) ? (
         <Text style={[styles.muted, { fontSize: 12 }]}>
           Belum direkap: {jmlBelumRekap.petikan} petikan · {jmlBelumRekap.pengeluaran} pengeluaran — akan masuk rekap berikutnya.
+          {totalPembelian > 0
+            ? ` Pembelian produk ${formatRupiah(totalPembelian)} di luar rekap (masuk persediaan/aset).`
+            : ""}
         </Text>
       ) : (
         <Text style={[styles.muted, { fontSize: 12, color: "#1B5E20" }]}>
           Semua petikan & pengeluaran sudah direkap.
+          {totalPembelian > 0
+            ? ` Pembelian produk ${formatRupiah(totalPembelian)} tetap di luar rekap (aset).`
+            : ""}
         </Text>
       )}
 
@@ -735,14 +782,22 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
                 <Text style={styles.secondaryBtnText}>Kunci Periode</Text>
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity
-              style={[styles.secondaryBtn, { marginTop: 8 }]}
-              onPress={() => toggleDetailPeriode(p.id)}
-            >
-              <Text style={styles.secondaryBtnText}>
-                {detailPerId === p.id ? "Tutup Detail Transaksi" : "Detail Transaksi"}
-              </Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { marginTop: 8, flex: 1 }]}
+                onPress={() => toggleDetailPeriode(p.id)}
+              >
+                <Text style={styles.secondaryBtnText}>
+                  {detailPerId === p.id ? "Tutup Detail" : "Detail Transaksi"}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { marginTop: 8, flex: 1 }]}
+                onPress={() => cetakRekap(p)}
+              >
+                <Text style={styles.secondaryBtnText}>Cetak PDF Rekap</Text>
+              </TouchableOpacity>
+            </View>
             {detailPerId === p.id ? (
               <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#EEEEEE" }}>
                 <Text style={[styles.muted, { fontWeight: "700", color: "#333" }]}>

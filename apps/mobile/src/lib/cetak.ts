@@ -367,3 +367,99 @@ export function cetakMutasiArusKas(params: {
   `;
   bukaPrintHtml(params.judul, html);
 }
+
+export function cetakRekapPeriode(params: {
+  siklusNama: string;
+  periode: {
+    nomor: number;
+    tanggal: string;
+    status: string;
+    omzet: number;
+    biaya: number;
+    kas_tersedia: number;
+    cadangan_masuk: number;
+    pengembalian_modal: number;
+    laba_periode: number;
+    sisa_modal: number;
+    alasan_tunda?: string | null;
+    bukti_tunda_ref?: string | null;
+  };
+  bagian: { pihak: string; pembayaran: number; bagian_laba?: number | null }[];
+  detail: { tanggal: string; jenis: string; keterangan: string; jumlah: number }[];
+}) {
+  const p = params.periode;
+  const kewajiban = Math.max(0, p.omzet - p.biaya - p.kas_tersedia);
+  const barisRingkasan: [string, number][] = [
+    ["Omzet panen", p.omzet],
+    ["Biaya panen & distribusi", -p.biaya],
+    ["Kewajiban & pelunasan talangan", -kewajiban],
+  ];
+  const ringkasanRows = barisRingkasan
+    .map(
+      ([label, nilai]) =>
+        `<tr><td>${label}</td><td style="text-align:right">${formatRupiah(nilai)}</td></tr>`,
+    )
+    .join("");
+  const hasilRows = [
+    `<tr><td><strong>Kas tersedia</strong></td><td style="text-align:right"><strong>${formatRupiah(p.kas_tersedia)}</strong></td></tr>`,
+    `<tr><td>Masuk cadangan</td><td style="text-align:right">${formatRupiah(p.cadangan_masuk)}</td></tr>`,
+    `<tr><td>Pengembalian modal</td><td style="text-align:right">${formatRupiah(p.pengembalian_modal)}</td></tr>`,
+    `<tr><td>Laba periode ini</td><td style="text-align:right">${formatRupiah(p.laba_periode)}</td></tr>`,
+    `<tr><td>Sisa modal setelah rekap</td><td style="text-align:right">${formatRupiah(p.sisa_modal)}</td></tr>`,
+  ].join("");
+
+  const bagianRows = params.bagian
+    .map((b) => {
+      const laba = typeof b.bagian_laba === "number" && b.bagian_laba > 0
+        ? ` · Laba ${formatRupiah(b.bagian_laba)}`
+        : "";
+      return `<tr><td>${b.pihak}</td><td style="text-align:right">${formatRupiah(b.pembayaran)}${laba}</td></tr>`;
+    })
+    .join("");
+
+  const detailRows = params.detail
+    .map(
+      (d) =>
+        `<tr>
+          <td>${d.tanggal}</td>
+          <td>${d.jenis}</td>
+          <td>${d.keterangan}</td>
+          <td style="text-align:right;color:${d.jumlah >= 0 ? "#1B5E20" : "#C62828"}">${
+            d.jumlah >= 0 ? "+" : ""
+          }${formatRupiah(d.jumlah)}</td>
+        </tr>`,
+    )
+    .join("");
+
+  const tundaHtml = p.alasan_tunda
+    ? `<p style="color:#C62828"><strong>Periode DITUNDA</strong> — Alasan: ${p.alasan_tunda}${
+        p.bukti_tunda_ref ? ` · Bukti: ${p.bukti_tunda_ref}` : ""
+      }</p>`
+    : "";
+
+  const html = `
+    <h1>REKAP PERIODE #${p.nomor} — BAGI HASIL PETANI CABAI</h1>
+    <h2>Siklus: ${params.siklusNama} · Tanggal: ${p.tanggal} · Status: ${p.status === "dikunci" ? "Dikunci" : "Draft"} · Dicetak: ${new Date().toISOString().slice(0, 10)}</h2>
+    ${tundaHtml}
+    <h3 style="text-align:left;font-size:14px">Rincian perhitungan</h3>
+    <table>
+      <tbody>${ringkasanRows}${hasilRows}</tbody>
+    </table>
+    ${
+      params.bagian.length > 0
+        ? `<h3 style="text-align:left;font-size:14px">Pembagian pengembalian modal & laba per pihak</h3>
+           <table><thead><tr><th>Pihak</th><th>Nominal</th></tr></thead><tbody>${bagianRows}</tbody></table>`
+        : ""
+    }
+    <h3 style="text-align:left;font-size:14px">Rincian transaksi yang masuk rekap</h3>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Jenis</th><th>Keterangan</th><th>Jumlah</th></tr></thead>
+      <tbody>${detailRows || "<tr><td colspan='4'>Tidak ada data bertanda (periode lama sebelum penanda rekap).</td></tr>"}</tbody>
+    </table>
+    <div class="ttd">
+      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+      <div class="ttd-box">Saksi / Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
+    </div>
+  `;
+  bukaPrintHtml(`Rekap Periode #${p.nomor}`, html);
+}
