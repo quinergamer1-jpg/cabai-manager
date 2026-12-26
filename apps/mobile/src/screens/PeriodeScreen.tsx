@@ -15,6 +15,7 @@ import {
   hitungMasukCadangan,
 } from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
+import { cetakMutasiArusKas } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, makeUuid, todayIso } from "../lib/utils";
@@ -575,6 +576,35 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
 
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <Text style={styles.sectionTitle}>Mutasi Cadangan ({cadanganList.length})</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <TouchableOpacity
+                onPress={() =>
+                  cetakMutasiArusKas({
+                    judul: "LAPORAN MUTASI DANA CADANGAN / PEMELIHARAAN",
+                    namaAkun: "Dana Cadangan",
+                    mutasi: cadanganList.map((c) => ({
+                      tanggal: c.tanggal,
+                      jenis: c.jenis,
+                      kategori: "Cadangan",
+                      keterangan: c.keterangan ?? "-",
+                      jumlah: Number(c.jumlah),
+                      saldoSesudah: Number(c.saldo_sesudah),
+                    })),
+                  })
+                }
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 8,
+                  backgroundColor: "#E8F5E9",
+                  borderWidth: 1,
+                  borderColor: "#1B5E20",
+                }}
+              >
+                <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 12 }}>
+                  Cetak PDF
+                </Text>
+              </TouchableOpacity>
             <TouchableOpacity
               onPress={() => setInfoModal("cadangan")}
               style={{
@@ -590,6 +620,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
             >
               <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>i</Text>
             </TouchableOpacity>
+            </View>
           </View>
           {cadanganList.map((c) => (
             <View key={c.id} style={styles.card}>
