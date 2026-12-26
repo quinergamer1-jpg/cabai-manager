@@ -1130,12 +1130,12 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           defaultOpen={(data.kuitansi ?? []).some((k) => !k.ttd_at)}
         >
           <Text style={[styles.muted, { fontSize: 12 }]}>
-            Setiap pembayaran modal/laba ke Anda punya kuitansi digital. Tekan "Tanda Terima" untuk menyetujui.
+            Setiap setoran modal dan pembayaran ke Anda punya kuitansi digital. Tekan "Tanda Terima" untuk menyetujui.
           </Text>
           {(data.kuitansi ?? []).map((k) => (
             <View key={k.id} style={styles.rowItem}>
               <Text style={styles.muted}>
-                {String(k.tanggal ?? "").slice(0, 10)} · {k.keterangan || (k.jenis === "modal" ? "Pengembalian modal" : "Bagian laba")}
+                {String(k.tanggal ?? "").slice(0, 10)} · {k.keterangan || (k.jenis === "modal" ? "Pengembalian modal" : k.jenis === "setoran" ? "Setoran modal" : "Bagian laba")}
                 {k.sumber === "penutupan" ? " · penutupan" : ""}
               </Text>
               <Text style={styles.muted}>💵 {formatRupiah(k.jumlah)}</Text>
