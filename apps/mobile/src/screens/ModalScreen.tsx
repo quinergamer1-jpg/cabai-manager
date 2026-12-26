@@ -31,6 +31,7 @@ interface SiklusRow {
   kebutuhan_modal: number;
   aset_nilai: number;
   batas_status_dana: string;
+  persen_minimum_dana: number;
 }
 
 interface InvestorRow {
@@ -130,7 +131,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       if (siklusId) {
         const { data: siklusList, error: errSiklus } = await supabase
           .from("siklus")
-          .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana")
+          .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana")
           .eq("id", siklusId)
           .is("ditutup_at", null)
           .limit(1);
@@ -143,7 +144,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       // Fallback ke fetchSiklusAktif jika siklusId tidak valid atau tidak ada
       if (!aktif) {
         aktif = await fetchSiklusAktif<SiklusRow>(
-          "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana",
+          "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana",
         );
       }
       setSiklus(aktif);
@@ -395,17 +396,19 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
 
     const invNama = investors.find((i) => i.id === selectedInvestorId)?.nama ?? "Investor";
     const akunNama = akunList.find((a) => a.id === akunId)?.nama ?? "-";
+    const tanggalSimpan = tanggalSetor.trim() || todayIso();
     konfirmasiSimpan(
       "Catat Setoran Investor",
-      `Investor: ${invNama}\nJumlah: ${formatRupiah(jumlah)}\nTahap: ${tahap}\nTanggal: ${tanggalSetor.trim() || todayIso()}\nCara bayar: ${caraBayar === "transfer" ? "Transfer" : "Tunai"}\nAkun: ${akunNama}`,
+      `Investor: ${invNama}\nJumlah: ${formatRupiah(jumlah)}\nTahap: ${tahap}\nTanggal: ${tanggalSimpan}\nCara bayar: ${caraBayar === "transfer" ? "Transfer" : "Tunai"}\nAkun: ${akunNama}\n\nSisa kebutuhan setelah setoran ini: ${formatRupiah(cek.sisaKebutuhan)}${cek.sisaKebutuhan === 0 ? "\n⚠️ SETORAN INI MELUNASI SELURUH KEBUTUHAN DANA." : ""}`,
       async () => {
         setSavingSetoran(true);
         try {
+      const setoranId = makeUuid();
       const { error: err } = await supabase.from("setoran").insert({
-        id: makeUuid(),
+        id: setoranId,
         investor_id: selectedInvestorId,
         tahap,
-        tanggal: tanggalSetor.trim() || todayIso(),
+        tanggal: tanggalSimpan,
         jumlah,
         cara_bayar: caraBayar,
         akun_id: akunId,
@@ -416,6 +419,29 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           setBuktiRef("");
           setShowSetoranModal(false);
           await muatData();
+          // Kuitansi digital terbit otomatis via trigger DB — investor bisa
+          // TTD lewat tautan baca-saja. Tawarkan juga cetak PDF di sini.
+          Alert.alert(
+            "Setoran Tercatat",
+            `Kuitansi digital untuk ${invNama} sudah terbit — investor dapat menandatanganinya lewat tautan laporan.`,
+            [
+              { text: "Nanti", style: "cancel" },
+              {
+                text: "Cetak Kuitansi PDF",
+                onPress: () =>
+                  cetakKuitansiSetoran({
+                    nomor: `KUI-${tanggalSimpan.replace(/-/g, "")}-T${tahap}`,
+                    namaInvestor: invNama,
+                    siklusNama: siklus.nama,
+                    tahap,
+                    tanggal: tanggalSimpan,
+                    jumlah,
+                    caraBayar: caraBayar,
+                    recordId: setoranId,
+                  }),
+              },
+            ],
+          );
         } catch (e) {
           Alert.alert("Gagal", e instanceof Error ? e.message : "Gagal mencatat setoran.");
         } finally {
@@ -496,15 +522,26 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
 
   const kebutuhanTunai = hitungKebutuhanTunai(siklus.kebutuhan_modal, siklus.aset_nilai);
   const totalSetoranDiterima = setoran.reduce((acc, s) => acc + Number(s.jumlah), 0);
-  const statusDana = cekStatusDana(kebutuhanTunai, totalSetoranDiterima);
+  const statusDana = cekStatusDana(
+    kebutuhanTunai,
+    totalSetoranDiterima,
+    Number(siklus.persen_minimum_dana),
+  );
+  const persenMinimumDana = formatPersenBps(Number(siklus.persen_minimum_dana));
   const hariIni = todayIso();
+
+  // Pratinjau live untuk form setoran: deteksi kemungkinan salah ketik
+  // sebelum user menekan Simpan.
+  const jumlahDraftSetoran = Number(jumlahStr.replace(/\D/g, "")) || 0;
+  const sisaKebutuhanDraft = Math.max(0, kebutuhanTunai - totalSetoranDiterima);
+  const sisaSetelahSetoran = Math.max(0, sisaKebutuhanDraft - jumlahDraftSetoran);
 
   const labelStatusDana =
     statusDana.status === "penuh"
       ? "Dana penuh (100%)"
-      : statusDana.status === "cukup_75"
-        ? "Dana minimal 75%: tanaman 1.400, pupuk susulan dihemat"
-        : "Dana di bawah 75% (butuh keputusan tertulis)";
+      : statusDana.status === "cukup_minimum"
+        ? `Dana memenuhi ambang ${persenMinimumDana}: tanaman 1.400, pupuk susulan dihemat`
+        : `Dana di bawah ambang ${persenMinimumDana} (butuh keputusan tertulis)`;
 
   return (
     <View style={styles.stack}>
@@ -563,7 +600,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           Terkumpul {formatRupiah(totalSetoranDiterima)} ({formatPersenBps(statusDana.persenTerkumpulBps)})
         </Text>
         <Text style={styles.muted}>
-          Batas minimum 75%: {formatRupiah(statusDana.batasMinimum)}
+          Batas minimum {persenMinimumDana}: {formatRupiah(statusDana.batasMinimum)}
         </Text>
       </View>
 
@@ -770,6 +807,24 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               placeholder="Contoh: 1.000.000"
               keyboardType="numeric"
             />
+            {jumlahDraftSetoran > 0 ? (
+              jumlahDraftSetoran > sisaKebutuhanDraft ? (
+                <Text style={{ color: "#C62828", fontSize: 13, marginTop: 4 }}>
+                  ⚠️ Melebihi sisa kebutuhan dana sebesar{" "}
+                  {formatRupiah(jumlahDraftSetoran - sisaKebutuhanDraft)} — kemungkinan salah ketik.
+                  Setoran sebesar ini akan ditolak.
+                </Text>
+              ) : sisaSetelahSetoran === 0 ? (
+                <Text style={{ color: "#1B5E20", fontSize: 13, marginTop: 4, fontWeight: "600" }}>
+                  ✅ Setoran ini tepat melunasi sisa kebutuhan dana ({formatRupiah(sisaKebutuhanDraft)}).
+                </Text>
+              ) : (
+                <Text style={[styles.muted, { fontSize: 13 }]}>
+                  Sisa kebutuhan saat ini {formatRupiah(sisaKebutuhanDraft)} → setelah setoran ini sisa{" "}
+                  {formatRupiah(sisaSetelahSetoran)}.
+                </Text>
+              )
+            ) : null}
 
             <Text style={styles.label}>Tanggal (YYYY-MM-DD)</Text>
             <TextInput

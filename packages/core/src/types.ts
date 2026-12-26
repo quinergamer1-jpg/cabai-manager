@@ -34,7 +34,8 @@ export interface StatusDana {
   terkumpul: number;
   memenuhiMinimum: boolean;
   persenTerkumpulBps: number;
-  status: "penuh" | "cukup_75" | "di_bawah_75";
+  persenMinimumBps: number;
+  status: "penuh" | "cukup_minimum" | "di_bawah_minimum";
 }
 
 export interface InputPetikanSimulasi {

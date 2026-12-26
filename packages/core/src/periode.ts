@@ -8,6 +8,34 @@ import {
 } from "./types.ts";
 import { assertIntegerRupiah } from "./modal.ts";
 
+export function hitungPosisiLabaInvestor(input: {
+  hakLabaBerjalan: number;
+  dibayarLabaBerjalan: number;
+  penutupan?: {
+    hakLaba: number;
+    dibayarSebelumPenutupan: number;
+    dibayarSetelahPenutupan: number;
+  } | null;
+}): { hakLaba: number; dibayarLaba: number; sisaLaba: number } {
+  const nilai = input.penutupan
+    ? [
+        input.penutupan.hakLaba,
+        input.penutupan.dibayarSebelumPenutupan,
+        input.penutupan.dibayarSetelahPenutupan,
+      ]
+    : [input.hakLabaBerjalan, input.dibayarLabaBerjalan];
+  for (const [i, jumlah] of nilai.entries()) {
+    assertIntegerRupiah(jumlah, `posisiLaba[${i}]`);
+    if (jumlah < 0) throw new Error("Nilai posisi laba tidak boleh negatif");
+  }
+
+  const hakLaba = input.penutupan ? input.penutupan.hakLaba : input.hakLabaBerjalan;
+  const dibayarLaba = input.penutupan
+    ? input.penutupan.dibayarSebelumPenutupan + input.penutupan.dibayarSetelahPenutupan
+    : input.dibayarLabaBerjalan;
+  return { hakLaba, dibayarLaba, sisaLaba: Math.max(0, hakLaba - dibayarLaba) };
+}
+
 /**
  * kas_tersedia = max(0, omzet - biaya_panen_distribusi - kewajiban_jatuh_tempo)
  * Rujukan: docs/aturan-bisnis.md C, MoU Pasal 6 ayat 1

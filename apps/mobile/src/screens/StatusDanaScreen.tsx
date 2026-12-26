@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { formatInputRibuan, formatRupiah } from "../lib/format";
+import { formatRupiah } from "../lib/format";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
@@ -34,6 +34,12 @@ interface SetoranRow {
   jumlah: number;
 }
 
+function formatPersenInput(value: string): string {
+  const angka = value.replace(",", ".").replace(/[^\d.]/g, "");
+  const [utuh, ...pecahan] = angka.split(".");
+  return pecahan.length > 0 ? `${utuh}.${pecahan.join("").slice(0, 2)}` : utuh;
+}
+
 export default function StatusDanaScreen({
   onBack,
   siklusId: siklusIdProp,
@@ -50,6 +56,7 @@ export default function StatusDanaScreen({
   const [targetMinimal, setTargetMinimal] = useState(0);
   const [statusDana, setStatusDana] = useState<"cukup" | "kurang">("cukup");
   const [selisih, setSelisih] = useState(0);
+  const [feedback, setFeedback] = useState<{ jenis: "berhasil" | "gagal"; pesan: string } | null>(null);
 
   // Modal koreksi batas
   const [showKoreksi, setShowKoreksi] = useState(false);
@@ -128,22 +135,23 @@ export default function StatusDanaScreen({
   async function simpanKoreksi() {
     if (!siklus) return;
     const persen = Number(koreksiPersen.replace(",", "."));
-    if (!Number.isFinite(persen) || persen <= 0 || persen > 100) {
-      Alert.alert("Validasi", "Persentase harus antara 1-100.");
+    if (!Number.isFinite(persen) || persen < 1 || persen > 100) {
+      setFeedback({ jenis: "gagal", pesan: "Persentase minimum harus antara 1–100%." });
       return;
     }
     if (!koreksiTanggal.trim()) {
-      Alert.alert("Validasi", "Tanggal batas wajib diisi.");
+      setFeedback({ jenis: "gagal", pesan: "Tanggal batas wajib diisi." });
       return;
     }
 
+    const persenBps = Math.round(persen * 100);
     konfirmasiSimpan(
       "Koreksi Batas Status Dana",
       `Persentase minimum: ${persen}%\nTanggal batas: ${koreksiTanggal.trim()}`,
       async () => {
     setSaving(true);
+    setFeedback(null);
     try {
-      const persenBps = Math.round(persen * 100);
       const { error } = await supabase
         .from("siklus")
         .update({
@@ -153,17 +161,23 @@ export default function StatusDanaScreen({
         .eq("id", siklus.id);
       if (error) throw error;
 
-      setPersenBatas(koreksiPersen);
+      setSiklus({
+        ...siklus,
+        batas_status_dana: koreksiTanggal.trim(),
+        persen_minimum_dana: persenBps,
+      });
+      const persenTampil = String(persen).replace(/\.0+$/, "");
+      setPersenBatas(persenTampil);
+      setKoreksiPersen(persenTampil);
       setTanggalBatas(koreksiTanggal.trim());
-      const targetBaru = Math.round(kebutuhanTunai * (persen / 100));
+      const targetBaru = Math.round((kebutuhanTunai * persenBps) / 10000);
       setTargetMinimal(targetBaru);
       setSelisih(targetBaru - totalTerkumpul);
       setStatusDana(totalTerkumpul >= targetBaru ? "cukup" : "kurang");
-
       setShowKoreksi(false);
-      Alert.alert("Berhasil", "Batas dana berhasil dikoreksi.");
+      setFeedback({ jenis: "berhasil", pesan: "Persentase dan tanggal batas dana berhasil disimpan." });
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan koreksi."));
+      setFeedback({ jenis: "gagal", pesan: `Tanggal batas gagal disimpan: ${getErrMsg(e, "Terjadi kesalahan.")}` });
     } finally {
       setSaving(false);
     }
@@ -174,7 +188,7 @@ export default function StatusDanaScreen({
   async function simpanKeputusan() {
     if (!siklus) return;
     if (!alasanKeputusan.trim()) {
-      Alert.alert("Validasi", "Alasan keputusan wajib diisi.");
+      setFeedback({ jenis: "gagal", pesan: "Alasan keputusan wajib diisi." });
       return;
     }
 
@@ -183,9 +197,10 @@ export default function StatusDanaScreen({
       `Alasan: ${alasanKeputusan.trim()}`,
       async () => {
     setSaving(true);
+    setFeedback(null);
     try {
       const penggunaId = await getPenggunaId();
-      await supabase.from("penghentian").insert({
+      const { error } = await supabase.from("penghentian").insert({
         id: makeUuid(),
         siklus_id: siklus.id,
         tanggal: todayIso(),
@@ -193,11 +208,12 @@ export default function StatusDanaScreen({
         alasan: alasanKeputusan.trim(),
         dibuat_oleh: penggunaId,
       });
+      if (error) throw error;
 
       setShowKeputusan(false);
-      Alert.alert("Tercatat", "Keputusan telah dicatat.");
+      setFeedback({ jenis: "berhasil", pesan: "Keputusan berhasil dicatat." });
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat keputusan."));
+      setFeedback({ jenis: "gagal", pesan: `Keputusan gagal dicatat: ${getErrMsg(e, "Terjadi kesalahan.")}` });
     } finally {
       setSaving(false);
     }
@@ -229,6 +245,16 @@ export default function StatusDanaScreen({
       </TouchableOpacity>
 
       <Text style={styles.sectionTitle}>Status Dana (MoU 4)</Text>
+      {!showKoreksi && !showKeputusan && feedback ? (
+        <View
+          accessibilityRole="alert"
+          style={[styles.feedback, feedback.jenis === "berhasil" ? styles.feedbackBerhasil : styles.feedbackGagal]}
+        >
+          <Text style={styles.feedbackText}>
+            {feedback.jenis === "berhasil" ? "✓ " : "⚠ "}{feedback.pesan}
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>Siklus aktif</Text>
@@ -265,6 +291,7 @@ export default function StatusDanaScreen({
           onPress={() => {
             setKoreksiPersen(persenBatas);
             setKoreksiTanggal(tanggalBatas);
+            setFeedback(null);
             setShowKoreksi(true);
           }}
         >
@@ -291,7 +318,10 @@ export default function StatusDanaScreen({
             </Text>
             <TouchableOpacity
               style={[styles.primaryBtn, { marginTop: 12, backgroundColor: "#C62828" }]}
-              onPress={() => setShowKeputusan(true)}
+              onPress={() => {
+                setFeedback(null);
+                setShowKeputusan(true);
+              }}
             >
               <Text style={styles.primaryBtnText}>Ambil Keputusan</Text>
             </TouchableOpacity>
@@ -308,19 +338,35 @@ export default function StatusDanaScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Koreksi Batas Dana</Text>
-            <Text style={styles.label}>Persentase target (%)</Text>
+            {feedback ? (
+              <View
+                accessibilityRole="alert"
+                style={[styles.feedback, feedback.jenis === "berhasil" ? styles.feedbackBerhasil : styles.feedbackGagal]}
+              >
+                <Text style={styles.feedbackText}>
+                  {feedback.jenis === "berhasil" ? "✓ " : "⚠ "}{feedback.pesan}
+                </Text>
+              </View>
+            ) : null}
+            <Text style={styles.label}>Persentase target minimum (%)</Text>
             <TextInput
               style={styles.input}
               value={koreksiPersen}
-              onChangeText={(t) => setKoreksiPersen(formatInputRibuan(t))}
+              onChangeText={(value) => {
+                setKoreksiPersen(formatPersenInput(value));
+                setFeedback(null);
+              }}
               placeholder="Contoh: 75"
-              keyboardType="numeric"
+              keyboardType="decimal-pad"
             />
             <Text style={styles.label}>Tanggal batas setoran</Text>
             <TextInput
               style={styles.input}
               value={koreksiTanggal}
-              onChangeText={setKoreksiTanggal}
+              onChangeText={(value) => {
+                setKoreksiTanggal(value);
+                setFeedback(null);
+              }}
               placeholder="YYYY-MM-DD"
             />
             <View style={styles.rowBtns}>
@@ -347,6 +393,16 @@ export default function StatusDanaScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Keputusan Dana Kurang</Text>
+            {feedback ? (
+              <View
+                accessibilityRole="alert"
+                style={[styles.feedback, feedback.jenis === "berhasil" ? styles.feedbackBerhasil : styles.feedbackGagal]}
+              >
+                <Text style={styles.feedbackText}>
+                  {feedback.jenis === "berhasil" ? "✓ " : "⚠ "}{feedback.pesan}
+                </Text>
+              </View>
+            ) : null}
             <Text style={styles.muted}>
               Dana belum mencapai target minimal. Ambil keputusan sesuai MoU 4.
             </Text>
@@ -418,6 +474,15 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between" },
   col: { flex: 1 },
   statusTitle: { fontSize: 16, fontWeight: "700", marginBottom: 8 },
+  feedback: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 12,
+    marginVertical: 6,
+  },
+  feedbackBerhasil: { backgroundColor: "#E8F5E9", borderColor: "#2E7D32" },
+  feedbackGagal: { backgroundColor: "#FFEBEE", borderColor: "#C62828" },
+  feedbackText: { color: "#212121", fontSize: 15, fontWeight: "600" },
   primaryBtn: {
     minHeight: 48,
     backgroundColor: "#2E7D32",

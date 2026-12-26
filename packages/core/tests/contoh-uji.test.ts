@@ -21,7 +21,9 @@ import {
   hitungNotaPembelianProporsional,
   hitungRingkasanPanen,
   hitungTargetPanenKg,
+  hitungBadgePanen,
   hitungPangsaKategori,
+  hitungPosisiLabaInvestor,
   hitungNilaiStokAkhir,
   hitungAlokasiStokAkhir,
 } from "../src/index.ts";
@@ -91,10 +93,13 @@ describe("Rumus modal, porsi, dan status dana (MoU Pasal 3, 4, 15)", () => {
     assert.equal(sesudah.porsiBps, 1378);
   });
 
-  it("mengecek status dana minimum 75%", () => {
+  it("mengecek status dana dengan ambang default 75% maupun ambang khusus", () => {
     assert.equal(cekStatusDana(10_300_000, 10_300_000).status, "penuh");
-    assert.equal(cekStatusDana(10_300_000, 7_725_000).status, "cukup_75");
-    assert.equal(cekStatusDana(10_300_000, 7_724_999).status, "di_bawah_75");
+    assert.equal(cekStatusDana(10_300_000, 7_725_000).status, "cukup_minimum");
+    assert.equal(cekStatusDana(10_300_000, 7_724_999).status, "di_bawah_minimum");
+    assert.equal(cekStatusDana(10_000_000, 6_000_000, 6_000).status, "cukup_minimum");
+    assert.equal(cekStatusDana(10_000_000, 5_999_999, 6_000).status, "di_bawah_minimum");
+    assert.throws(() => cekStatusDana(10_000_000, 5_000_000, 0), /antara 100 dan 10000/);
   });
 });
 
@@ -171,6 +176,35 @@ describe("Rumus operasional: pembelian, stok, dan petikan", () => {
     assert.equal(hitungTargetPanenKg(0, 80_000), null);
     assert.equal(hitungTargetPanenKg(1_000_000, 0), null);
     assert.equal(hitungRingkasanPanen([], 10_000_000).totalKg, 0);
+  });
+
+  it("memunculkan badge panen setelah interval dari petikan terakhir, bukan sebelum panen pertama", () => {
+    assert.equal(hitungBadgePanen(null, 5, "2026-12-26"), null);
+    assert.equal(hitungBadgePanen("2026-12-21", 5, "2026-12-25"), null);
+    assert.equal(hitungBadgePanen("2026-12-21", 5, "2026-12-26"), 1);
+    assert.equal(hitungBadgePanen("2026-12-21", 5, "2026-12-29"), 3);
+  });
+
+  it("menghitung sisa hak laba dari rekap berjalan atau alokasi final penutupan", () => {
+    assert.deepEqual(
+      hitungPosisiLabaInvestor({
+        hakLabaBerjalan: 1_200_000,
+        dibayarLabaBerjalan: 400_000,
+      }),
+      { hakLaba: 1_200_000, dibayarLaba: 400_000, sisaLaba: 800_000 },
+    );
+    assert.deepEqual(
+      hitungPosisiLabaInvestor({
+        hakLabaBerjalan: 1_200_000,
+        dibayarLabaBerjalan: 400_000,
+        penutupan: {
+          hakLaba: 4_000_000,
+          dibayarSebelumPenutupan: 500_000,
+          dibayarSetelahPenutupan: 1_000_000,
+        },
+      }),
+      { hakLaba: 4_000_000, dibayarLaba: 1_500_000, sisaLaba: 2_500_000 },
+    );
   });
 
   it("menghitung pangsa kategori dalam basis 10.000", () => {

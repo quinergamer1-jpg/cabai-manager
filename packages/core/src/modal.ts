@@ -112,7 +112,8 @@ export function hitungPorsiPihak(input: InputModalPorsi): HasilPorsi {
 
 /**
  * Status dana (MoU Pasal 4):
- * - Minimal 75% dari kebutuhan dana tunai per 7 Feb 2027.
+ * - Ambang default 75% dari kebutuhan dana tunai per 7 Feb 2027.
+ * - Ambang dapat ditetapkan per siklus dalam basis 10.000.
  */
 export function cekStatusDana(
   kebutuhanTunai: number,
@@ -121,6 +122,10 @@ export function cekStatusDana(
 ): StatusDana {
   assertIntegerRupiah(kebutuhanTunai, "kebutuhanTunai");
   assertIntegerRupiah(terkumpul, "terkumpul");
+  assertIntegerRupiah(persenMinimumBps, "persenMinimumBps");
+  if (persenMinimumBps < 100 || persenMinimumBps > BASIS_PERSEN) {
+    throw new Error("persenMinimumBps harus antara 100 dan 10000");
+  }
 
   const batasMinimum = Math.round((kebutuhanTunai * persenMinimumBps) / BASIS_PERSEN);
   const persenTerkumpulBps =
@@ -130,9 +135,9 @@ export function cekStatusDana(
   if (terkumpul >= kebutuhanTunai) {
     status = "penuh";
   } else if (terkumpul >= batasMinimum) {
-    status = "cukup_75";
+    status = "cukup_minimum";
   } else {
-    status = "di_bawah_75";
+    status = "di_bawah_minimum";
   }
 
   return {
@@ -141,6 +146,7 @@ export function cekStatusDana(
     terkumpul,
     memenuhiMinimum: terkumpul >= batasMinimum,
     persenTerkumpulBps,
+    persenMinimumBps,
     status,
   };
 }

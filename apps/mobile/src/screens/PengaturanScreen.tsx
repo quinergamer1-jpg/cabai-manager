@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   StyleSheet,
   Text,
   TextInput,
@@ -17,6 +16,7 @@ import { konfirmasiSimpan } from "../lib/konfirmasi";
 export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ jenis: "berhasil" | "gagal"; pesan: string } | null>(null);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [pctCadangan, setPctCadangan] = useState("70");
   const [batasCadanganStr, setBatasCadanganStr] = useState("1.000.000");
@@ -26,6 +26,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
   const [jadwalSemprotDarurat, setJadwalSemprotDarurat] = useState("3");
   const [jadwalSemprotNutrisi, setJadwalSemprotNutrisi] = useState("10");
   const [jadwalPupukSusulan, setJadwalPupukSusulan] = useState("7");
+  const [jadwalPetik, setJadwalPetik] = useState("5");
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -38,8 +39,9 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         jadwal_semprot_darurat_hari: number | null;
         jadwal_semprot_nutrisi_hari: number | null;
         jadwal_pupuk_susulan_hari: number | null;
+        jadwal_petik_hari: number;
       }>(
-        "id, pct_cadangan, batas_cadangan, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari",
+        "id, pct_cadangan, batas_cadangan, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari",
       );
       if (s) {
         setSiklusId(s.id);
@@ -49,9 +51,10 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         setJadwalSemprotDarurat(s.jadwal_semprot_darurat_hari ? String(s.jadwal_semprot_darurat_hari) : "3");
         setJadwalSemprotNutrisi(s.jadwal_semprot_nutrisi_hari ? String(s.jadwal_semprot_nutrisi_hari) : "10");
         setJadwalPupukSusulan(s.jadwal_pupuk_susulan_hari ? String(s.jadwal_pupuk_susulan_hari) : "7");
+        setJadwalPetik(String(s.jadwal_petik_hari ?? 5));
       }
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal memuat pengaturan."));
+      setFeedback({ jenis: "gagal", pesan: `Gagal memuat pengaturan: ${getErrMsg(e, "Terjadi kesalahan.")}` });
     } finally {
       setLoading(false);
     }
@@ -65,15 +68,21 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
     if (!siklusId) return;
     const pct = Number(pctCadangan.replace(/\D/g, ""));
     const batas = Number(batasCadanganStr.replace(/\D/g, ""));
+    const intervalPetik = Number(jadwalPetik);
     if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
-      Alert.alert("Validasi", "Persentase cadangan harus 0–100%.");
+      setFeedback({ jenis: "gagal", pesan: "Persentase cadangan harus 0–100%." });
+      return;
+    }
+    if (!Number.isInteger(intervalPetik) || intervalPetik < 1) {
+      setFeedback({ jenis: "gagal", pesan: "Jadwal panen harus berupa jumlah hari bulat minimal 1." });
       return;
     }
     konfirmasiSimpan(
       "Simpan Pengaturan Siklus",
-      `Dana cadangan: ${pct}% (maks ${formatRupiah(batas)})\nJadwal: kocor ${jadwalKocor || "7"}h · semprot darurat ${jadwalSemprotDarurat || "3"}h · semprot nutrisi ${jadwalSemprotNutrisi || "10"}h · pupuk susulan ${jadwalPupukSusulan || "7"}h`,
+      `Dana cadangan: ${pct}% (maks ${formatRupiah(batas)})\nJadwal: kocor ${jadwalKocor || "7"}h · semprot darurat ${jadwalSemprotDarurat || "3"}h · semprot nutrisi ${jadwalSemprotNutrisi || "10"}h · pupuk susulan ${jadwalPupukSusulan || "7"}h · panen ${intervalPetik}h`,
       async () => {
         setSaving(true);
+        setFeedback(null);
         try {
       const { error } = await supabase
         .from("siklus")
@@ -84,12 +93,13 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           jadwal_semprot_darurat_hari: Number(jadwalSemprotDarurat) > 0 ? Number(jadwalSemprotDarurat) : null,
           jadwal_semprot_nutrisi_hari: Number(jadwalSemprotNutrisi) > 0 ? Number(jadwalSemprotNutrisi) : null,
           jadwal_pupuk_susulan_hari: Number(jadwalPupukSusulan) > 0 ? Number(jadwalPupukSusulan) : null,
+          jadwal_petik_hari: intervalPetik,
         })
         .eq("id", siklusId);
       if (error) throw error;
-          Alert.alert("Berhasil", "Pengaturan siklus diperbarui.");
+          setFeedback({ jenis: "berhasil", pesan: "Pengaturan siklus berhasil disimpan." });
         } catch (e) {
-          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengaturan."));
+          setFeedback({ jenis: "gagal", pesan: `Pengaturan gagal disimpan: ${getErrMsg(e, "Terjadi kesalahan.")}` });
         } finally {
           setSaving(false);
         }
@@ -103,6 +113,16 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
       </TouchableOpacity>
       <Text style={styles.sectionTitle}>Pengaturan Siklus</Text>
+      {feedback ? (
+        <View
+          accessibilityRole="alert"
+          style={[styles.feedback, feedback.jenis === "berhasil" ? styles.feedbackBerhasil : styles.feedbackGagal]}
+        >
+          <Text style={styles.feedbackText}>
+            {feedback.jenis === "berhasil" ? "✓ " : "⚠ "}{feedback.pesan}
+          </Text>
+        </View>
+      ) : null}
 
       {loading ? (
         <ActivityIndicator size="large" color="#1B5E20" />
@@ -116,14 +136,20 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           <TextInput
             style={styles.input}
             value={pctCadangan}
-            onChangeText={setPctCadangan}
+            onChangeText={(value) => {
+              setPctCadangan(value);
+              setFeedback(null);
+            }}
             keyboardType="numeric"
           />
           <Text style={styles.label}>Batas maksimal dana pemeliharaan (Rp)</Text>
           <TextInput
             style={styles.input}
             value={batasCadanganStr}
-            onChangeText={(t) => setBatasCadanganStr(formatInputRibuan(t))}
+            onChangeText={(t) => {
+              setBatasCadanganStr(formatInputRibuan(t));
+              setFeedback(null);
+            }}
             keyboardType="numeric"
           />
           <Text style={styles.muted}>
@@ -139,7 +165,10 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           <TextInput
             style={styles.input}
             value={jadwalKocor}
-            onChangeText={setJadwalKocor}
+            onChangeText={(value) => {
+              setJadwalKocor(value);
+              setFeedback(null);
+            }}
             keyboardType="numeric"
             placeholder="Contoh: 7"
           />
@@ -149,7 +178,10 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           <TextInput
             style={styles.input}
             value={jadwalSemprotDarurat}
-            onChangeText={setJadwalSemprotDarurat}
+            onChangeText={(value) => {
+              setJadwalSemprotDarurat(value);
+              setFeedback(null);
+            }}
             keyboardType="numeric"
             placeholder="Contoh: 3"
           />
@@ -159,7 +191,10 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           <TextInput
             style={styles.input}
             value={jadwalSemprotNutrisi}
-            onChangeText={setJadwalSemprotNutrisi}
+            onChangeText={(value) => {
+              setJadwalSemprotNutrisi(value);
+              setFeedback(null);
+            }}
             keyboardType="numeric"
             placeholder="Contoh: 10"
           />
@@ -169,11 +204,29 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           <TextInput
             style={styles.input}
             value={jadwalPupukSusulan}
-            onChangeText={setJadwalPupukSusulan}
+            onChangeText={(value) => {
+              setJadwalPupukSusulan(value);
+              setFeedback(null);
+            }}
             keyboardType="numeric"
             placeholder="Contoh: 7"
           />
           <Text style={styles.muted}>Setiap {jadwalPupukSusulan} hari (default: 7)</Text>
+
+          <Text style={styles.label}>Panen / Petik (hari sejak petikan terakhir)</Text>
+          <TextInput
+            style={styles.input}
+            value={jadwalPetik}
+            onChangeText={(value) => {
+              setJadwalPetik(value);
+              setFeedback(null);
+            }}
+            keyboardType="numeric"
+            placeholder="Contoh: 5"
+          />
+          <Text style={styles.muted}>
+            Setiap {jadwalPetik || "5"} hari (default: 5). Pengingat mulai setelah petikan pertama tercatat.
+          </Text>
 
           <TouchableOpacity
             style={[styles.primaryBtn, { marginTop: 14 }]}
@@ -209,6 +262,15 @@ const styles = StyleSheet.create({
   },
   label: { fontSize: 14, color: "#616161", marginTop: 6 },
   muted: { fontSize: 13, color: "#757575", marginTop: 4 },
+  feedback: {
+    borderRadius: 10,
+    borderWidth: 1,
+    padding: 12,
+    marginVertical: 6,
+  },
+  feedbackBerhasil: { backgroundColor: "#E8F5E9", borderColor: "#2E7D32" },
+  feedbackGagal: { backgroundColor: "#FFEBEE", borderColor: "#C62828" },
+  feedbackText: { color: "#212121", fontSize: 15, fontWeight: "600" },
   input: {
     minHeight: 48,
     borderWidth: 1,

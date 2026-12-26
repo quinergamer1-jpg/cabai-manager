@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import {
   hitungKeluarCadangan,
+  hitungBadgePanen,
   hitungOmzetPetikan,
   hitungNotaPembelianProporsional,
   hitungRincianPengeluaranOps,
@@ -75,6 +76,7 @@ interface PetikanRow {
   pembeli: string | null;
   petak_id: string | null;
   petak_nama: string | null;
+  periode_id?: string | null;
 }
 
 interface PetikanGradeRow {
@@ -149,7 +151,8 @@ export default function CatatScreen({
     kocor: number | null;
     semprotNutrisi: number | null;
     pupukSusulan: number | null;
-  }>({ kocor: null, semprotNutrisi: null, pupukSusulan: null });
+    petik: number | null;
+  }>({ kocor: null, semprotNutrisi: null, pupukSusulan: null, petik: 5 });
   const [terakhirApp, setTerakhirApp] = useState<Record<string, string>>({});
 
   const [mode, setMode] = useState<ModeForm>(null);
@@ -298,9 +301,10 @@ export default function CatatScreen({
         jadwal_kocor_hari: number | null;
         jadwal_semprot_nutrisi_hari: number | null;
         jadwal_pupuk_susulan_hari: number | null;
+        jadwal_petik_hari: number;
       } | null = null;
       const KOL_SIKLUS_JADWAL =
-        "id, nama, tanggal_mulai, jadwal_kocor_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari";
+        "id, nama, tanggal_mulai, jadwal_kocor_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari";
       if (siklusIdProp) {
         const { data: siklusList } = await supabase
           .from("siklus")
@@ -318,6 +322,7 @@ export default function CatatScreen({
           jadwal_kocor_hari: number | null;
           jadwal_semprot_nutrisi_hari: number | null;
           jadwal_pupuk_susulan_hari: number | null;
+          jadwal_petik_hari: number;
         }>(KOL_SIKLUS_JADWAL);
       }
       const aktifId = aktif?.id ?? null;
@@ -329,6 +334,7 @@ export default function CatatScreen({
         kocor: aktif?.jadwal_kocor_hari ?? null,
         semprotNutrisi: aktif?.jadwal_semprot_nutrisi_hari ?? null,
         pupukSusulan: aktif?.jadwal_pupuk_susulan_hari ?? null,
+        petik: aktif?.jadwal_petik_hari ?? 5,
       });
 
       const { data: prodData, error: errP } = await supabase
@@ -347,7 +353,7 @@ export default function CatatScreen({
           supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
           supabase
             .from("petikan")
-            .select("id, tanggal, kg, grade, harga_per_kg, omzet, pembeli, petak_id, petak:petak_id(nama)")
+            .select("id, tanggal, kg, grade, harga_per_kg, omzet, pembeli, petak_id, periode_id, petak:petak_id(nama)")
             .eq("siklus_id", aktifId)
             .order("tanggal", { ascending: false })
             .limit(10),
@@ -408,6 +414,7 @@ export default function CatatScreen({
           pembeli: p.pembeli,
           petak_id: p.petak_id,
           petak_nama: (p.petak as { nama: string } | null)?.nama ?? null,
+          periode_id: p.periode_id ?? null,
         })),
       );
       const terbayarMap: Record<string, number> = {};
@@ -471,12 +478,18 @@ export default function CatatScreen({
     cekJadwal("semprot", "semprot", jadwal.semprotNutrisi);
     cekJadwal("kocor", "kocor", jadwal.kocor);
     cekJadwal("pupuk", "pupuk_susulan", jadwal.pupukSusulan);
+    const badgePetik = hitungBadgePanen(
+      petikanList[0]?.tanggal ?? null,
+      jadwal.petik,
+      todayIso(),
+    );
+    if (badgePetik !== null) b["petik"] = badgePetik;
     const menipis = produkList.filter(
       (p) => p.stok_min != null && (stokMap[p.id] ?? 0) <= Number(p.stok_min),
     ).length;
     if (menipis > 0) b["beli"] = menipis;
     return b;
-  }, [tanggalTanam, terakhirApp, jadwal, produkList, stokMap]);
+  }, [tanggalTanam, terakhirApp, jadwal, petikanList, produkList, stokMap]);
 
   async function simpanProdukBaru() {
     const nama = produkBaruNama.trim();
@@ -1972,6 +1985,11 @@ export default function CatatScreen({
           }
         >
           <Text style={[styles.menuCardText, { color: "#BF360C" }]}>Petik / Panen</Text>
+          {badgeMenu.petik ? (
+            <View style={styles.badgeKetinggalan}>
+              <Text style={styles.badgeKetinggalanText}>{badgeMenu.petik}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
@@ -2113,6 +2131,16 @@ export default function CatatScreen({
             <Text style={styles.muted}>
               {pt.tanggal} · Omzet {formatRupiah(Number(pt.omzet))}
               {pt.pembeli ? ` · ${pt.pembeli}` : ""}
+            </Text>
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: "700",
+                marginTop: 2,
+                color: pt.periode_id ? "#1B5E20" : "#E65100",
+              }}
+            >
+              {pt.periode_id ? "✓ Sudah direkap" : "◷ Belum direkap"}
             </Text>
           </View>
         ))

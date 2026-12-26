@@ -21,6 +21,31 @@ export interface RingkasanPanen {
 }
 
 /**
+ * Hari keterlambatan jadwal panen sejak petikan terakhir.
+ * Tidak menghasilkan badge sebelum panen pertama atau sebelum interval tercapai.
+ */
+export function hitungBadgePanen(
+  tanggalPetikTerakhir: string | null,
+  intervalHari: number | null,
+  tanggalHariIni: string,
+): number | null {
+  if (!tanggalPetikTerakhir || !Number.isInteger(intervalHari) || !intervalHari || intervalHari < 1) {
+    return null;
+  }
+
+  const toUtcDay = (tanggal: string) => {
+    const waktu = Date.parse(`${tanggal.slice(0, 10)}T00:00:00Z`);
+    return Number.isNaN(waktu) ? null : waktu;
+  };
+  const waktuTerakhir = toUtcDay(tanggalPetikTerakhir);
+  const waktuHariIni = toUtcDay(tanggalHariIni);
+  if (waktuTerakhir === null || waktuHariIni === null || waktuHariIni < waktuTerakhir) return null;
+
+  const hariSejakPetik = Math.floor((waktuHariIni - waktuTerakhir) / 86_400_000);
+  return hariSejakPetik >= intervalHari ? Math.max(1, hariSejakPetik - intervalHari) : null;
+}
+
+/**
  * Ringkasan panen terhadap kebutuhan modal siklus.
  * modalKebutuhan = nilai modal yang diinput saat siklus dibuat
  * (kewajiban pengembalian pengelola), bukan pemakaian aktual.
