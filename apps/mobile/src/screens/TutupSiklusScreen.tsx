@@ -20,6 +20,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { cetakLaporanTutupSiklus } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid } from "../lib/utils";
+import { TtdMultiModal, renderBlokTtdHtml } from "../components/TtdMultiModal";
 
 interface RingkasanTutup {
   siklusId: string;
@@ -58,6 +59,12 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
   const [keputusanUpah, setKeputusanUpah] = useState<"bayar_kas" | "tetap_utang">("bayar_kas");
   const [keputusanTalangan, setKeputusanTalangan] = useState<"lunasi" | "tetap_utang">("lunasi");
   const [modePembagian, setModePembagian] = useState<"tiap_panen" | "akhir_siklus">("akhir_siklus");
+  const [ttdInvestor, setTtdInvestor] = useState<null | {
+    nama: string;
+    setoran: number;
+    porsiPct: number;
+    hakLaba: number;
+  }>(null);
   const [data, setData] = useState<RingkasanTutup | null>(null);
 
   const muatData = useCallback(async () => {
@@ -706,6 +713,51 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
               </TouchableOpacity>
             ))}
           </View>
+          {data.investorList.length > 0 && (
+            <View style={{ marginTop: 10, gap: 6 }}>
+              <Text style={styles.label}>Rincian & Kuitansi per Investor</Text>
+              {data.investorList.map((inv) => {
+                const totalSetoranInv = data.investorList.reduce((a, b) => a + b.setoran, 0);
+                const porsi = totalSetoranInv > 0 ? inv.setoran / totalSetoranInv : 0;
+                const porsiPct = Math.round(porsi * 10000) / 100;
+                const hakLaba = Math.round(bagianPemilik40 * porsi);
+                return (
+                  <View
+                    key={inv.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 8,
+                      borderWidth: 1,
+                      borderColor: "#E0E0E0",
+                      backgroundColor: "#F9FAFB",
+                    }}
+                  >
+                    <Text style={{ fontWeight: "700", color: "#1B4332" }}>
+                      {inv.nama} ({porsiPct}%)
+                    </Text>
+                    <Text style={styles.muted}>
+                      Modal disetor: {formatRupiah(inv.setoran)} · Hak laba (40%): {formatRupiah(hakLaba)}
+                    </Text>
+                    <TouchableOpacity
+                      style={[styles.cancelBtn, { marginTop: 6, minHeight: 36 }]}
+                      onPress={() =>
+                        setTtdInvestor({
+                          nama: inv.nama,
+                          setoran: inv.setoran,
+                          porsiPct,
+                          hakLaba,
+                        })
+                      }
+                    >
+                      <Text style={[styles.cancelBtnText, { fontSize: 13 }]}>
+                        TTD & Cetak Kuitansi
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+            </View>
+          )}
           <TouchableOpacity
             style={[styles.cancelBtn, { marginTop: 8 }]}
             onPress={() =>
@@ -801,6 +853,46 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           </TouchableOpacity>
         )}
       </View>
+      <TtdMultiModal
+        visible={ttdInvestor !== null}
+        judul="Kuitansi Pengembalian Modal & Bagi Hasil"
+        ringkasan={
+          ttdInvestor
+            ? [
+                `Siklus: ${data.siklusNama}`,
+                `Investor: ${ttdInvestor.nama} (${ttdInvestor.porsiPct}%)`,
+                `Modal Disetor: ${formatRupiah(ttdInvestor.setoran)}`,
+                `Hak Laba (40%): ${formatRupiah(ttdInvestor.hakLaba)}`,
+                `Mode Pembagian: ${modePembagian === "tiap_panen" ? "Bagi Tiap Panen" : "Akumulasi Akhir Siklus"}`,
+              ]
+            : []
+        }
+        pihakList={[
+          { peran: "Pengelola", nama: "Pengelola" },
+          { peran: "Investor", nama: ttdInvestor?.nama ?? "Investor" },
+        ]}
+        onClose={() => setTtdInvestor(null)}
+        onCetak={(hasilTtd) => {
+          if (ttdInvestor && typeof window !== "undefined") {
+            const win = window.open("", "_blank");
+            if (win) {
+              win.document.write(
+                `<html><head><title>Kuitansi Investor - ${ttdInvestor.nama}</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}</style></head><body>` +
+                  `<h2>KUITANSI PENGEMBALIAN MODAL & BAGI HASIL</h2>` +
+                  `<p><b>Siklus:</b> ${data.siklusNama}</p>` +
+                  `<p><b>Investor:</b> ${ttdInvestor.nama} (${ttdInvestor.porsiPct}%)</p>` +
+                  `<p><b>Modal Disetor:</b> ${formatRupiah(ttdInvestor.setoran)}</p>` +
+                  `<p><b>Hak Laba Bersih (40%):</b> ${formatRupiah(ttdInvestor.hakLaba)}</p>` +
+                  `<p><b>Mode Pembagian:</b> ${modePembagian === "tiap_panen" ? "Bagi Tiap Panen" : "Akumulasi Akhir Siklus"}</p>` +
+                  renderBlokTtdHtml(hasilTtd) +
+                  `<script>window.print();</script></body></html>`,
+              );
+              win.document.close();
+            }
+          }
+          setTtdInvestor(null);
+        }}
+      />
     </View>
   );
 }
