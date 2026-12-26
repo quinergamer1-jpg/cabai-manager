@@ -338,44 +338,77 @@ export default function App() {
 
         {tab === "lainnya" && subLainnya === null && (
           <View style={styles.stack}>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("status_dana")}>
-              <Text style={styles.menuCardText}>Status Dana (MoU 4)</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("akun_dana")}>
-              <Text style={styles.menuCardText}>Akun Dana & Saldo Kas</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("grafik")}>
-              <Text style={styles.menuCardText}>Grafik Harga Jual</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("utang_piutang")}>
-              <Text style={styles.menuCardText}>Utang & Piutang</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("petak")}>
-              <Text style={styles.menuCardText}>Petak / Lahan</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("pekerja")}>
-              <Text style={styles.menuCardText}>Pekerja & Absensi</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("tutup_siklus")}>
-              <Text style={styles.menuCardText}>Tutup siklus</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("penutupan_bayar")}>
-              <Text style={styles.menuCardText}>Pembayaran Penutupan Investor</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("khusus")}>
-              <Text style={styles.menuCardText}>Talangan & Kondisi Khusus</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("pengaturan")}>
-              <Text style={styles.menuCardText}>Pengaturan</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuCard} onPress={() => setSubLainnya("log")}>
-              <Text style={styles.menuCardText}>Log Audit & Ekspor CSV</Text>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#1565C0", backgroundColor: "#E3F2FD" }]}
+              onPress={() => setSubLainnya("status_dana")}
+            >
+              <Text style={[styles.menuCardText, { color: "#0D47A1" }]}>Status Dana (MoU 4)</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderColor: "#C62828" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#00695C", backgroundColor: "#E0F2F1" }]}
+              onPress={() => setSubLainnya("akun_dana")}
+            >
+              <Text style={[styles.menuCardText, { color: "#004D40" }]}>Akun Dana & Saldo Kas</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#283593", backgroundColor: "#E8EAF6" }]}
+              onPress={() => setSubLainnya("grafik")}
+            >
+              <Text style={[styles.menuCardText, { color: "#1A237E" }]}>Grafik Harga Jual</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#E65100", backgroundColor: "#FFF3E0" }]}
+              onPress={() => setSubLainnya("utang_piutang")}
+            >
+              <Text style={[styles.menuCardText, { color: "#BF360C" }]}>Utang & Piutang</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
+              onPress={() => setSubLainnya("petak")}
+            >
+              <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Petak / Lahan</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#00838F", backgroundColor: "#E0F7FA" }]}
+              onPress={() => setSubLainnya("pekerja")}
+            >
+              <Text style={[styles.menuCardText, { color: "#006064" }]}>Pekerja & Absensi</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#AD1457", backgroundColor: "#FCE4EC" }]}
+              onPress={() => setSubLainnya("tutup_siklus")}
+            >
+              <Text style={[styles.menuCardText, { color: "#880E4F" }]}>Tutup Siklus</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
+              onPress={() => setSubLainnya("penutupan_bayar")}
+            >
+              <Text style={[styles.menuCardText, { color: "#4A148C" }]}>Pembayaran Penutupan Investor</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#EF6C00", backgroundColor: "#FFF8E1" }]}
+              onPress={() => setSubLainnya("khusus")}
+            >
+              <Text style={[styles.menuCardText, { color: "#E65100" }]}>Talangan & Kondisi Khusus</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#455A64", backgroundColor: "#ECEFF1" }]}
+              onPress={() => setSubLainnya("pengaturan")}
+            >
+              <Text style={[styles.menuCardText, { color: "#263238" }]}>Pengaturan</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#4E342E", backgroundColor: "#EFEBE9" }]}
+              onPress={() => setSubLainnya("log")}
+            >
+              <Text style={[styles.menuCardText, { color: "#3E2723" }]}>Log Audit & Ekspor CSV</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#C62828", backgroundColor: "#FFEBEE" }]}
               onPress={() => supabase.auth.signOut()}
             >
-              <Text style={[styles.menuCardText, { color: "#C62828" }]}>Keluar</Text>
+              <Text style={[styles.menuCardText, { color: "#B71C1C" }]}>Keluar</Text>
             </TouchableOpacity>
           </View>
         )}
