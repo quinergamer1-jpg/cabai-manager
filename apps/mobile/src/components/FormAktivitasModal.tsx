@@ -551,28 +551,30 @@ export function FormAktivitasModal({
                   onChangeText={setCariPekerja}
                   placeholder="Cari nama pekerja (aman untuk 100+ orang)..."
                 />
-                <View style={styles.chipRow}>
-                  {pekerjaList
-                    .filter((p) => p.nama.toLowerCase().includes(cariPekerja.trim().toLowerCase()))
-                    .map((p) => {
-                      const aktif = pekerjaIds.includes(p.id);
-                      return (
-                        <TouchableOpacity
-                          key={p.id}
-                          style={[styles.chip, aktif && styles.chipActive]}
-                          onPress={() =>
-                            setPekerjaIds((prev) =>
-                              aktif ? prev.filter((id) => id !== p.id) : [...prev, p.id],
-                            )
-                          }
-                        >
-                          <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
-                            {p.nama}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                </View>
+                <ScrollView style={{ maxHeight: 160 }} nestedScrollEnabled>
+                  <View style={styles.chipRow}>
+                    {pekerjaList
+                      .filter((p) => p.nama.toLowerCase().includes(cariPekerja.trim().toLowerCase()))
+                      .map((p) => {
+                        const aktif = pekerjaIds.includes(p.id);
+                        return (
+                          <TouchableOpacity
+                            key={p.id}
+                            style={[styles.chip, aktif && styles.chipActive]}
+                            onPress={() =>
+                              setPekerjaIds((prev) =>
+                                aktif ? prev.filter((id) => id !== p.id) : [...prev, p.id],
+                              )
+                            }
+                          >
+                            <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                              {p.nama}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                  </View>
+                </ScrollView>
 
                 <Text style={styles.label}>Lama Kerja (hari, default 0.5 pagi–siang)</Text>
                 <TextInput
