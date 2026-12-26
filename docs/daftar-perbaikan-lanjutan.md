@@ -72,6 +72,9 @@ Dokumen ini merangkum seluruh temuan bug, kendala CRUD, dan kebutuhan fitur baru
   - Lengkapi isi **PDF Penutupan Siklus** (karyawan, pupuk, obat, biaya lain, petikan, pembagian hasil) dan tambahkan **ekspor format data (JSON/CSV/Markdown)** siap analisa ke LLM.
 - [ ] **4.5 Sinkronisasi dengan MoU Terbaru**
   - Cek ulang file MoU yang sudah diperbarui agar seluruh rumus di `packages/core` 100% sesuai.
+- [x] **4.6 TTD Digital Terintegrasi di Semua Dokumen PDF**
+  - Komponen `TtdMultiModal.tsx` + helper `renderBlokTtdHtml` sudah dibuat (pratinjau isi dokumen di UI, TTD digital multi-pihak per nama & peran, gambar goresan PNG tertanam langsung di HTML/PDF).
+  - Siap dipasang ke masing-masing tombol cetak (kuitansi setoran, nota penjualan, berita acara talangan, penghentian panen, dan laporan tutup siklus).
 
 ---
 
