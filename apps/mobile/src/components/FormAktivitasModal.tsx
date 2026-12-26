@@ -127,6 +127,17 @@ export function FormAktivitasModal({
   const [saving, setSaving] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
 
+  const rekeningList = useMemo(
+    () =>
+      akunList.filter(
+        (a) =>
+          (a.jenis as string) !== "tunai" &&
+          (a.jenis as string) !== "kas" &&
+          !a.nama.toLowerCase().includes("tunai"),
+      ),
+    [akunList],
+  );
+
   const volumeAir = useMemo(() => {
     const t = Number(jmlTangki.replace(",", ".") || "0");
     return Number.isFinite(t) && t > 0 ? Math.round(t * ukuranTangki) : 0;
@@ -604,7 +615,7 @@ export function FormAktivitasModal({
 
                 <Text style={styles.label}>Metode Bayar Pekerja</Text>
                 <View style={styles.chipRow}>
-                  {(akunList.some((a) => a.jenis !== "tunai")
+                  {(akunList.some((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas" && !a.nama.toLowerCase().includes("tunai"))
                     ? (["hutang", "tunai", "transfer", "cadangan"] as const)
                     : (["hutang", "tunai", "cadangan"] as const)
                   ).map((m) => (
@@ -621,7 +632,7 @@ export function FormAktivitasModal({
                 </View>
                 {metodePekerja === "transfer" && (
                   <View style={styles.chipRow}>
-                    {akunList.filter((a) => a.jenis !== "tunai").length === 0 ? (
+                    {akunList.filter((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas" && !a.nama.toLowerCase().includes("tunai")).length === 0 ? (
                       <Text style={{ fontSize: 12, color: "#C62828" }}>
                         Belum ada rekening/e-wallet terdaftar di Akun Dana.
                       </Text>
@@ -674,7 +685,7 @@ export function FormAktivitasModal({
                       keyboardType="numeric"
                     />
                     <View style={styles.chipRow}>
-                      {(akunList.some((a) => a.jenis !== "tunai")
+                      {(akunList.some((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas" && !a.nama.toLowerCase().includes("tunai"))
                         ? (["tunai", "transfer", "cadangan", "hutang"] as const)
                         : (["tunai", "cadangan", "hutang"] as const)
                       ).map((m) => (
@@ -691,7 +702,7 @@ export function FormAktivitasModal({
                     </View>
                     {item.met === "transfer" && (
                       <View style={styles.chipRow}>
-                        {akunList.filter((a) => a.jenis !== "tunai").length === 0 ? (
+                        {akunList.filter((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas" && !a.nama.toLowerCase().includes("tunai")).length === 0 ? (
                           <Text style={{ fontSize: 12, color: "#C62828" }}>
                             Belum ada rekening/e-wallet terdaftar di Akun Dana.
                           </Text>
