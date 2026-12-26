@@ -15,7 +15,7 @@ import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 type JenisAktivitas = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
-type MetodeBayar = "tunai" | "transfer" | "qris" | "cadangan" | "hutang";
+type MetodeBayar = "tunai" | "transfer" | "cadangan" | "hutang";
 
 export interface FormAktivitasModalProps {
   visible: boolean;
@@ -114,7 +114,7 @@ export function FormAktivitasModal({
   const [biayaKopi, setBiayaKopi] = useState("");
   const [metodeKopi, setMetodeKopi] = useState<MetodeBayar>("tunai");
   const [biayaRokok, setBiayaRokok] = useState("");
-  const [metodeRokok, setMetodeRokok] = useState<MetodeBayar>("qris");
+  const [metodeRokok, setMetodeRokok] = useState<MetodeBayar>("transfer");
   const [biayaMakan, setBiayaMakan] = useState("");
   const [metodeMakan, setMetodeMakan] = useState<MetodeBayar>("transfer");
   const [biayaBbm, setBiayaBbm] = useState("");
@@ -639,7 +639,7 @@ export function FormAktivitasModal({
                       keyboardType="numeric"
                     />
                     <View style={styles.chipRow}>
-                      {(["tunai", "transfer", "qris", "cadangan", "hutang"] as const).map((m) => (
+                      {(["tunai", "transfer", "cadangan", "hutang"] as const).map((m) => (
                         <TouchableOpacity
                           key={m}
                           style={[styles.chip, item.met === m && styles.chipActive]}
