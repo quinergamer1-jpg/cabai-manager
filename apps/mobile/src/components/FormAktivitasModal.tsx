@@ -1,0 +1,878 @@
+import React, { useMemo, useState } from "react";
+import {
+  Alert,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+
+type JenisAktivitas = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
+type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
+type MetodeBayar = "tunai" | "transfer" | "cadangan" | "hutang";
+
+export interface FormAktivitasModalProps {
+  visible: boolean;
+  siklusId: string;
+  jenis: JenisAktivitas;
+  hst: number | null;
+  totalTanaman?: number;
+  petakList: Array<{ id: string; nama: string }>;
+  produkList: Array<{
+    id: string;
+    nama: string;
+    satuan_default: string;
+    jenis: string;
+  }>;
+  stokMap: Record<string, number>;
+  hargaSatuanMap?: Record<string, number>;
+  pekerjaList: Array<{ id: string; nama: string; upah_default?: number }>;
+  onClose: () => void;
+  onBukaBeli: () => void;
+  onSaved: () => Promise<void> | void;
+}
+
+interface MixItem {
+  produkId: string;
+  nama: string;
+  satuan: string;
+  jumlahHabis: number;
+  estimasiBiaya: number;
+}
+
+function CollapsibleHeader({
+  judul,
+  ringkasan,
+  terbuka,
+  onToggle,
+}: {
+  judul: string;
+  ringkasan?: string;
+  terbuka: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <TouchableOpacity style={styles.accHeader} onPress={onToggle}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.accTitle}>{judul}</Text>
+        {ringkasan ? <Text style={styles.accSub}>{ringkasan}</Text> : null}
+      </View>
+      <Text style={styles.accArrow}>{terbuka ? "▲ Tutup" : "▼ Buka"}</Text>
+    </TouchableOpacity>
+  );
+}
+
+export function FormAktivitasModal({
+  visible,
+  siklusId,
+  jenis,
+  hst,
+  totalTanaman = 0,
+  petakList,
+  produkList,
+  stokMap,
+  hargaSatuanMap = {},
+  pekerjaList,
+  onClose,
+  onBukaBeli,
+  onSaved,
+}: FormAktivitasModalProps) {
+  // Accordion state
+  const [bukaLapangan, setBukaLapangan] = useState(true);
+  const [bukaProduk, setBukaProduk] = useState(true);
+  const [bukaPekerja, setBukaPekerja] = useState(false);
+  const [bukaBiaya, setBukaBiaya] = useState(false);
+
+  // 1. Lapangan & Waktu
+  const [petakIds, setPetakIds] = useState<string[]>([]);
+  const [tujuan, setTujuan] = useState<"nutrisi" | "hama_penyakit">("nutrisi");
+  const [cuaca, setCuaca] = useState<Cuaca>("cerah");
+  const [catatan, setCatatan] = useState("");
+
+  // 2. Produk & Dosis (Mix)
+  const [ukuranTangki, setUkuranTangki] = useState<number>(16);
+  const [jmlTangki, setJmlTangki] = useState<string>("1");
+  const [cariProduk, setCariProduk] = useState("");
+  const [produkId, setProdukId] = useState<string>("");
+  const [dosisPerLiter, setDosisPerLiter] = useState("");
+  const [mixList, setMixList] = useState<MixItem[]>([]);
+
+  // 3. Pekerja & Biaya
+  const [cariPekerja, setCariPekerja] = useState("");
+  const [pekerjaIds, setPekerjaIds] = useState<string[]>([]);
+  const [lamaHari, setLamaHari] = useState("0.5");
+  const [upahMap, setUpahMap] = useState<Record<string, string>>({});
+  const [metodePekerja, setMetodePekerja] = useState<MetodeBayar>("hutang");
+
+  // 4. Biaya Lain
+  const [biayaKopi, setBiayaKopi] = useState("");
+  const [biayaRokok, setBiayaRokok] = useState("");
+  const [biayaMakan, setBiayaMakan] = useState("");
+  const [biayaBbm, setBiayaBbm] = useState("");
+  const [metodeBiayaLain, setMetodeBiayaLain] = useState<MetodeBayar>("tunai");
+
+  const [saving, setSaving] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  const volumeAir = useMemo(() => {
+    const t = Number(jmlTangki.replace(",", ".") || "0");
+    return Number.isFinite(t) && t > 0 ? Math.round(t * ukuranTangki) : 0;
+  }, [jmlTangki, ukuranTangki]);
+
+  const biayaProdukOnly = useMemo(
+    () => mixList.reduce((a, b) => a + b.estimasiBiaya, 0),
+    [mixList],
+  );
+
+  const totalUpahPekerja = useMemo(() => {
+    const h = Number(lamaHari.replace(",", ".") || "0");
+    return pekerjaIds.reduce((sum, id) => {
+      const p = pekerjaList.find((x) => x.id === id);
+      const custom = upahMap[id];
+      const nominal = custom
+        ? Number(custom.replace(/\D/g, "") || "0")
+        : Math.round((p?.upah_default ?? 55000) * (h > 0 ? h : 0.5));
+      return sum + nominal;
+    }, 0);
+  }, [pekerjaIds, pekerjaList, upahMap, lamaHari]);
+
+  const totalBiayaLain = useMemo(() => {
+    const parse = (s: string) => Number(s.replace(/\D/g, "") || "0");
+    return parse(biayaKopi) + parse(biayaRokok) + parse(biayaMakan) + parse(biayaBbm);
+  }, [biayaKopi, biayaRokok, biayaMakan, biayaBbm]);
+
+  const grandTotal = biayaProdukOnly + totalUpahPekerja + totalBiayaLain;
+
+  function tambahMix() {
+    const prod = produkList.find((p) => p.id === produkId);
+    if (!prod) {
+      Alert.alert("Validasi", "Pilih produk dari stok terlebih dahulu.");
+      return;
+    }
+    const dosis = Number(dosisPerLiter.replace(",", ".") || "0");
+    if (!Number.isFinite(dosis) || dosis <= 0) {
+      Alert.alert("Validasi", "Isi dosis per liter (> 0).");
+      return;
+    }
+    const jumlahHabis = Number(((volumeAir > 0 ? volumeAir : 1) * dosis).toFixed(2));
+    const stok = stokMap[prod.id] ?? 0;
+    if (jumlahHabis > stok) {
+      Alert.alert(
+        "Stok Kurang",
+        `${prod.nama}: butuh ${jumlahHabis} ${prod.satuan_default}, sisa stok hanya ${stok} ${prod.satuan_default}.`,
+      );
+      return;
+    }
+    const hargaSatuan = hargaSatuanMap[prod.id] ?? 0;
+    setMixList((prev) => [
+      ...prev,
+      {
+        produkId: prod.id,
+        nama: prod.nama,
+        satuan: prod.satuan_default,
+        jumlahHabis,
+        estimasiBiaya: Math.round(jumlahHabis * hargaSatuan),
+      },
+    ]);
+    setDosisPerLiter("");
+  }
+
+  function validasiSebelumKonfirmasi() {
+    if (petakIds.length === 0 && petakList.length > 0) {
+      Alert.alert("Validasi", "Pilih minimal 1 petak/lahan.");
+      return;
+    }
+    if (mixList.length === 0) {
+      Alert.alert("Validasi", "Tambahkan minimal 1 produk ke daftar mix.");
+      return;
+    }
+    setShowConfirm(true);
+  }
+
+  async function simpanSemua() {
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const tanggal = todayIso();
+      const petakTarget = petakIds.length > 0 ? petakIds : [null];
+      const ket = `[${tujuan === "nutrisi" ? "Nutrisi" : "Hama/Penyakit"}] ${volumeAir}L air${catatan.trim() ? ` · ${catatan.trim()}` : ""}`;
+
+      // 1. Insert aplikasi untuk tiap item mix
+      const appRows = mixList.map((m) => ({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        petak_id: petakTarget[0],
+        tanggal,
+        jenis,
+        produk_id: m.produkId,
+        jumlah_habis: m.jumlahHabis,
+        cuaca,
+        catatan: ket,
+        created_by: penggunaId,
+      }));
+      const { error: errApp } = await supabase.from("aplikasi").insert(appRows);
+      if (errApp) throw errApp;
+
+      // 2. Insert absensi pekerja (dan pengeluaran bila sudah dibayar)
+      if (pekerjaIds.length > 0) {
+        const h = Number(lamaHari.replace(",", ".") || "0.5");
+        const absRows = pekerjaIds.map((pid) => {
+          const p = pekerjaList.find((x) => x.id === pid);
+          const custom = upahMap[pid];
+          const upah = custom
+            ? Number(custom.replace(/\D/g, "") || "0")
+            : Math.round((p?.upah_default ?? 55000) * (h > 0 ? h : 0.5));
+          return {
+            id: makeUuid(),
+            pekerja_id: pid,
+            tanggal,
+            kegiatan: `${jenis.replace("_", " ")} (${volumeAir}L)`,
+            jumlah_hari: h > 0 ? h : 0.5,
+            upah,
+            status_bayar: metodePekerja === "hutang" ? "belum" : "lunas",
+            created_by: penggunaId,
+          };
+        });
+        const { error: errAbs } = await supabase.from("absensi").insert(absRows);
+        if (errAbs) throw errAbs;
+
+        if (metodePekerja !== "hutang" && totalUpahPekerja > 0) {
+          await supabase.from("pengeluaran").insert({
+            id: makeUuid(),
+            siklus_id: siklusId,
+            tanggal,
+            kategori: "tenaga_kerja",
+            barang_jasa: `Upah ${jenis} (${pekerjaIds.length} org, ${metodePekerja})`,
+            total: totalUpahPekerja,
+            sumber_dana: metodePekerja === "cadangan" ? "cadangan" : "kas",
+            status_anggaran: "dalam_pagu",
+            created_by: penggunaId,
+          });
+        }
+      }
+
+      // 3. Insert biaya lain (kopi/rokok/makan/bbm)
+      if (totalBiayaLain > 0) {
+        const rincian = [
+          biayaKopi ? `Kopi Rp${biayaKopi}` : "",
+          biayaRokok ? `Rokok Rp${biayaRokok}` : "",
+          biayaMakan ? `Makan Rp${biayaMakan}` : "",
+          biayaBbm ? `BBM Rp${biayaBbm}` : "",
+        ]
+          .filter(Boolean)
+          .join(", ");
+        await supabase.from("pengeluaran").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal,
+          kategori: "lain",
+          barang_jasa: `Biaya lain ${jenis} (${rincian}) [${metodeBiayaLain}]`,
+          total: totalBiayaLain,
+          sumber_dana: metodeBiayaLain === "cadangan" ? "cadangan" : "kas",
+          status_anggaran: "dalam_pagu",
+          created_by: penggunaId,
+        });
+      }
+
+      setShowConfirm(false);
+      setMixList([]);
+      setPekerjaIds([]);
+      setBiayaKopi("");
+      setBiayaRokok("");
+      setBiayaMakan("");
+      setBiayaBbm("");
+      setCatatan("");
+      await onSaved();
+      onClose();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan aktivitas."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent>
+      <View style={styles.backdrop}>
+        <View style={styles.card}>
+          {/* Header */}
+          <View style={styles.headerRow}>
+            <View>
+              <Text style={styles.title}>
+                Catat {jenis.replace("_", " ").toUpperCase()}
+              </Text>
+              {hst !== null ? (
+                <Text style={styles.hstBadge}>{formatHst(hst)}</Text>
+              ) : null}
+            </View>
+            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+              <Text style={styles.closeBtnText}>× Tutup</Text>
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
+            {/* 1. Lapangan & Waktu */}
+            <CollapsibleHeader
+              judul="1. Lapangan, Tujuan & Cuaca"
+              ringkasan={`${petakIds.length} petak · ${cuaca} · ${tujuan === "nutrisi" ? "Nutrisi" : "Hama/Penyakit"}`}
+              terbuka={bukaLapangan}
+              onToggle={() => setBukaLapangan((v) => !v)}
+            />
+            {bukaLapangan && (
+              <View style={styles.sectionBody}>
+                <Text style={styles.label}>Petak / Lahan</Text>
+                <View style={styles.chipRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      petakIds.length === petakList.length && petakList.length > 0 && styles.chipActive,
+                    ]}
+                    onPress={() =>
+                      setPetakIds(
+                        petakIds.length === petakList.length ? [] : petakList.map((p) => p.id),
+                      )
+                    }
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        petakIds.length === petakList.length && petakList.length > 0 && styles.chipTextActive,
+                      ]}
+                    >
+                      Semua Petak
+                    </Text>
+                  </TouchableOpacity>
+                  {petakList.map((pt) => {
+                    const aktif = petakIds.includes(pt.id);
+                    return (
+                      <TouchableOpacity
+                        key={pt.id}
+                        style={[styles.chip, aktif && styles.chipActive]}
+                        onPress={() =>
+                          setPetakIds((prev) =>
+                            aktif ? prev.filter((id) => id !== pt.id) : [...prev, pt.id],
+                          )
+                        }
+                      >
+                        <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                          {pt.nama}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.label}>Tujuan</Text>
+                <View style={styles.chipRow}>
+                  {(
+                    [
+                      { key: "nutrisi", label: "Nutrisi / Pencegahan" },
+                      { key: "hama_penyakit", label: "Hama / Penyakit" },
+                    ] as const
+                  ).map((t) => (
+                    <TouchableOpacity
+                      key={t.key}
+                      style={[styles.chip, tujuan === t.key && styles.chipActive]}
+                      onPress={() => setTujuan(t.key)}
+                    >
+                      <Text style={[styles.chipText, tujuan === t.key && styles.chipTextActive]}>
+                        {t.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.label}>Cuaca</Text>
+                <View style={styles.chipRow}>
+                  {(["cerah", "mendung", "hujan", "angin_kencang"] as const).map((c) => (
+                    <TouchableOpacity
+                      key={c}
+                      style={[styles.chip, cuaca === c && styles.chipActive]}
+                      onPress={() => setCuaca(c)}
+                    >
+                      <Text style={[styles.chipText, cuaca === c && styles.chipTextActive]}>
+                        {c.replace("_", " ")}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                <Text style={styles.label}>Catatan (opsional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={catatan}
+                  onChangeText={setCatatan}
+                  placeholder="Contoh: Jam 07.00, target thrips"
+                />
+              </View>
+            )}
+
+            {/* 2. Produk & Dosis (Mix) */}
+            <CollapsibleHeader
+              judul="2. Produk & Dosis (Mix)"
+              ringkasan={`${mixList.length} produk · ${volumeAir} L air · ${formatRupiah(biayaProdukOnly)}`}
+              terbuka={bukaProduk}
+              onToggle={() => setBukaProduk((v) => !v)}
+            />
+            {bukaProduk && (
+              <View style={styles.sectionBody}>
+                {produkList.length === 0 ? (
+                  <View style={styles.warnBox}>
+                    <Text style={styles.warnText}>
+                      Belum ada produk di stok. Beli/daftarkan produk terlebih dahulu.
+                    </Text>
+                    <TouchableOpacity
+                      style={[styles.outlineBtn, { marginTop: 6 }]}
+                      onPress={() => {
+                        onClose();
+                        onBukaBeli();
+                      }}
+                    >
+                      <Text style={styles.outlineBtnText}>+ Beli Produk Dulu</Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  <>
+                    <Text style={styles.label}>Ukuran Tangki & Jumlah Tangki</Text>
+                    <View style={styles.chipRow}>
+                      {[16, 20, 200].map((lt) => (
+                        <TouchableOpacity
+                          key={lt}
+                          style={[styles.chip, ukuranTangki === lt && styles.chipActive]}
+                          onPress={() => setUkuranTangki(lt)}
+                        >
+                          <Text style={[styles.chipText, ukuranTangki === lt && styles.chipTextActive]}>
+                            {lt} L
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                    <View style={styles.row}>
+                      <TextInput
+                        style={[styles.input, { flex: 1 }]}
+                        value={jmlTangki}
+                        onChangeText={setJmlTangki}
+                        keyboardType="numeric"
+                        placeholder="Jumlah tangki"
+                      />
+                      <Text style={styles.volumeLabel}>= {volumeAir} L air</Text>
+                    </View>
+
+                    <Text style={styles.label}>Pilih Produk dari Stok</Text>
+                    {produkList.length > 4 && (
+                      <TextInput
+                        style={[styles.input, { marginBottom: 6 }]}
+                        value={cariProduk}
+                        onChangeText={setCariProduk}
+                        placeholder="Cari nama produk..."
+                      />
+                    )}
+                    <View style={styles.chipRow}>
+                      {produkList
+                        .filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase()))
+                        .map((p) => {
+                          const aktif = produkId === p.id;
+                          return (
+                            <TouchableOpacity
+                              key={p.id}
+                              style={[styles.chip, aktif && styles.chipActive]}
+                              onPress={() => setProdukId(p.id)}
+                            >
+                              <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                                {p.nama} ({stokMap[p.id] ?? 0} {p.satuan_default})
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                    </View>
+
+                    <Text style={styles.label}>Dosis per liter air</Text>
+                    <View style={styles.row}>
+                      <TextInput
+                        style={[styles.input, { flex: 1 }]}
+                        value={dosisPerLiter}
+                        onChangeText={setDosisPerLiter}
+                        keyboardType="decimal-pad"
+                        placeholder="Contoh: 1.5"
+                      />
+                      <TouchableOpacity style={styles.addBtn} onPress={tambahMix}>
+                        <Text style={styles.addBtnText}>+ Mix</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    {mixList.length > 0 && (
+                      <View style={styles.mixBox}>
+                        {mixList.map((m, idx) => (
+                          <View key={`${m.produkId}-${idx}`} style={styles.mixRow}>
+                            <Text style={{ flex: 1, fontSize: 13, color: "#1F2937" }}>
+                              {m.nama}: {m.jumlahHabis} {m.satuan} ({formatRupiah(m.estimasiBiaya)})
+                            </Text>
+                            <TouchableOpacity
+                              onPress={() => setMixList((prev) => prev.filter((_, i) => i !== idx))}
+                            >
+                              <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>
+                                Hapus
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </>
+                )}
+              </View>
+            )}
+
+            {/* 3. Pekerja & Biaya */}
+            <CollapsibleHeader
+              judul="3. Pekerja & Biaya"
+              ringkasan={`${pekerjaIds.length} pekerja · ${formatRupiah(totalUpahPekerja)} (${metodePekerja})`}
+              terbuka={bukaPekerja}
+              onToggle={() => setBukaPekerja((v) => !v)}
+            />
+            {bukaPekerja && (
+              <View style={styles.sectionBody}>
+                <TextInput
+                  style={[styles.input, { marginBottom: 6 }]}
+                  value={cariPekerja}
+                  onChangeText={setCariPekerja}
+                  placeholder="Cari nama pekerja (aman untuk 100+ orang)..."
+                />
+                <View style={styles.chipRow}>
+                  {pekerjaList
+                    .filter((p) => p.nama.toLowerCase().includes(cariPekerja.trim().toLowerCase()))
+                    .map((p) => {
+                      const aktif = pekerjaIds.includes(p.id);
+                      return (
+                        <TouchableOpacity
+                          key={p.id}
+                          style={[styles.chip, aktif && styles.chipActive]}
+                          onPress={() =>
+                            setPekerjaIds((prev) =>
+                              aktif ? prev.filter((id) => id !== p.id) : [...prev, p.id],
+                            )
+                          }
+                        >
+                          <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                            {p.nama}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                </View>
+
+                <Text style={styles.label}>Lama Kerja (hari, default 0.5 pagi–siang)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={lamaHari}
+                  onChangeText={setLamaHari}
+                  keyboardType="decimal-pad"
+                />
+
+                {pekerjaIds.map((pid) => {
+                  const p = pekerjaList.find((x) => x.id === pid);
+                  return (
+                    <View key={pid} style={styles.row}>
+                      <Text style={{ flex: 1, fontSize: 13 }}>{p?.nama ?? "Pekerja"}</Text>
+                      <TextInput
+                        style={[styles.input, { width: 130 }]}
+                        value={upahMap[pid] ?? ""}
+                        onChangeText={(t) =>
+                          setUpahMap((prev) => ({ ...prev, [pid]: formatInputRibuan(t) }))
+                        }
+                        placeholder="Upah default"
+                        keyboardType="numeric"
+                      />
+                    </View>
+                  );
+                })}
+
+                <Text style={styles.label}>Metode Bayar Pekerja</Text>
+                <View style={styles.chipRow}>
+                  {(["hutang", "tunai", "transfer", "cadangan"] as const).map((m) => (
+                    <TouchableOpacity
+                      key={m}
+                      style={[styles.chip, metodePekerja === m && styles.chipActive]}
+                      onPress={() => setMetodePekerja(m)}
+                    >
+                      <Text style={[styles.chipText, metodePekerja === m && styles.chipTextActive]}>
+                        {m === "hutang" ? "Hutang (Belum Dibayar)" : m}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {/* 4. Biaya Lain */}
+            <CollapsibleHeader
+              judul="4. Biaya Lain (Kopi / Rokok / Makan / BBM)"
+              ringkasan={`${formatRupiah(totalBiayaLain)} (${metodeBiayaLain})`}
+              terbuka={bukaBiaya}
+              onToggle={() => setBukaBiaya((v) => !v)}
+            />
+            {bukaBiaya && (
+              <View style={styles.sectionBody}>
+                <TextInput
+                  style={styles.input}
+                  value={biayaKopi}
+                  onChangeText={(t) => setBiayaKopi(formatInputRibuan(t))}
+                  placeholder="Kopi (Rp)"
+                  keyboardType="numeric"
+                />
+                <TextInput
+                  style={styles.input}
+                  value={biayaRokok}
+                  onChangeText={(t) => setBiayaRokok(formatInputRibuan(t))}
+                  placeholder="Rokok (Rp)"
+                  keyboardType="numeric"
+                />
+                <TextInput
+                  style={styles.input}
+                  value={biayaMakan}
+                  onChangeText={(t) => setBiayaMakan(formatInputRibuan(t))}
+                  placeholder="Makan (Rp)"
+                  keyboardType="numeric"
+                />
+                <TextInput
+                  style={styles.input}
+                  value={biayaBbm}
+                  onChangeText={(t) => setBiayaBbm(formatInputRibuan(t))}
+                  placeholder="BBM (Rp)"
+                  keyboardType="numeric"
+                />
+                <Text style={styles.label}>Metode Bayar Biaya Lain</Text>
+                <View style={styles.chipRow}>
+                  {(["tunai", "transfer", "cadangan", "hutang"] as const).map((m) => (
+                    <TouchableOpacity
+                      key={m}
+                      style={[styles.chip, metodeBiayaLain === m && styles.chipActive]}
+                      onPress={() => setMetodeBiayaLain(m)}
+                    >
+                      <Text style={[styles.chipText, metodeBiayaLain === m && styles.chipTextActive]}>
+                        {m}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {/* Ringkasan Biaya & HPP */}
+            <View style={styles.summaryBox}>
+              <Text style={styles.summaryLine}>
+                Biaya Produk Only: <Text style={styles.bold}>{formatRupiah(biayaProdukOnly)}</Text>
+                {totalTanaman > 0 ? ` (≈ ${formatRupiah(Math.round(biayaProdukOnly / totalTanaman))}/tanaman)` : ""}
+              </Text>
+              <Text style={styles.summaryLine}>
+                Total Keseluruhan (+ Pekerja & Biaya Lain):{" "}
+                <Text style={styles.bold}>{formatRupiah(grandTotal)}</Text>
+                {totalTanaman > 0 ? ` (≈ ${formatRupiah(Math.round(grandTotal / totalTanaman))}/tanaman)` : ""}
+              </Text>
+            </View>
+          </ScrollView>
+
+          <View style={styles.footerRow}>
+            <TouchableOpacity style={[styles.footerBtn, styles.cancelBtn]} onPress={onClose}>
+              <Text style={styles.cancelText}>Batal</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.footerBtn, styles.saveBtn]}
+              onPress={validasiSebelumKonfirmasi}
+              disabled={saving}
+            >
+              <Text style={styles.saveText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+
+      {/* Double Check A–Z */}
+      <Modal visible={showConfirm} animationType="fade" transparent>
+        <View style={styles.backdrop}>
+          <View style={styles.card}>
+            <Text style={styles.title}>Konfirmasi Akhir (Double Check)</Text>
+            <ScrollView style={{ maxHeight: 320 }}>
+              <Text style={styles.confirmItem}>• Tujuan: {tujuan === "nutrisi" ? "Nutrisi / Pencegahan" : "Hama / Penyakit"}</Text>
+              <Text style={styles.confirmItem}>• Cuaca: {cuaca} · Volume air: {volumeAir} L</Text>
+              <Text style={styles.confirmItem}>• Produk ({mixList.length}): {mixList.map((m) => `${m.nama} ${m.jumlahHabis}${m.satuan}`).join(", ")}</Text>
+              <Text style={styles.confirmItem}>• Pekerja ({pekerjaIds.length}): {formatRupiah(totalUpahPekerja)} [{metodePekerja}]</Text>
+              <Text style={styles.confirmItem}>• Biaya Lain: {formatRupiah(totalBiayaLain)} [{metodeBiayaLain}]</Text>
+              <Text style={[styles.confirmItem, styles.bold, { marginTop: 8 }]}>
+                Total 1x Aktivitas: {formatRupiah(grandTotal)}
+              </Text>
+            </ScrollView>
+            <View style={styles.footerRow}>
+              <TouchableOpacity
+                style={[styles.footerBtn, styles.cancelBtn]}
+                onPress={() => setShowConfirm(false)}
+              >
+                <Text style={styles.cancelText}>Periksa Ulang</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.footerBtn, styles.saveBtn]}
+                onPress={simpanSemua}
+                disabled={saving}
+              >
+                <Text style={styles.saveText}>{saving ? "Menyimpan..." : "Ya, Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    padding: 12,
+  },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    padding: 14,
+    maxHeight: "92%",
+    maxWidth: 640,
+    width: "100%",
+    alignSelf: "center",
+  },
+  headerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: 8,
+  },
+  title: { fontSize: 17, fontWeight: "700", color: "#1B5E20" },
+  hstBadge: {
+    marginTop: 4,
+    alignSelf: "flex-start",
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#E65100",
+    backgroundColor: "#FFF3E0",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  closeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "#F3F4F6",
+  },
+  closeBtnText: { fontSize: 13, fontWeight: "700", color: "#374151" },
+  scroll: { maxHeight: 520 },
+  accHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    backgroundColor: "#E8F5E9",
+    borderWidth: 1,
+    borderColor: "#A5D6A7",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 8,
+  },
+  accTitle: { fontSize: 14, fontWeight: "700", color: "#1B5E20" },
+  accSub: { fontSize: 12, color: "#2E7D32", marginTop: 2 },
+  accArrow: { fontSize: 12, fontWeight: "700", color: "#1B5E20" },
+  sectionBody: {
+    padding: 10,
+    borderWidth: 1,
+    borderTopWidth: 0,
+    borderColor: "#D1D5DB",
+    borderBottomLeftRadius: 8,
+    borderBottomRightRadius: 8,
+    gap: 6,
+  },
+  label: { fontSize: 12, fontWeight: "600", color: "#374151", marginTop: 4 },
+  input: {
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    backgroundColor: "#FFFFFF",
+  },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    backgroundColor: "#F9FAFB",
+  },
+  chipActive: { backgroundColor: "#1B5E20", borderColor: "#1B5E20" },
+  chipText: { fontSize: 12, color: "#374151" },
+  chipTextActive: { color: "#FFFFFF", fontWeight: "600" },
+  row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  volumeLabel: { fontSize: 13, fontWeight: "700", color: "#1B5E20" },
+  addBtn: {
+    backgroundColor: "#1565C0",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 8,
+  },
+  addBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
+  mixBox: {
+    backgroundColor: "#F9FAFB",
+    borderRadius: 8,
+    padding: 8,
+    gap: 4,
+    marginTop: 4,
+  },
+  mixRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  warnBox: {
+    backgroundColor: "#FFF3E0",
+    borderColor: "#FFB74D",
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+  },
+  warnText: { fontSize: 13, color: "#E65100", fontWeight: "600" },
+  outlineBtn: {
+    borderWidth: 1,
+    borderColor: "#1565C0",
+    borderRadius: 8,
+    paddingVertical: 8,
+    alignItems: "center",
+  },
+  outlineBtnText: { color: "#1565C0", fontWeight: "700", fontSize: 13 },
+  summaryBox: {
+    marginTop: 10,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: "#F0FDF4",
+    borderWidth: 1,
+    borderColor: "#86EFAC",
+    gap: 4,
+  },
+  summaryLine: { fontSize: 13, color: "#14532D" },
+  bold: { fontWeight: "700" },
+  footerRow: { flexDirection: "row", gap: 10, marginTop: 12 },
+  footerBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cancelBtn: { backgroundColor: "#EEEEEE" },
+  cancelText: { color: "#424242", fontWeight: "600" },
+  saveBtn: { backgroundColor: "#1B5E20" },
+  saveText: { color: "#FFFFFF", fontWeight: "700" },
+  confirmItem: { fontSize: 13, color: "#374151", marginBottom: 4 },
+});
