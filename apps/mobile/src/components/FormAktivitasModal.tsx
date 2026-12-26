@@ -602,7 +602,10 @@ export function FormAktivitasModal({
 
                 <Text style={styles.label}>Metode Bayar Pekerja</Text>
                 <View style={styles.chipRow}>
-                  {(["hutang", "tunai", "transfer", "cadangan"] as const).map((m) => (
+                  {(akunList.some((a) => a.jenis !== "tunai")
+                    ? (["hutang", "tunai", "transfer", "cadangan"] as const)
+                    : (["hutang", "tunai", "cadangan"] as const)
+                  ).map((m) => (
                     <TouchableOpacity
                       key={m}
                       style={[styles.chip, metodePekerja === m && styles.chipActive]}
@@ -669,7 +672,10 @@ export function FormAktivitasModal({
                       keyboardType="numeric"
                     />
                     <View style={styles.chipRow}>
-                      {(["tunai", "transfer", "cadangan", "hutang"] as const).map((m) => (
+                      {(akunList.some((a) => a.jenis !== "tunai")
+                        ? (["tunai", "transfer", "cadangan", "hutang"] as const)
+                        : (["tunai", "cadangan", "hutang"] as const)
+                      ).map((m) => (
                         <TouchableOpacity
                           key={m}
                           style={[styles.chip, item.met === m && styles.chipActive]}
