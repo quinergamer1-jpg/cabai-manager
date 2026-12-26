@@ -321,7 +321,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("kuitansi")
-          .select("id, jenis, jumlah, sumber, keterangan, ttd_oleh, ttd_at, created_at")
+          .select("id, jenis, jumlah, sumber, keterangan, ttd_oleh, ttd_at, ttd_pengelola_oleh, ttd_pengelola_at, created_at")
           .eq("investor_id", inv.id)
           .is("deleted_at", null)
           .order("created_at", { ascending: false })
@@ -585,6 +585,8 @@ Deno.serve(async (req) => {
       keterangan: k.keterangan ?? "",
       ttd_oleh: k.ttd_oleh ?? null,
       ttd_at: k.ttd_at ?? null,
+      ttd_pengelola_oleh: k.ttd_pengelola_oleh ?? null,
+      ttd_pengelola_at: k.ttd_pengelola_at ?? null,
       tanggal: k.created_at,
     }));
 

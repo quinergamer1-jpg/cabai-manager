@@ -11,7 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { hitungKeluarCadangan, hitungPorsiPihak } from "@cabai/core";
+import { hitungKeluarCadangan, hitungPorsiPihak, hitungPosisiLabaInvestor } from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
 import { hitungSemuaSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
@@ -70,6 +70,11 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
   const [riwayatBayar, setRiwayatBayar] = useState<any[]>([]);
   const [riwayatSetor, setRiwayatSetor] = useState<any[]>([]);
   const [penutupanAda, setPenutupanAda] = useState(false);
+  const [ringkasanPenutupan, setRingkasanPenutupan] = useState<{
+    labaBersih: number;
+    hakInvestorTotal: number;
+    hakPengelolaTotal: number;
+  } | null>(null);
 
   // Modal pembayaran
   const [showBayar, setShowBayar] = useState(false);
@@ -80,6 +85,8 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
   const [bayarMetode, setBayarMetode] = useState<"tunai" | "transfer">("tunai");
   const [bayarAkunId, setBayarAkunId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [kuitansiBayar, setKuitansiBayar] = useState<Record<string, any>>({});
+  const [pengelolaNama, setPengelolaNama] = useState("Pengelola");
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -95,6 +102,8 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       if (!sik) {
         setSiklus(null);
         setStats([]);
+        setPenutupanAda(false);
+        setRingkasanPenutupan(null);
         setLoading(false);
         return;
       }
@@ -125,6 +134,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
         utangRows,
         bayarRiwayat,
         akunSaldo,
+        kuitRows,
       ] = await Promise.all([
         invIds.length
           ? safe(supabase.from("setoran").select("investor_id, jumlah, tanggal, tahap, cara_bayar").in("investor_id", invIds))
@@ -143,10 +153,20 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
         safe(supabase.from("utang").select("jumlah, tanggal").eq("siklus_id", sik.id).eq("status", "belum_lunas").is("deleted_at", null)),
         safe(supabase.from("pembayaran_investor").select("id, investor_id, jenis, jumlah, sumber, metode, tanggal, keterangan, investor:investor_id(nama)").eq("siklus_id", sik.id).is("deleted_at", null).order("tanggal", { ascending: false }).limit(30)),
         hitungSemuaSaldoAkun(),
+        safe(supabase.from("kuitansi").select("id, referensi_id, ttd_at, ttd_pengelola_oleh, ttd_pengelola_at").eq("siklus_id", sik.id).eq("sumber", "periode").is("deleted_at", null)),
       ]);
 
       const penutupan = Array.isArray(penRow) ? penRow[0] : penRow;
       setPenutupanAda(!!penutupan);
+      setRingkasanPenutupan(
+        penutupan
+          ? {
+              labaBersih: Number(penutupan.laba_bersih ?? 0),
+              hakInvestorTotal: Number(penutupan.hak_investor_total ?? 0),
+              hakPengelolaTotal: Number(penutupan.hak_pengelola_total ?? 0),
+            }
+          : null,
+      );
 
       const totalSetoran = (setRows as any[]).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
       const perInvSetoran = new Map<string, number>();
@@ -183,6 +203,16 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       setUtangTua((utangRows as any[]).filter((u) => String(u.tanggal) < batasTua).length);
       setRiwayatBayar((bayarRiwayat as any[]) ?? []);
       setRiwayatSetor((setRows as any[]) ?? []);
+      const km: Record<string, any> = {};
+      for (const k of kuitRows as any[]) {
+        if (k?.referensi_id) km[k.referensi_id] = k;
+      }
+      setKuitansiBayar(km);
+      const pid = await getPenggunaId();
+      if (pid) {
+        const { data: pu } = await supabase.from("pengguna").select("nama").eq("id", pid).maybeSingle();
+        if (pu?.nama) setPengelolaNama(pu.nama);
+      }
 
       const modalSelesai = sisaModal <= 0;
       const statsBaru: InvestorStat[] = invs.map((inv) => {
@@ -198,11 +228,21 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
         const hak = perInvHak.get(inv.id) ?? { modal: 0, laba: 0 };
         const bayar = perInvBayar.get(inv.id) ?? { modal: 0, laba: 0 };
         const porsiRow = perInvPorsi.get(inv.id) ?? null;
+        const posisiLaba = hitungPosisiLabaInvestor({
+          hakLabaBerjalan: hak.laba,
+          dibayarLabaBerjalan: bayar.laba,
+          penutupan: porsiRow
+            ? {
+                hakLaba: Number(porsiRow.hak_laba ?? 0),
+                dibayarSebelumPenutupan: Number(porsiRow.bagian_laba ?? 0),
+                dibayarSetelahPenutupan: Number(porsiRow.laba_terbayar ?? 0),
+              }
+            : null,
+        });
         const terimaModal = bayar.modal + Number(porsiRow?.modal_terbayar ?? 0);
-        const terimaLaba = bayar.laba + Number(porsiRow?.laba_terbayar ?? 0);
+        const terimaLaba = posisiLaba.dibayarLaba;
         const sisaModalInv = totalSetoran > 0 ? Math.round((sisaModal * setoran) / totalSetoran) : 0;
         const sisaKew = Math.max(0, hak.modal - bayar.modal);
-        const sisaKewLaba = Math.max(0, hak.laba - bayar.laba);
         const denomModal = terimaModal + sisaModalInv;
         const progres = denomModal > 0 ? Math.min(100, Math.round((terimaModal / denomModal) * 100)) : modalSelesai ? 100 : 0;
         const statusLabel = modalSelesai
@@ -216,12 +256,12 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
           porsiBps: porsi.porsiBps,
           sementara: porsi.sementara,
           hakModal: hak.modal,
-          hakLaba: hak.laba,
+          hakLaba: posisiLaba.hakLaba,
           bayarModal: terimaModal,
           bayarLaba: terimaLaba,
           sisaModalProyek: sisaModalInv,
           sisaKewajiban: sisaKew,
-          sisaKewajibanLaba: sisaKewLaba,
+          sisaKewajibanLaba: posisiLaba.sisaLaba,
           progresModalPct: progres,
           statusLabel,
           porsiFinal: porsiRow
@@ -268,6 +308,26 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
     setShowBayar(true);
   }
 
+  // TTD pengelola pada kuitansi pembayaran (investor TTD lewat tautan baca-saja)
+  async function ttdPengelolaKuitansi(pembayaranId: string) {
+    const k = kuitansiBayar[pembayaranId];
+    if (!k) {
+      Alert.alert("Info", "Kuitansi untuk pembayaran ini belum ditemukan.");
+      return;
+    }
+    if (k.ttd_pengelola_at) return;
+    try {
+      const { error } = await supabase
+        .from("kuitansi")
+        .update({ ttd_pengelola_oleh: pengelolaNama, ttd_pengelola_at: new Date().toISOString() })
+        .eq("id", k.id);
+      if (error) throw error;
+      await muatData();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan tanda tangan pengelola."));
+    }
+  }
+
   // --- Cetak laporan (web: buka jendela cetak -> simpan PDF) ---
   function cetakHtml(judul: string, isi: string) {
     if (Platform.OS !== "web" || typeof window === "undefined") {
@@ -312,9 +372,9 @@ ${baris("Total setoran modal", formatRupiah(st.setoran))}
 ${baris("Modal sudah diterima", formatRupiah(st.bayarModal))}
 ${baris("Estimasi sisa modal porsi Anda", formatRupiah(st.sisaModalProyek))}
 ${baris("Progres modal (estimasi)", `${st.progresModalPct}%`)}
-${baris("Hak bagian laba akumulasi", formatRupiah(st.hakLaba))}
+${baris("Hak laba investor", formatRupiah(st.hakLaba))}
 ${baris("Bagian laba sudah dibayar", formatRupiah(st.bayarLaba))}
-${baris("Sisa kewajiban laba", formatRupiah(st.sisaKewajibanLaba))}
+${baris("Sisa hak laba belum dibayar", formatRupiah(st.sisaKewajibanLaba))}
 </tbody></table>
 <h2>Uang Masuk — Setoran Modal</h2>
 <table><thead><tr><th>Tanggal</th><th>Keterangan</th><th>Jumlah</th></tr></thead><tbody>${setor || "<tr><td colspan='3'>Belum ada</td></tr>"}</tbody></table>
@@ -338,7 +398,12 @@ ${(function () {
     b("Total kas semua akun", formatRupiah(totalKas)) +
     b("Saldo cadangan", formatRupiah(saldoCadangan)) +
     b("Sisa modal proyek", formatRupiah(sisaModalProyek)) +
-    b("Laba akumulasi periode", formatRupiah(totalLabaPeriode))
+    b("Laba akumulasi periode", formatRupiah(totalLabaPeriode)) +
+    (ringkasanPenutupan
+      ? b("Laba bersih akhir siklus", formatRupiah(ringkasanPenutupan.labaBersih)) +
+        b("Hak seluruh investor (40%)", formatRupiah(ringkasanPenutupan.hakInvestorTotal)) +
+        b("Hak pengelola (60%)", formatRupiah(ringkasanPenutupan.hakPengelolaTotal))
+      : "")
   );
 })()}
 </tbody></table>
@@ -447,7 +512,17 @@ ${(function () {
           }
 
           setShowBayar(false);
-          Alert.alert("Berhasil", `Pembayaran ${formatRupiah(jumlah)} ke ${invNama} tercatat. Kuitansi terbit otomatis.`);
+          Alert.alert(
+            "Pembayaran Tercatat",
+            `Kuitansi terbit otomatis. Investor bisa TTD lewat tautan laporan.`,
+            [
+              { text: "Nanti", style: "cancel" },
+              {
+                text: "TTD sebagai Pengelola",
+                onPress: () => void ttdPengelolaKuitansi(bayarBaru.id),
+              },
+            ],
+          );
           await muatData();
         } catch (e) {
           Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pembayaran."));
@@ -588,6 +663,7 @@ ${(function () {
               jumlah: Number(s.jumlah ?? 0),
             })),
             ...riwayatBayar.map((r) => ({
+              id: r.id as string,
               tanggal: String(r.tanggal ?? ""),
               teks: `⬆ Bayar ${namaInv.get(r.investor_id) ?? "-"} — ${LABEL_JENIS_BAYAR[r.jenis] ?? r.jenis}${r.sumber === "cadangan" ? " (cadangan)" : ""}`,
               jumlah: -Number(r.jumlah ?? 0),
@@ -596,14 +672,30 @@ ${(function () {
             .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
             .slice(0, 30);
           if (arus.length === 0) return <Text style={styles.muted}>Belum ada arus investor.</Text>;
-          return arus.map((a, i) => (
-            <View key={i} style={styles.rowItem}>
-              <Text style={styles.muted}>{a.tanggal} · {a.teks}</Text>
-              <Text style={[styles.muted, { fontWeight: "700", color: a.jumlah >= 0 ? "#1B5E20" : "#C62828" }]}>
-                {a.jumlah >= 0 ? "+" : "-"}{formatRupiah(Math.abs(a.jumlah))}
-              </Text>
-            </View>
-          ));
+          return arus.map((a: any, i: number) => {
+            const k = a.id ? kuitansiBayar[a.id] : null;
+            return (
+              <View key={i} style={styles.rowItem}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.muted}>{a.tanggal} · {a.teks}</Text>
+                  {k ? (
+                    <Text style={[styles.muted, { fontSize: 11, marginTop: 2 }]}>
+                      Kuitansi: investor {k.ttd_at ? `✓ ${k.ttd_oleh ?? ""}` : "belum TTD"} · pengelola{" "}
+                      {k.ttd_pengelola_at ? `✓ ${k.ttd_pengelola_oleh ?? ""}` : "belum TTD"}
+                    </Text>
+                  ) : null}
+                  {k && !k.ttd_pengelola_at ? (
+                    <TouchableOpacity onPress={() => void ttdPengelolaKuitansi(a.id)} style={{ alignSelf: "flex-start", marginTop: 2 }}>
+                      <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 11 }}>✍️ TTD sebagai Pengelola</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+                <Text style={[styles.muted, { fontWeight: "700", color: a.jumlah >= 0 ? "#1B5E20" : "#C62828" }]}>
+                  {a.jumlah >= 0 ? "+" : "-"}{formatRupiah(Math.abs(a.jumlah))}
+                </Text>
+              </View>
+            );
+          });
         })()}
       </View>
 

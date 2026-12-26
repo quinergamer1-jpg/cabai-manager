@@ -171,6 +171,8 @@ interface InvestorData {
     keterangan: string;
     ttd_oleh: string | null;
     ttd_at: string | null;
+    ttd_pengelola_oleh?: string | null;
+    ttd_pengelola_at?: string | null;
     tanggal: string;
   }[];
 }
@@ -1143,7 +1145,13 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                 <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600" }]}>
                   ✅ Diterima & ditandatangani oleh {k.ttd_oleh} ({String(k.ttd_at).slice(0, 10)})
                 </Text>
-              ) : (
+              ) : null}
+              {k.ttd_pengelola_at ? (
+                <Text style={[styles.muted, { color: "#37474F", fontSize: 12 }]}>
+                  ✍️ Diserahkan & ditandatangani pengelola: {k.ttd_pengelola_oleh} ({String(k.ttd_pengelola_at).slice(0, 10)})
+                </Text>
+              ) : null}
+              {!k.ttd_at ? (
                 <TouchableOpacity
                   style={{
                     backgroundColor: "#1B5E20",
@@ -1160,7 +1168,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                     {ttdBusy === k.id ? "Mengirim..." : "✍️ Tanda Terima Kuitansi"}
                   </Text>
                 </TouchableOpacity>
-              )}
+              ) : null}
             </View>
           ))}
           {ttdError ? <Text style={styles.error}>{ttdError}</Text> : null}
