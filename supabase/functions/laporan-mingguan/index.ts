@@ -288,11 +288,18 @@ Deno.serve(async (req: Request) => {
       statPerSiklus.set(s.id, { laba: totalLaba, kebModal, modalKembali });
     }
 
-    const { data: akunList } = await supabase
-      .from("akun_dana")
-      .select("nama, jenis, saldo")
-      .eq("aktif", true)
-      .order("nama", { ascending: true });
+    const [{ data: akunList }, { data: prodMinList }] = await Promise.all([
+      supabase
+        .from("akun_dana")
+        .select("nama, jenis, saldo")
+        .eq("aktif", true)
+        .order("nama", { ascending: true }),
+      supabase
+        .from("produk")
+        .select("id, nama, satuan_default, stok_min")
+        .not("stok_min", "is", null)
+        .is("deleted_at", null),
+    ]);
     const barisAkun =
       akunList && akunList.length > 0
         ? `\n\n*Ringkasan Saldo Akun (Cash / Bank / E-Wallet):*\n` +
@@ -300,6 +307,36 @@ Deno.serve(async (req: Request) => {
             .map((a: { nama: string; jenis: string; saldo: number }) => `- ${a.nama} (${a.jenis}): ${formatRp(Number(a.saldo ?? 0))}`)
             .join("\n")
         : "";
+
+    let barisStokMenipis = "";
+    if (prodMinList && prodMinList.length > 0) {
+      const pIds = prodMinList.map((p: { id: string }) => p.id);
+      const [{ data: beliAll }, { data: appAll }] = await Promise.all([
+        supabase.from("pembelian").select("produk_id, jumlah").in("produk_id", pIds).is("deleted_at", null),
+        supabase.from("aplikasi").select("produk_id, jumlah_habis").in("produk_id", pIds).is("deleted_at", null),
+      ]);
+      const masuk = new Map<string, number>();
+      const keluar = new Map<string, number>();
+      for (const b of beliAll ?? []) {
+        masuk.set(b.produk_id, (masuk.get(b.produk_id) ?? 0) + Number(b.jumlah ?? 0));
+      }
+      for (const a of appAll ?? []) {
+        keluar.set(a.produk_id, (keluar.get(a.produk_id) ?? 0) + Number(a.jumlah_habis ?? 0));
+      }
+      const menipis = prodMinList
+        .map((p: { id: string; nama: string; satuan_default: string; stok_min: number }) => ({
+          ...p,
+          sisa: (masuk.get(p.id) ?? 0) - (keluar.get(p.id) ?? 0),
+        }))
+        .filter((p) => p.sisa <= Number(p.stok_min));
+      if (menipis.length > 0) {
+        barisStokMenipis =
+          `\n\n*⚠️ Peringatan Stok Menipis:*\n` +
+          menipis
+            .map((p) => `- ${p.nama}: sisa ${p.sisa} ${p.satuan_default} (batas min ${p.stok_min})`)
+            .join("\n");
+      }
+    }
 
     const jamWib = (new Date().getUTCHours() + 7) % 24;
     const salam =
@@ -358,7 +395,8 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blok}${barisAkun}`;
+      const isGroup = Number(c.chat_id) < 0;
+      const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blok}${barisAkun}${isGroup ? barisStokMenipis : ""}`;
       await kirimPesan(Number(c.chat_id), pesan.length > 4000 ? pesan.slice(0, 3990) + "\n\n…(terpotong)" : pesan);
       terkirim++;
     }
