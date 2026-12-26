@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -19,6 +20,7 @@ import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format"
 
 interface InvestorData {
   investor: { nama: string; status: string };
+  ketentuan_mou?: string[];
   siklus: { nama: string; status: string; kebutuhan_modal: number; aset_nilai: number };
   posisi: {
     setoran_sendiri: number;
@@ -161,6 +163,16 @@ interface InvestorData {
     bagian_laba_anda: number;
     sisa_kewajiban_anda?: number | null;
   };
+  kuitansi?: {
+    id: string;
+    jenis: string;
+    jumlah: number;
+    sumber: string;
+    keterangan: string;
+    ttd_oleh: string | null;
+    ttd_at: string | null;
+    tanggal: string;
+  }[];
 }
 
 const LABEL_JENIS_OBS: Record<string, string> = {
@@ -328,6 +340,48 @@ export default function InvestorViewScreen({ token }: { token: string }) {
   const [data, setData] = useState<InvestorData | null>(null);
   const [asumsiHargaStr, setAsumsiHargaStr] = useState("");
   const [pekerjaTerbuka, setPekerjaTerbuka] = useState<number | null>(null);
+  const [ttdBusy, setTtdBusy] = useState<string | null>(null);
+  const [ttdError, setTtdError] = useState<string | null>(null);
+
+  const urlFungsi = () =>
+    `${process.env.EXPO_PUBLIC_SUPABASE_URL ?? ""}/functions/v1/investor-view`;
+
+  async function tandaTerimaKuitansi(kuitansiId: string) {
+    if (!data) return;
+    setTtdBusy(kuitansiId);
+    setTtdError(null);
+    try {
+      const res = await fetch(urlFungsi(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token,
+          action: "ttd_kuitansi",
+          kuitansi_id: kuitansiId,
+          nama: data.investor.nama,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Gagal menandatangani.");
+      setData({
+        ...data,
+        kuitansi: (data.kuitansi ?? []).map((k) =>
+          k.id === kuitansiId
+            ? { ...k, ttd_oleh: data.investor.nama, ttd_at: new Date().toISOString() }
+            : k,
+        ),
+      });
+    } catch (e) {
+      setTtdError(e instanceof Error ? e.message : "Gagal menandatangani.");
+    } finally {
+      setTtdBusy(null);
+    }
+  }
+
+  function bukaEkspor(mode: "csv" | "json") {
+    const url = `${urlFungsi()}?token=${encodeURIComponent(token)}&ekspor=${mode}`;
+    Linking.openURL(url).catch(() => setTtdError("Tidak bisa membuka tautan ekspor."));
+  }
 
   useEffect(() => {
     const baseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
@@ -391,18 +445,26 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           🔄 Modal kembali: {formatRupiah(data.posisi.modal_kembali)}
         </Text>
         <Text style={styles.muted}>💎 Sisa modal: {formatRupiah(data.posisi.sisa_modal)}</Text>
-        {(data.posisi.modal_kembali_anda ?? 0) > 0 ? (
-          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
-            ↩️ Pengembalian modal yang sudah Anda terima: {formatRupiah(data.posisi.modal_kembali_anda ?? 0)}
-          </Text>
-        ) : null}
-        {(data.posisi.bagian_laba_anda ?? 0) > 0 ? (
-          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
-            💰 Bagian laba yang sudah dibagikan: {formatRupiah(data.posisi.bagian_laba_anda ?? 0)}
-          </Text>
+        {(data.posisi.modal_kembali_anda ?? 0) > 0 || (data.posisi.bagian_laba_anda ?? 0) > 0 ? (
+          <>
+            <Text style={[styles.label, { marginTop: 6, color: "#1B5E20" }]}>
+              ✅ Sudah Anda terima (realisasi)
+            </Text>
+            {(data.posisi.modal_kembali_anda ?? 0) > 0 ? (
+              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+                ↩️ Pengembalian modal yang sudah Anda terima: {formatRupiah(data.posisi.modal_kembali_anda ?? 0)}
+              </Text>
+            ) : null}
+            {(data.posisi.bagian_laba_anda ?? 0) > 0 ? (
+              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+                💰 Bagian laba yang sudah dibagikan: {formatRupiah(data.posisi.bagian_laba_anda ?? 0)}
+              </Text>
+            ) : null}
+          </>
         ) : null}
         {data.posisi.laba_akumulasi !== undefined ? (
           <>
+            <Text style={[styles.label, { marginTop: 6 }]}>📈 Estimasi sementara (belum final)</Text>
             <Text style={styles.muted}>
               📈 Laba akumulasi (sementara): {formatRupiah(data.posisi.laba_akumulasi)}
             </Text>
@@ -1058,6 +1120,84 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             </View>
           ))
         )}
+      </Bagian>
+
+      {/* Kuitansi pembayaran digital — investor menandatangani di sini */}
+      {(data.kuitansi ?? []).length > 0 ? (
+        <Bagian
+          judul={`🧾 Kuitansi Pembayaran (${(data.kuitansi ?? []).length})`}
+          ringkasan={`${(data.kuitansi ?? []).filter((k) => !k.ttd_at).length} belum ditandatangani`}
+          defaultOpen={(data.kuitansi ?? []).some((k) => !k.ttd_at)}
+        >
+          <Text style={[styles.muted, { fontSize: 12 }]}>
+            Setiap pembayaran modal/laba ke Anda punya kuitansi digital. Tekan "Tanda Terima" untuk menyetujui.
+          </Text>
+          {(data.kuitansi ?? []).map((k) => (
+            <View key={k.id} style={styles.rowItem}>
+              <Text style={styles.muted}>
+                {String(k.tanggal ?? "").slice(0, 10)} · {k.keterangan || (k.jenis === "modal" ? "Pengembalian modal" : "Bagian laba")}
+                {k.sumber === "penutupan" ? " · penutupan" : ""}
+              </Text>
+              <Text style={styles.muted}>💵 {formatRupiah(k.jumlah)}</Text>
+              {k.ttd_at ? (
+                <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600" }]}>
+                  ✅ Diterima & ditandatangani oleh {k.ttd_oleh} ({String(k.ttd_at).slice(0, 10)})
+                </Text>
+              ) : (
+                <TouchableOpacity
+                  style={{
+                    backgroundColor: "#1B5E20",
+                    borderRadius: 8,
+                    paddingVertical: 8,
+                    alignItems: "center",
+                    marginTop: 4,
+                    opacity: ttdBusy === k.id ? 0.6 : 1,
+                  }}
+                  disabled={ttdBusy !== null}
+                  onPress={() => tandaTerimaKuitansi(k.id)}
+                >
+                  <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13 }}>
+                    {ttdBusy === k.id ? "Mengirim..." : "✍️ Tanda Terima Kuitansi"}
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          ))}
+          {ttdError ? <Text style={styles.error}>{ttdError}</Text> : null}
+        </Bagian>
+      ) : null}
+
+      {/* Ketentuan MoU (ringkasan) */}
+      {(data.ketentuan_mou ?? []).length > 0 ? (
+        <Bagian judul="📜 Ketentuan Utama (MoU)" ringkasan="Baca sebelum klaim">
+          {(data.ketentuan_mou ?? []).map((k, i) => (
+            <Text key={i} style={[styles.muted, { marginBottom: 4 }]}>
+              • {k}
+            </Text>
+          ))}
+        </Bagian>
+      ) : null}
+
+      {/* Ekspor data sendiri untuk verifikasi mandiri */}
+      <Bagian judul="📤 Data Saya (Verifikasi Mandiri)" ringkasan="CSV / JSON">
+        <Text style={[styles.muted, { fontSize: 12, marginBottom: 8 }]}>
+          Unduh data setoran, kuitansi, dan posisi Anda untuk dicek sendiri.
+        </Text>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <TouchableOpacity
+            style={{ flex: 1, backgroundColor: "#1B5E20", borderRadius: 8, paddingVertical: 10, alignItems: "center" }}
+            onPress={() => bukaEkspor("csv")}
+          >
+            <Text style={{ color: "#fff", fontWeight: "700" }}>⬇️ Unduh CSV</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={{ flex: 1, backgroundColor: "#37474F", borderRadius: 8, paddingVertical: 10, alignItems: "center" }}
+            onPress={() => bukaEkspor("json")}
+          >
+            <Text style={{ color: "#fff", fontWeight: "700" }}>⬇️ Unduh JSON</Text>
+          </TouchableOpacity>
+        </View>
+        {ttdError ? <Text style={styles.error}>{ttdError}</Text> : null}
       </Bagian>
     </ScrollView>
   );

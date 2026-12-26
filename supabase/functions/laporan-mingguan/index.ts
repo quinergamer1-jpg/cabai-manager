@@ -379,12 +379,20 @@ Deno.serve(async (req: Request) => {
           if (!cacheInvStats.has(invId)) {
             const [{ data: setsInv }, { data: pbagi }] = await Promise.all([
               supabase.from("setoran").select("jumlah").eq("investor_id", invId),
-              supabase.from("periode_bagian").select("pembayaran, bagian_laba").eq("investor_id", invId),
+              supabase
+                .from("pembayaran_investor")
+                .select("jenis, jumlah")
+                .eq("investor_id", invId)
+                .is("deleted_at", null),
             ]);
             cacheInvStats.set(invId, {
               setoran: (setsInv ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
-              modalKembali: (pbagi ?? []).reduce((a, r) => a + Number(r.pembayaran ?? 0), 0),
-              bagianLaba: (pbagi ?? []).reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0),
+              modalKembali: (pbagi ?? [])
+                .filter((r) => r.jenis === "modal")
+                .reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
+              bagianLaba: (pbagi ?? [])
+                .filter((r) => r.jenis === "laba")
+                .reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
             });
           }
           const st = cacheInvStats.get(invId)!;

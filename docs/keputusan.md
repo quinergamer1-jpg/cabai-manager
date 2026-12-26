@@ -26,3 +26,6 @@ Format: tanggal · topik · keputusan · rujukan.
 | 20 | Dana pemeliharaan saat cadangan dipakai | Diisi lagi sampai batas, sesuai pemakaian | Keputusan pengelola |
 | 21 | Status dana di bawah 75% (MoU 4 ayat 1b) | Aplikasi hanya menampilkan status. Keputusan manual dengan bukti tertulis. Jalur 75% (MoU 4 ayat 1a) otomatis. | Keputusan pengelola |
 | 22 | Tanggal selesai siklus | Estimasi saja, tidak dikunci. Bisa diubah dengan alasan (misalnya cuaca). Tanggal tanam dan panen aktual dicatat. | Proposal Bab 5 |
+| 23 | Hak vs pembayaran investor | `periode_bagian.pembayaran`/`bagian_laba` = HAK per periode. Pembayaran RIEL dicatat di `pembayaran_investor` (modal/laba, sumber kas/cadangan) dan memicu kuitansi otomatis. Setelah tutup siklus, pembayaran lewat `penutupan_porsi.*_terbayar`. | Keputusan pengelola |
+| 24 | Laba berjalan | Laba boleh dibayar berkala selama siklus (tidak harus menunggu tutup), asalkan modal sudah kembali 100% dan porsi investor dihitung dari setoran. MoU belum disepakati — perlu diselaraskan saat MoU direvisi. | Keputusan pengelola |
+| 25 | Sumber pembayaran investor | Kas/rekening (akun_dana + kas_keluar) atau cadangan (cadangan_mutasi keluar). Keduanya wajib mencatat mutasi agar saldo sinkron. | Keputusan pengelola |

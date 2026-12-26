@@ -286,11 +286,13 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       const modalKembaliTotal =
         data.totalModalKembaliPeriode + cadanganUntukModal + alokasiStok.untukModal;
       const invIds = data.investorList.map((i) => i.id);
+      // "Sudah diterima" = pembayaran RIEL (pembayaran_investor), bukan hak periode_bagian
       const { data: pbagi } = invIds.length
         ? await supabase
-            .from("periode_bagian")
-            .select("investor_id, pembayaran, bagian_laba")
+            .from("pembayaran_investor")
+            .select("investor_id, jenis, jumlah")
             .in("investor_id", invIds)
+            .is("deleted_at", null)
         : { data: [] };
       const porsiRows = data.investorList.map((inv) => {
         const setoran = inv.setoran;
@@ -309,8 +311,12 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           hak_anda: modalPorsi + labaPorsi,
           hak_modal: modalPorsi,
           hak_laba: labaPorsi,
-          modal_kembali: sudah.reduce((a, r) => a + Number(r.pembayaran ?? 0), 0),
-          bagian_laba: sudah.reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0),
+          modal_kembali: sudah
+            .filter((r) => r.jenis === "modal")
+            .reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
+          bagian_laba: sudah
+            .filter((r) => r.jenis === "laba")
+            .reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
         };
       });
       if (porsiRows.length > 0) {

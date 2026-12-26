@@ -23,6 +23,7 @@ import StatusDanaScreen from "./src/screens/StatusDanaScreen";
 import GrafikScreen from "./src/screens/GrafikScreen";
 import AkunDanaScreen from "./src/screens/AkunDanaScreen";
 import PenutupanBayarScreen from "./src/screens/PenutupanBayarScreen";
+import KinerjaScreen from "./src/screens/KinerjaScreen";
 import { PengingatBell } from "./src/components/PengingatBell";
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
@@ -32,7 +33,7 @@ export default function App() {
   const [memuatSesi, setMemuatSesi] = useState(true);
   const [tab, setTab] = useState<TabKey>("beranda");
   const [subLainnya, setSubLainnya] = useState<
-    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik" | "akun_dana" | "penutupan_bayar"
+    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik" | "akun_dana" | "penutupan_bayar" | "kinerja"
   >(null);
   const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
   const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
@@ -336,6 +337,10 @@ export default function App() {
           <PenutupanBayarScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
+        {tab === "lainnya" && subLainnya === "kinerja" && (
+          <KinerjaScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
+        )}
+
         {tab === "lainnya" && subLainnya === null && (
           <View style={styles.stack}>
             <TouchableOpacity
@@ -379,6 +384,12 @@ export default function App() {
               onPress={() => setSubLainnya("tutup_siklus")}
             >
               <Text style={[styles.menuCardText, { color: "#880E4F" }]}>Tutup Siklus</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
+              onPress={() => setSubLainnya("kinerja")}
+            >
+              <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Kinerja & Bagi Hasil</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}

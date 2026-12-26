@@ -64,7 +64,7 @@ Deno.serve(async (req: Request) => {
       .is("deleted_at", null);
     const invIds = (allInv ?? []).map((i) => i.id);
 
-    const [{ data: sets }, { data: per }, { data: pbagi }] = await Promise.all([
+    const [{ data: sets }, { data: per }, { data: pbagi }, { data: porsiRow }] = await Promise.all([
       invIds.length
         ? supabase.from("setoran").select("investor_id, jumlah").in("investor_id", invIds)
         : Promise.resolve({ data: [] }),
@@ -73,7 +73,17 @@ Deno.serve(async (req: Request) => {
         .select("pengembalian_modal, sisa_modal, laba_periode")
         .eq("siklus_id", inv.siklus_id)
         .order("nomor", { ascending: false }),
-      supabase.from("periode_bagian").select("pembayaran, bagian_laba").eq("investor_id", inv.id),
+      // pembayaran_investor = pembayaran RIEL (bukan hak periode_bagian)
+      supabase
+        .from("pembayaran_investor")
+        .select("jenis, jumlah")
+        .eq("investor_id", inv.id)
+        .is("deleted_at", null),
+      supabase
+        .from("penutupan_porsi")
+        .select("modal_terbayar, laba_terbayar")
+        .eq("investor_id", inv.id)
+        .maybeSingle(),
     ]);
 
     const setoranSendiri = (sets ?? [])
@@ -95,8 +105,16 @@ Deno.serve(async (req: Request) => {
     const totalLaba = (per ?? []).reduce((a, r) => a + Number(r.laba_periode ?? 0), 0);
     const estimasiLaba = Math.round((totalLaba * 4000 * porsiBps) / 10000 / 10000);
 
-    const modalKembaliAnda = (pbagi ?? []).reduce((a, r) => a + Number(r.pembayaran ?? 0), 0);
-    const bagianLabaAnda = (pbagi ?? []).reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0);
+    const modalKembaliAnda =
+      (pbagi ?? [])
+        .filter((r) => r.jenis === "modal")
+        .reduce((a, r) => a + Number(r.jumlah ?? 0), 0) +
+      Number((porsiRow as any)?.modal_terbayar ?? 0);
+    const bagianLabaAnda =
+      (pbagi ?? [])
+        .filter((r) => r.jenis === "laba")
+        .reduce((a, r) => a + Number(r.jumlah ?? 0), 0) +
+      Number((porsiRow as any)?.laba_terbayar ?? 0);
 
     // Target setoran tunai = kebutuhan modal - aset (sesuai aturan bisnis)
     const targetSetoran = Math.max(0, Number(siklus.kebutuhan_modal) - Number(siklus.aset_nilai));

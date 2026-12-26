@@ -20,12 +20,112 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
+// Verifikasi token investor -> baris investor (null bila tidak valid/dicabut).
+async function cariInvestor(token: string) {
+  const tokenHash = await sha256Hex(token);
+  const { data: inv } = await supabase
+    .from("investor")
+    .select("id, siklus_id, nama, status, token_dicabut_at")
+    .eq("token_read_hash", tokenHash)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!inv || inv.token_dicabut_at) return null;
+  return inv;
+}
+
+// Ringkasan ketentuan utama MoU untuk ditampilkan di halaman investor (F).
+const KETENTUAN_MOU = [
+  "Bagi hasil laba bersih 40% untuk investor, 60% untuk pengelola.",
+  "Pengembalian modal didahulukan sebelum pembagian laba.",
+  "Porsi dihitung dari setoran modal sampai tanggal 7 Februari 2027 (sementara).",
+  "Cadangan dana dipakai untuk pemeliharaan; sisa akhir siklus masuk pengembalian modal dulu.",
+  "Pembayaran dicatat sebagai kuitansi digital dan ditandatangani investor.",
+];
+
+function formatRp(n: number): string {
+  return "Rp" + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+// CSV sederhana untuk ekspor data milik investor sendiri (D).
+function buatCsvInvestor(data: {
+  setoran: any[];
+  kuitansi: any[];
+  porsi: any[];
+}): string {
+  const esc = (v: any) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const baris = [
+    ["jenis", "tanggal", "keterangan", "jumlah_rp", "status"].join(","),
+    ...data.setoran.map((s) =>
+      ["setoran", s.tanggal, `setoran tahap ${s.tahap ?? "-"}`, s.jumlah, ""].map(esc).join(","),
+    ),
+    ...data.kuitansi.map((k) =>
+      ["kuitansi", k.created_at?.slice(0, 10), k.keterangan ?? k.jenis, k.jumlah, k.ttd_at ? "ditandatangani" : "belum"].map(esc).join(","),
+    ),
+    ...data.porsi.map((p) =>
+      ["penutupan_porsi", p.created_at?.slice(0, 10), `hak akhir porsi ${(Number(p.porsi_bps ?? 0) / 100).toFixed(1)}%`, Number(p.hak_anda ?? 0), ""].map(esc).join(","),
+    ),
+  ];
+  return "﻿" + baris.join("\n");
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: CORS });
   }
 
   try {
+    // --- POST: aksi tulis (saat ini hanya TTD kuitansi) ---
+    if (req.method === "POST") {
+      const body = await req.json().catch(() => null);
+      const token = String(body?.token ?? "").trim();
+      const inv = token ? await cariInvestor(token) : null;
+      if (!inv) {
+        return new Response(JSON.stringify({ error: "Token tidak valid." }), {
+          status: 403, headers: CORS,
+        });
+      }
+      if (body?.action === "ttd_kuitansi") {
+        const kuitansiId = String(body.kuitansi_id ?? "").trim();
+        const nama = String(body.nama ?? "").trim().slice(0, 100);
+        if (!kuitansiId || !nama) {
+          return new Response(JSON.stringify({ error: "Nama penandatangan wajib diisi." }), {
+            status: 400, headers: CORS,
+          });
+        }
+        const { data: k } = await supabase
+          .from("kuitansi")
+          .select("id, investor_id, ttd_at")
+          .eq("id", kuitansiId)
+          .is("deleted_at", null)
+          .maybeSingle();
+        if (!k || k.investor_id !== inv.id) {
+          return new Response(JSON.stringify({ error: "Kuitansi tidak ditemukan." }), {
+            status: 404, headers: CORS,
+          });
+        }
+        if (k.ttd_at) {
+          return new Response(JSON.stringify({ error: "Kuitansi sudah ditandatangani." }), {
+            status: 409, headers: CORS,
+          });
+        }
+        const { error: errUpd } = await supabase
+          .from("kuitansi")
+          .update({ ttd_oleh: nama, ttd_at: new Date().toISOString() })
+          .eq("id", kuitansiId);
+        if (errUpd) throw errUpd;
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: CORS });
+      }
+      return new Response(JSON.stringify({ error: "Aksi tidak dikenal." }), {
+        status: 400, headers: CORS,
+      });
+    }
+
+    if (req.method !== "GET") {
+      return new Response(JSON.stringify({ error: "Metode tidak didukung." }), {
+        status: 405, headers: CORS,
+      });
+    }
+
     const url = new URL(req.url);
     const token = url.searchParams.get("token")?.trim() ?? "";
     if (!token) {
@@ -35,16 +135,8 @@ Deno.serve(async (req) => {
       });
     }
 
-    const tokenHash = await sha256Hex(token);
-    const { data: inv, error: errInv } = await supabase
-      .from("investor")
-      .select("id, siklus_id, nama, status, token_dicabut_at")
-      .eq("token_read_hash", tokenHash)
-      .is("deleted_at", null)
-      .maybeSingle();
-
-    if (errInv) throw errInv;
-    if (!inv || inv.token_dicabut_at) {
+    const inv = await cariInvestor(token);
+    if (!inv) {
       return new Response(JSON.stringify({ error: "Tautan tidak valid atau sudah dicabut." }), {
         status: 403,
         headers: CORS,
@@ -112,6 +204,7 @@ Deno.serve(async (req) => {
       pbbRows,
       penRow,
       porsiRow,
+      kuitRows,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
       safe(supabase.from("kas_masuk").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
@@ -194,7 +287,8 @@ Deno.serve(async (req) => {
           .order("tanggal", { ascending: false }),
       ),
       safe(supabase.from("penjualan_piutang").select("pembeli, jumlah, status, jatuh_tempo, tanggal_bayar").eq("siklus_id", inv.siklus_id).order("created_at", { ascending: false })),
-      safe(supabase.from("periode_bagian").select("pembayaran, bagian_laba").eq("investor_id", inv.id)),
+      // pembayaran_investor = pembayaran RIEL selama siklus (bukan hak periode_bagian)
+      safe(supabase.from("pembayaran_investor").select("jenis, jumlah").eq("investor_id", inv.id).is("deleted_at", null)),
       safe(
         supabase
           .from("cadangan_mutasi")
@@ -221,8 +315,17 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("penutupan_porsi")
-          .select("hak_anda, hak_modal, hak_laba, modal_kembali, bagian_laba, modal_terbayar, laba_terbayar, porsi_bps")
+          .select("hak_anda, hak_modal, hak_laba, modal_kembali, bagian_laba, modal_terbayar, laba_terbayar, porsi_bps, created_at")
           .eq("investor_id", inv.id),
+      ),
+      safe(
+        supabase
+          .from("kuitansi")
+          .select("id, jenis, jumlah, sumber, keterangan, ttd_oleh, ttd_at, created_at")
+          .eq("investor_id", inv.id)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+          .limit(100),
       ),
     ]);
 
@@ -439,9 +542,19 @@ Deno.serve(async (req) => {
     const totalLabaPeriode = (perList ?? []).reduce((a, r) => a + Number(r.laba_periode ?? 0), 0);
     const estimasiLabaInvestor = Math.round((totalLabaPeriode * 4000 * porsiBps) / 10000 / 10000);
 
-    // Pengembalian modal & bagian laba yang SUDAH dibayarkan ke investor ini (periode_bagian)
-    const modalKembaliAnda = (pbagiRows as any[]).reduce((a, r) => a + Number(r.pembayaran ?? 0), 0);
-    const bagianLabaAnda = (pbagiRows as any[]).reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0);
+    // Pembayaran RIIL yang sudah diterima investor ini:
+    // pembayaran_investor (siklus berjalan) + penutupan_porsi.*_terbayar (setelah tutup)
+    const porsiRow0 = ((porsiRow as any[]) ?? [])[0];
+    const modalKembaliAnda =
+      (pbagiRows as any[])
+        .filter((r) => r.jenis === "modal")
+        .reduce((a, r) => a + Number(r.jumlah ?? 0), 0) +
+      Number(porsiRow0?.modal_terbayar ?? 0);
+    const bagianLabaAnda =
+      (pbagiRows as any[])
+        .filter((r) => r.jenis === "laba")
+        .reduce((a, r) => a + Number(r.jumlah ?? 0), 0) +
+      Number(porsiRow0?.laba_terbayar ?? 0);
 
     // --- Proyeksi penutupan siklus (urutan MoU 11, sama dengan wizard tutup siklus) ---
     const saldoCadangan = Number(cad?.[0]?.saldo_sesudah ?? 0);
@@ -463,9 +576,73 @@ Deno.serve(async (req) => {
     const hakPengelolaTotal = labaBersih - hakInvestorTotal;
     const hakInvestorSendiri = Math.round((hakInvestorTotal * porsiBps) / 10000);
 
+    // --- Kuitansi pembayaran ke investor ini ---
+    const kuitansiList = (kuitRows as any[]).map((k) => ({
+      id: k.id,
+      jenis: k.jenis,
+      jumlah: Number(k.jumlah),
+      sumber: k.sumber,
+      keterangan: k.keterangan ?? "",
+      ttd_oleh: k.ttd_oleh ?? null,
+      ttd_at: k.ttd_at ?? null,
+      tanggal: k.created_at,
+    }));
+
+    // --- Ekspor data milik investor sendiri untuk verifikasi mandiri (D) ---
+    const modeEkspor = url.searchParams.get("ekspor");
+    if (modeEkspor === "csv" || modeEkspor === "json") {
+      const setoranSendiriRows = (setList ?? [])
+        .filter((s) => s.investor_id === inv.id)
+        .map((s) => ({
+          tanggal: s.tanggal,
+          tahap: s.tahap,
+          jumlah: Number(s.jumlah),
+        }));
+      const porsiRows = ((porsiRow as any[]) ?? []).map((p) => ({
+        created_at: p.created_at,
+        porsi_bps: Number(p.porsi_bps ?? 0),
+        hak_anda: Number(p.hak_anda ?? 0),
+      }));
+      const payload = {
+        investor: inv.nama,
+        siklus: siklus?.nama ?? "",
+        diekspor_pada: new Date().toISOString(),
+        setoran: setoranSendiriRows,
+        kuitansi: kuitansiList,
+        penutupan_porsi: porsiRows,
+        posisi: {
+          setoran_sendiri: totalSetoranSendiri,
+          porsi_bps: porsiBps,
+          modal_kembali_anda: modalKembaliAnda,
+          bagian_laba_anda: bagianLabaAnda,
+          estimasi_laba_anda: estimasiLabaInvestor,
+        },
+      };
+      if (modeEkspor === "json") {
+        return new Response(JSON.stringify(payload, null, 2), {
+          status: 200,
+          headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" },
+        });
+      }
+      const csv = buatCsvInvestor({
+        setoran: setoranSendiriRows,
+        kuitansi: kuitansiList,
+        porsi: porsiRows,
+      });
+      return new Response(csv, {
+        status: 200,
+        headers: {
+          ...CORS,
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="data-investor-${inv.nama.replace(/\s+/g, "-")}.csv"`,
+        },
+      });
+    }
+
     return new Response(
       JSON.stringify({
         investor: { nama: inv.nama, status: inv.status },
+        ketentuan_mou: KETENTUAN_MOU,
         siklus: {
           nama: siklus?.nama ?? "",
           status: siklus?.status ?? "berjalan",
@@ -549,7 +726,7 @@ Deno.serve(async (req) => {
               hak_investor_total: Number(penFinal.hak_investor_total ?? 0),
               hak_pengelola_total: Number(penFinal.hak_pengelola_total ?? 0),
               porsi_bps: porsiFinal ? Number(porsiFinal.porsi_bps) : porsiBps,
-              estimasi_hak_anda: porsiFinal ? Number(porsiFinal.hak_anda) : hakInvestorSendih,
+              estimasi_hak_anda: porsiFinal ? Number(porsiFinal.hak_anda) : hakInvestorSendiri,
               modal_kembali_anda: porsiFinal ? Number(porsiFinal.modal_kembali) : modalKembaliAnda,
               bagian_laba_anda: porsiFinal ? Number(porsiFinal.bagian_laba) : bagianLabaAnda,
               sisa_kewajiban_anda: porsiFinal
@@ -595,6 +772,7 @@ Deno.serve(async (req) => {
           sisa_kewajiban_anda: null,
           };
         })(),
+        kuitansi: kuitansiList,
       }),
       { status: 200, headers: CORS },
     );
