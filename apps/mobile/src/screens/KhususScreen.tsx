@@ -14,6 +14,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { TtdMultiModal, renderBlokTtdHtml } from "../components/TtdMultiModal";
 
 interface TalanganRow {
   id: string;
@@ -28,6 +29,7 @@ interface TalanganRow {
 export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [ttdTalangan, setTtdTalangan] = useState<TalanganRow | null>(null);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [talanganList, setTalanganList] = useState<TalanganRow[]>([]);
 
@@ -299,30 +301,9 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
                 <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
                   <TouchableOpacity
                     style={[styles.secondaryBtn, { flex: 1, minHeight: 38 }]}
-                    onPress={() => {
-                      if (typeof window !== "undefined") {
-                        const win = window.open("", "_blank");
-                        if (win) {
-                          win.document.write(
-                            `<html><head><title>Berita Acara Talangan</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}.ttd{display:flex;justify-content:space-between;margin-top:48px}</style></head><body>` +
-                              `<h2>BERITA ACARA DANA TALANGAN</h2>` +
-                              `<p><b>Tanggal:</b> ${t.tanggal}</p>` +
-                              `<p><b>Pemberi Talangan:</b> ${t.pemberi}</p>` +
-                              `<p><b>Jumlah:</b> ${formatRupiah(Number(t.jumlah))}</p>` +
-                              `<p><b>Tujuan:</b> ${t.tujuan}</p>` +
-                              `<p><b>Status:</b> ${t.status === "lunas" ? "Lunas" : "Belum Lunas"}</p>` +
-                              `<p><b>Referensi Persetujuan:</b> ${t.persetujuan_ref}</p>` +
-                              `<div class="ttd"><div>Pengelola,<br><br><br>( ________________ )</div><div>Pemberi Talangan / Investor,<br><br><br>( ________________ )</div></div>` +
-                              `<script>window.print();</script></body></html>`,
-                          );
-                          win.document.close();
-                        }
-                      } else {
-                        Alert.alert("Info", "Cetak Berita Acara tersedia di versi Web.");
-                      }
-                    }}
+                    onPress={() => setTtdTalangan(t)}
                   >
-                    <Text style={styles.secondaryBtnText}>Cetak Berita Acara</Text>
+                    <Text style={styles.secondaryBtnText}>TTD & Cetak Berita Acara</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -525,6 +506,48 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
           </View>
         </View>
       </Modal>
+      <TtdMultiModal
+        visible={ttdTalangan !== null}
+        judul="Pratinjau & TTD Berita Acara Talangan"
+        ringkasan={
+          ttdTalangan
+            ? [
+                `Tanggal: ${ttdTalangan.tanggal}`,
+                `Pemberi: ${ttdTalangan.pemberi}`,
+                `Jumlah: ${formatRupiah(Number(ttdTalangan.jumlah))}`,
+                `Tujuan: ${ttdTalangan.tujuan}`,
+                `Status: ${ttdTalangan.status === "lunas" ? "Lunas" : "Belum lunas"}`,
+                `Referensi/Bukti: ${ttdTalangan.persetujuan_ref}`,
+              ]
+            : []
+        }
+        pihakList={[
+          { peran: "Pengelola", nama: "Pengelola" },
+          { peran: "Pemberi Talangan / Investor", nama: ttdTalangan?.pemberi ?? "Pemberi" },
+        ]}
+        onClose={() => setTtdTalangan(null)}
+        onCetak={(hasilTtd) => {
+          if (ttdTalangan && typeof window !== "undefined") {
+            const win = window.open("", "_blank");
+            if (win) {
+              win.document.write(
+                `<html><head><title>Berita Acara Talangan</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}</style></head><body>` +
+                  `<h2>BERITA ACARA DANA TALANGAN</h2>` +
+                  `<p><b>Tanggal:</b> ${ttdTalangan.tanggal}</p>` +
+                  `<p><b>Pemberi Talangan:</b> ${ttdTalangan.pemberi}</p>` +
+                  `<p><b>Jumlah:</b> ${formatRupiah(Number(ttdTalangan.jumlah))}</p>` +
+                  `<p><b>Tujuan:</b> ${ttdTalangan.tujuan}</p>` +
+                  `<p><b>Status:</b> ${ttdTalangan.status === "lunas" ? "Lunas" : "Belum Lunas"}</p>` +
+                  `<p><b>Referensi Persetujuan / Bukti:</b> ${ttdTalangan.persetujuan_ref}</p>` +
+                  renderBlokTtdHtml(hasilTtd) +
+                  `<script>window.print();</script></body></html>`,
+              );
+              win.document.close();
+            }
+          }
+          setTtdTalangan(null);
+        }}
+      />
     </View>
   );
 }
