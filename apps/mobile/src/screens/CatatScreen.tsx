@@ -2441,23 +2441,43 @@ export default function CatatScreen({
             <Text style={styles.sectionTitle}>Catat Aktivitas ({jenisAplikasi})</Text>
             {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
             <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
-            <View style={styles.chipRow}>
-              {([
-                { key: "produk", label: "Produk & Dosis", terbuka: appBagianProduk, set: setAppBagianProduk },
-                { key: "pekerja", label: "Pekerja & Biaya", terbuka: appBagianPekerja, set: setAppBagianPekerja },
-                { key: "lain", label: "Biaya Lain", terbuka: appBagianBiaya, set: setAppBagianBiaya },
-              ] as const).map((bagian) => (
+            <TouchableOpacity
+              onPress={() => setAppBagianProduk((v) => !v)}
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                alignItems: "center",
+                paddingVertical: 10,
+                paddingHorizontal: 12,
+                borderRadius: 8,
+                backgroundColor: "#E8F5E9",
+                borderWidth: 1,
+                borderColor: "#A5D6A7",
+                marginBottom: 8,
+              }}
+            >
+              <Text style={{ fontWeight: "700", color: "#1B5E20", fontSize: 14 }}>
+                1. Lapangan, Petak & Produk
+              </Text>
+              <Text style={{ fontWeight: "700", color: "#1B5E20" }}>
+                {appBagianProduk ? "▲ Tutup" : "▼ Buka"}
+              </Text>
+            </TouchableOpacity>
+            {produkList.length === 0 ? (
+              <View style={{ padding: 10, borderRadius: 8, backgroundColor: "#FFF3E0", borderWidth: 1, borderColor: "#FFB74D", marginBottom: 8 }}>
+                <Text style={{ fontSize: 13, color: "#E65100", fontWeight: "600" }}>
+                  Belum ada produk di stok. Beli/daftarkan produk terlebih dahulu.
+                </Text>
                 <TouchableOpacity
-                  key={bagian.key}
-                  style={[styles.chip, bagian.terbuka && styles.chipActive]}
-                  onPress={() => bagian.set((v) => !v)}
+                  style={[styles.secondaryBtn, { marginTop: 6, minHeight: 36, borderColor: "#1565C0" }]}
+                  onPress={() => setMode("beli")}
                 >
-                  <Text style={[styles.chipText, bagian.terbuka && styles.chipTextActive]}>
-                    {bagian.terbuka ? "▲ " : "▼ "}{bagian.label}
+                  <Text style={[styles.secondaryBtnText, { color: "#1565C0", fontSize: 13 }]}>
+                    + Beli Produk Dulu
                   </Text>
                 </TouchableOpacity>
-              ))}
-            </View>
+              </View>
+            ) : null}
             <Text style={styles.label}>Produk (dari stok)</Text>
             {petakList.length > 0 ? (
               <>
