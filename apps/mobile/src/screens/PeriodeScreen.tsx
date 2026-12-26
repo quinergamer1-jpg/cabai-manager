@@ -13,6 +13,7 @@ import {
   hitungKasTersedia,
   hitungKeluarCadangan,
   hitungMasukCadangan,
+  hitungPorsiPihak,
 } from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
 import { cetakMutasiArusKas } from "../lib/cetak";
@@ -28,6 +29,7 @@ interface SiklusRow {
   aset_nilai: number;
   pct_cadangan: number;
   batas_cadangan: number;
+  batas_status_dana?: string | null;
 }
 
 interface BagianRow {
@@ -42,6 +44,8 @@ interface PeriodeRow {
   nomor: number;
   tanggal: string;
   kas_tersedia: number;
+  omzet: number;
+  biaya: number;
   cadangan_masuk: number;
   pengeluaran_cadangan: number;
   pengembalian_modal: number;
@@ -49,6 +53,7 @@ interface PeriodeRow {
   sisa_modal: number;
   status: "draft" | "dikunci";
   alasan_tunda: string | null;
+  bukti_tunda_ref: string | null;
 }
 
 interface CadanganRow {
@@ -90,6 +95,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   const [kewajibanStr, setKewajibanStr] = useState("");
   const [ditunda, setDitunda] = useState(false);
   const [alasanTunda, setAlasanTunda] = useState("");
+  const [buktiTunda, setBuktiTunda] = useState("");
 
   // Modal catat keluar cadangan
   const [showKeluar, setShowKeluar] = useState(false);
@@ -99,7 +105,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const kolomSiklus = "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan";
+      const kolomSiklus = "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, batas_status_dana";
       let aktif: SiklusRow | null = null;
       if (siklusIdProp) {
         const { data: list } = await supabase
@@ -120,7 +126,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         supabase
           .from("periode")
           .select(
-            "id, nomor, tanggal, kas_tersedia, cadangan_masuk, pengeluaran_cadangan, pengembalian_modal, laba_periode, sisa_modal, status, alasan_tunda",
+            "id, nomor, tanggal, kas_tersedia, omzet, biaya, cadangan_masuk, pengeluaran_cadangan, pengembalian_modal, laba_periode, sisa_modal, status, alasan_tunda, bukti_tunda_ref",
           )
           .eq("siklus_id", aktif.id)
           .order("nomor", { ascending: false }),
@@ -149,12 +155,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
 
       const totalPetikAll = (petikData ?? []).reduce((a, r) => a + Number(r.omzet ?? 0), 0);
       const totalKeluarAll = (keluarData ?? []).reduce((a, r) => a + Number(r.total ?? 0), 0);
-      const totalSudahDirekap = (perData ?? []).reduce(
-        (a, r) => a + Number(r.kas_tersedia ?? 0),
-        0,
-      );
-      setAutoOmzet(Math.max(0, totalPetikAll - totalSudahDirekap));
-      setAutoBiaya(totalKeluarAll);
+      // Omzet/biaya yang sudah masuk rekap dikurangi — periode lama (sebelum
+      // kolom omzet/biaya ada) bernilai 0 sehingga tetap terhitung "belum rekap".
+      const omzetSudahRekap = (perData ?? []).reduce((a, r) => a + Number((r as any).omzet ?? 0), 0);
+      const biayaSudahRekap = (perData ?? []).reduce((a, r) => a + Number((r as any).biaya ?? 0), 0);
+      setAutoOmzet(Math.max(0, totalPetikAll - omzetSudahRekap));
+      setAutoBiaya(Math.max(0, totalKeluarAll - biayaSudahRekap));
       const modalKeluar = Number(aktif.kebutuhan_modal ?? 0) + totalKeluarAll;
       setTotalModalKeluar(modalKeluar);
       const jmlTanaman = Number((aktif as { jumlah_tanaman?: number }).jumlah_tanaman ?? 0);
@@ -195,8 +201,8 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       Number(kewajibanStr.replace(/\D/g, "") || "0") +
       (talanganDipilih ? Number(talanganDipilih.jumlah) : 0);
 
-    if (ditunda && !alasanTunda.trim()) {
-      Alert.alert("Validasi", "Alasan penundaan wajib diisi (MoU Pasal 6 ayat 3).");
+    if (ditunda && (!alasanTunda.trim() || !buktiTunda.trim())) {
+      Alert.alert("Validasi", "Penundaan wajib mengisi alasan DAN ID bukti Telegram (MoU Pasal 6 ayat 3).");
       return;
     }
 
@@ -229,6 +235,8 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           nomor: nomorBaru,
           tanggal: todayIso(),
           kas_tersedia: kasTersedia,
+          omzet,
+          biaya,
           cadangan_masuk: cadanganMasuk,
           pengeluaran_cadangan: 0,
           pengembalian_modal: pengembalian,
@@ -236,6 +244,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           sisa_modal: sisaModalSesudah,
           status: "draft",
           alasan_tunda: ditunda ? alasanTunda.trim() : null,
+          bukti_tunda_ref: ditunda ? buktiTunda.trim() : null,
         })
         .select("id")
         .single();
@@ -255,44 +264,77 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         if (errC) throw errC;
       }
 
-      if (pengembalian > 0) {
-        const { data: invs } = await supabase
-          .from("investor")
-          .select("id, nama")
-          .eq("siklus_id", siklus.id)
-          .is("deleted_at", null);
-        const invIds = (invs ?? []).map((i) => i.id);
-        const { data: sets } =
-          invIds.length > 0
-            ? await supabase.from("setoran").select("investor_id, jumlah").in("investor_id", invIds)
-            : { data: [] };
+      // Porsi per investor untuk pembagian modal & laba berjalan.
+      const { data: invs } = await supabase
+        .from("investor")
+        .select("id, nama")
+        .eq("siklus_id", siklus.id)
+        .is("deleted_at", null);
+      const invIds = (invs ?? []).map((i) => i.id);
+      const { data: sets } =
+        invIds.length > 0
+          ? await supabase.from("setoran").select("investor_id, jumlah").in("investor_id", invIds)
+          : { data: [] };
 
-        const setoranPerInv: Record<string, number> = {};
-        let totalSetor = 0;
-        for (const s of sets ?? []) {
-          const j = Number(s.jumlah);
-          setoranPerInv[s.investor_id] = (setoranPerInv[s.investor_id] ?? 0) + j;
-          totalSetor += j;
+      const setoranPerInv: Record<string, number> = {};
+      let totalSetor = 0;
+      for (const s of sets ?? []) {
+        const j = Number(s.jumlah);
+        setoranPerInv[s.investor_id] = (setoranPerInv[s.investor_id] ?? 0) + j;
+        totalSetor += j;
+      }
+      const modalAktual = Number(siklus.aset_nilai) + totalSetor;
+
+      // Laba periode (setelah modal kembali penuh): 40% pool investor dibagi
+      // per porsi, 60% ke pengelola — selaras keputusan laba berjalan.
+      const poolLabaInvestor = Math.round((labaPeriode * 4000) / 10000);
+      const poolLabaPengelola = labaPeriode - poolLabaInvestor;
+      const hariRekap = todayIso();
+
+      const bagianRows: Array<Record<string, unknown>> = [];
+      if (pengembalian > 0 && modalAktual > 0) {
+        bagianRows.push({
+          periode_id: perBaru.id,
+          pihak: "Aset Pengelola",
+          pembayaran: Math.round((pengembalian * Number(siklus.aset_nilai)) / modalAktual),
+        });
+      }
+      for (const inv of invs ?? []) {
+        const setoranInv = setoranPerInv[inv.id] ?? 0;
+        const porsi = hitungPorsiPihak({
+          kebutuhanModal: Number(siklus.kebutuhan_modal ?? 0),
+          asetNilai: Number(siklus.aset_nilai ?? 0),
+          totalSetoranDiterima: totalSetor,
+          setoranPihak: setoranInv,
+          tanggal: hariRekap,
+          tanggalBatasSetoran: siklus.batas_status_dana ?? undefined,
+        });
+        const pembayaran =
+          pengembalian > 0 && modalAktual > 0
+            ? Math.round((pengembalian * setoranInv) / modalAktual)
+            : 0;
+        const bagianLaba =
+          poolLabaInvestor > 0 ? Math.round((poolLabaInvestor * porsi.porsiBps) / 10000) : 0;
+        if (pembayaran > 0 || bagianLaba > 0) {
+          bagianRows.push({
+            periode_id: perBaru.id,
+            pihak: inv.nama,
+            investor_id: inv.id,
+            pembayaran,
+            bagian_laba: bagianLaba,
+          });
         }
-        const modalAktual = Number(siklus.aset_nilai) + totalSetor;
-        if (modalAktual > 0) {
-          const bagianRows = [
-            {
-              periode_id: perBaru.id,
-              pihak: "Aset Pengelola",
-              pembayaran: Math.round((pengembalian * Number(siklus.aset_nilai)) / modalAktual),
-            },
-            ...(invs ?? []).map((inv) => ({
-              periode_id: perBaru.id,
-              pihak: inv.nama,
-              investor_id: inv.id,
-              pembayaran: Math.round((pengembalian * (setoranPerInv[inv.id] ?? 0)) / modalAktual),
-            })),
-          ].filter((b) => b.pembayaran > 0);
-          if (bagianRows.length > 0) {
-            await supabase.from("periode_bagian").insert(bagianRows);
-          }
-        }
+      }
+      if (poolLabaPengelola > 0) {
+        bagianRows.push({
+          periode_id: perBaru.id,
+          pihak: "pengelola",
+          pembayaran: 0,
+          bagian_laba: poolLabaPengelola,
+        });
+      }
+      if (bagianRows.length > 0) {
+        await supabase.from("periode_bagian").insert(bagianRows);
       }
 
       if (talanganDipilih) {
@@ -314,6 +356,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       setSelectedTalanganId(null);
       setDitunda(false);
       setAlasanTunda("");
+      setBuktiTunda("");
       setShowRekap(false);
       await muatData();
         } catch (e) {
@@ -548,6 +591,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
             {p.alasan_tunda ? (
               <Text style={[styles.muted, { color: "#E65100" }]}>
                 Ditunda: {p.alasan_tunda}
+                {p.bukti_tunda_ref ? ` · Bukti: ${p.bukti_tunda_ref}` : ""}
               </Text>
             ) : null}
             {p.status === "draft" ? (
@@ -749,12 +793,20 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               </Text>
             </TouchableOpacity>
             {ditunda ? (
-              <TextInput
-                style={[styles.input, { marginTop: 6 }]}
-                value={alasanTunda}
-                onChangeText={setAlasanTunda}
-                placeholder="Alasan penundaan (wajib)"
-              />
+              <>
+                <TextInput
+                  style={[styles.input, { marginTop: 6 }]}
+                  value={alasanTunda}
+                  onChangeText={setAlasanTunda}
+                  placeholder="Alasan penundaan (wajib)"
+                />
+                <TextInput
+                  style={[styles.input, { marginTop: 6 }]}
+                  value={buktiTunda}
+                  onChangeText={setBuktiTunda}
+                  placeholder="ID pesan Telegram bukti penundaan (wajib)"
+                />
+              </>
             ) : null}
             <View style={styles.rowBtns}>
               <TouchableOpacity
