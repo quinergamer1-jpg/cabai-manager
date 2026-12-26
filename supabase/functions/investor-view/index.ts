@@ -147,7 +147,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("pengamatan")
-          .select("tanggal, jenis, tingkat, tindakan, jumlah_mati, petak:petak_id(nama)")
+          .select("tanggal, jenis, tingkat, tindakan, jumlah_mati, bukti_ref, petak:petak_id(nama)")
           .eq("siklus_id", inv.siklus_id)
           .order("tanggal", { ascending: false })
           .limit(100),
@@ -167,7 +167,13 @@ Deno.serve(async (req) => {
           .order("tanggal", { ascending: false })
           .limit(2000),
       ),
-      safe(supabase.from("petak").select("nama, luas_m2").eq("siklus_id", inv.siklus_id)),
+      safe(
+        supabase
+          .from("petak")
+          .select("nama, luas_m2, jumlah_tanaman, lokasi_maps")
+          .eq("siklus_id", inv.siklus_id)
+          .is("deleted_at", null),
+      ),
       safe(
         supabase
           .from("pengeluaran")
@@ -327,6 +333,7 @@ Deno.serve(async (req) => {
       tingkat: o.tingkat,
       tindakan: o.tindakan,
       jumlah_mati: o.jumlah_mati != null ? Number(o.jumlah_mati) : null,
+      bukti_ref: o.bukti_ref ?? null,
       petak: (o.petak as { nama: string } | null)?.nama ?? null,
     }));
     const periodeList = (perList ?? []).map((p: any) => ({

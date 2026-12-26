@@ -81,6 +81,7 @@ interface InvestorData {
       tingkat: string | null;
       tindakan: string | null;
       jumlah_mati?: number | null;
+      bukti_ref?: string | null;
       petak: string | null;
     }[];
     pengeluaran: {
@@ -113,7 +114,7 @@ interface InvestorData {
         status_bayar: string;
       }[];
     }[];
-    petak: { nama: string; luas_m2: number | null }[];
+    petak: { nama: string; luas_m2: number | null; jumlah_tanaman?: number | null; lokasi_maps?: string | null }[];
     talangan: { tanggal: string; pemberi: string; jumlah: number; status: string; tujuan: string }[];
     cadangan_mutasi: {
       tanggal: string;
@@ -847,6 +848,23 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                     {o.jumlah_mati ? ` · 🪦 ${o.jumlah_mati} mati` : ""}
                   </Text>
                   {o.tindakan ? <Text style={[styles.muted, { fontSize: 12 }]}>Tindakan: {o.tindakan}</Text> : null}
+                  {o.bukti_ref ? (
+                    o.bukti_ref.startsWith("http") ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          if (typeof window !== "undefined") window.open(o.bukti_ref!, "_blank");
+                        }}
+                      >
+                        <Text style={[styles.muted, { fontSize: 12, color: "#1565C0", textDecorationLine: "underline" }]}>
+                          📎 Lihat Foto / Bukti Telegram
+                        </Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={[styles.muted, { fontSize: 12, color: "#1565C0" }]}>
+                        📎 ID Bukti Telegram: {o.bukti_ref}
+                      </Text>
+                    )
+                  ) : null}
                 </View>
               ))}
             </Bagian>
@@ -895,9 +913,32 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               ringkasan={`${data.transparansi.pekerja.length} pekerja · ${data.transparansi.petak.length} petak`}
             >
               {data.transparansi.petak.length > 0 ? (
-                <Text style={styles.muted}>
-                  Petak: {data.transparansi.petak.map((p) => `${p.nama}${p.luas_m2 ? ` (${p.luas_m2} m²)` : ""}`).join(", ")}
-                </Text>
+                <View style={{ gap: 4, marginBottom: 6 }}>
+                  {data.transparansi.petak.map((p, pi) => (
+                    <View key={pi}>
+                      <Text style={styles.muted}>
+                        • {p.nama}
+                        {p.luas_m2 ? ` (${p.luas_m2} m²)` : ""}
+                        {p.jumlah_tanaman ? ` · ${p.jumlah_tanaman} tanaman` : ""}
+                      </Text>
+                      {p.lokasi_maps ? (
+                        <TouchableOpacity
+                          onPress={() => {
+                            const raw = p.lokasi_maps!.trim();
+                            const url = raw.startsWith("http")
+                              ? raw
+                              : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(raw)}`;
+                            if (typeof window !== "undefined") window.open(url, "_blank");
+                          }}
+                        >
+                          <Text style={[styles.muted, { fontSize: 12, color: "#1565C0", textDecorationLine: "underline" }]}>
+                            📍 Buka Lokasi Google Maps
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
               ) : null}
               {data.transparansi.pekerja.map((w, i) => {
                 const terbuka = pekerjaTerbuka === i;
