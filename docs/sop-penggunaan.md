@@ -25,7 +25,7 @@ Badge merah di pojok kanan kartu menu = hari melewati jadwal aplikasi / produk s
 
 Hasil rekap otomatis membentuk **hak** tiap investor (modal & laba, proporsional setoran).
 
-Setiap petikan & pengeluaran yang masuk rekap diberi tanda **`✓ Sudah direkap`** di tab Catat — yang belum ada tanda `◷ Belum direkap` akan masuk rekap berikutnya. Di tab Periode terlihat jumlah data yang belum direkap.
+Setiap petikan & pengeluaran yang masuk rekap diberi tanda **`✓ Sudah direkap`** di tab Catat — yang belum ada tanda `◷ Belum direkap` akan masuk rekap berikutnya. Di tab Periode terlihat jumlah data yang belum direkap. Setiap kartu periode punya tombol **"Detail Transaksi"** untuk melihat rincian petikan & pengeluaran yang masuk rekap tersebut (tanggal, keterangan, nominal).
 
 ## 3. Membayar investor (Lainnya → Kinerja & Bagi Hasil)
 

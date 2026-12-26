@@ -87,6 +87,11 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   const [autoBiaya, setAutoBiaya] = useState(0);
   const [autoKewajiban, setAutoKewajiban] = useState(0);
   const [jmlBelumRekap, setJmlBelumRekap] = useState({ petikan: 0, pengeluaran: 0 });
+  const [detailPerId, setDetailPerId] = useState<string | null>(null);
+  const [detailItems, setDetailItems] = useState<
+    { tanggal: string; jenis: string; keterangan: string; jumlah: number }[]
+  >([]);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [totalModalKeluar, setTotalModalKeluar] = useState(0);
   const [hppPerTanaman, setHppPerTanaman] = useState<number | null>(null);
 
@@ -466,6 +471,52 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
     );
   }
 
+  async function toggleDetailPeriode(id: string) {
+    if (detailPerId === id) {
+      setDetailPerId(null);
+      setDetailItems([]);
+      return;
+    }
+    setDetailPerId(id);
+    setDetailLoading(true);
+    setDetailItems([]);
+    try {
+      const [{ data: petik }, { data: keluar }] = await Promise.all([
+        supabase
+          .from("petikan")
+          .select("tanggal, kg, grade, omzet, pembeli")
+          .eq("periode_id", id)
+          .is("deleted_at", null)
+          .order("tanggal"),
+        supabase
+          .from("pengeluaran")
+          .select("tanggal, kategori, barang_jasa, total")
+          .eq("periode_id", id)
+          .is("deleted_at", null)
+          .order("tanggal"),
+      ]);
+      const items = [
+        ...(petik ?? []).map((r: any) => ({
+          tanggal: r.tanggal,
+          jenis: "Petikan",
+          keterangan: `${Number(r.kg)} kg${r.grade ? ` · ${r.grade}` : ""}${r.pembeli ? ` · ${r.pembeli}` : ""}`,
+          jumlah: Number(r.omzet),
+        })),
+        ...(keluar ?? []).map((r: any) => ({
+          tanggal: r.tanggal,
+          jenis: "Biaya",
+          keterangan: `${r.barang_jasa ?? r.kategori}`,
+          jumlah: -Number(r.total),
+        })),
+      ].sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
+      setDetailItems(items);
+    } catch {
+      setDetailItems([]);
+    } finally {
+      setDetailLoading(false);
+    }
+  }
+
   async function kunciPeriode(id: string) {
     Alert.alert("Kunci Periode", "Setelah dikunci, periode ini tidak bisa diubah.", [
       { text: "Batal", style: "cancel" },
@@ -683,6 +734,48 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               >
                 <Text style={styles.secondaryBtnText}>Kunci Periode</Text>
               </TouchableOpacity>
+            ) : null}
+            <TouchableOpacity
+              style={[styles.secondaryBtn, { marginTop: 8 }]}
+              onPress={() => toggleDetailPeriode(p.id)}
+            >
+              <Text style={styles.secondaryBtnText}>
+                {detailPerId === p.id ? "Tutup Detail Transaksi" : "Detail Transaksi"}
+              </Text>
+            </TouchableOpacity>
+            {detailPerId === p.id ? (
+              <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#EEEEEE" }}>
+                <Text style={[styles.muted, { fontWeight: "700", color: "#333" }]}>
+                  Rincian data yang masuk rekap ini:
+                </Text>
+                {detailLoading ? (
+                  <Text style={styles.muted}>Memuat...</Text>
+                ) : detailItems.length === 0 ? (
+                  <Text style={styles.muted}>
+                    Tidak ada petikan/pengeluaran bertanda (data lama sebelum penanda rekap).
+                  </Text>
+                ) : (
+                  detailItems.map((it, i) => (
+                    <View
+                      key={i}
+                      style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 4 }}
+                    >
+                      <Text style={[styles.muted, { flex: 1, paddingRight: 8 }]}>
+                        {it.tanggal} · {it.jenis} · {it.keterangan}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.muted,
+                          { fontWeight: "700", color: it.jumlah >= 0 ? "#1B5E20" : "#C62828" },
+                        ]}
+                      >
+                        {it.jumlah >= 0 ? "+" : ""}
+                        {formatRupiah(it.jumlah)}
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </View>
             ) : null}
           </View>
         ))
