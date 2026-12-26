@@ -2445,6 +2445,7 @@ export default function CatatScreen({
         produkList={produkList}
         stokMap={stokMap}
         pekerjaList={pekerjaList}
+        akunList={akunList}
         onClose={() => setMode(null)}
         onBukaBeli={() => setMode("beli")}
         onSaved={muatData}

@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { type AkunDana } from "../lib/akun";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
@@ -33,6 +34,7 @@ export interface FormAktivitasModalProps {
   stokMap: Record<string, number>;
   hargaSatuanMap?: Record<string, number>;
   pekerjaList: Array<{ id: string; nama: string; upah_default?: number }>;
+  akunList?: AkunDana[];
   onClose: () => void;
   onBukaBeli: () => void;
   onSaved: () => Promise<void> | void;
@@ -79,6 +81,7 @@ export function FormAktivitasModal({
   stokMap,
   hargaSatuanMap = {},
   pekerjaList,
+  akunList = [],
   onClose,
   onBukaBeli,
   onSaved,
@@ -109,6 +112,7 @@ export function FormAktivitasModal({
   const [lamaHari, setLamaHari] = useState("0.5");
   const [upahMap, setUpahMap] = useState<Record<string, string>>({});
   const [metodePekerja, setMetodePekerja] = useState<MetodeBayar>("hutang");
+  const [akunPekerjaId, setAkunPekerjaId] = useState<string>("");
 
   // 4. Biaya Lain
   const [biayaKopi, setBiayaKopi] = useState("");
@@ -610,6 +614,30 @@ export function FormAktivitasModal({
                     </TouchableOpacity>
                   ))}
                 </View>
+                {metodePekerja === "transfer" && (
+                  <View style={styles.chipRow}>
+                    {akunList.length === 0 ? (
+                      <Text style={{ fontSize: 12, color: "#C62828" }}>
+                        Belum ada rekening/e-wallet terdaftar di Akun Dana.
+                      </Text>
+                    ) : (
+                      akunList.map((ak) => {
+                        const aktif = akunPekerjaId === ak.id;
+                        return (
+                          <TouchableOpacity
+                            key={ak.id}
+                            style={[styles.chip, aktif && styles.chipActive]}
+                            onPress={() => setAkunPekerjaId(ak.id)}
+                          >
+                            <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                              {ak.nama} ({formatRupiah(Number(ak.saldo ?? 0))})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })
+                    )}
+                  </View>
+                )}
               </View>
             )}
 
