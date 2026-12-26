@@ -157,7 +157,7 @@ export default function CatatScreen({
   const [showTambahProduk, setShowTambahProduk] = useState(false);
   const [supplier, setSupplier] = useState("");
   const [beliJumlah, setBeliJumlah] = useState("");
-  const [beliIsiKemasan, setBeliIsiKemasan] = useState("1");
+  const [beliIsiKemasan, setBeliIsiKemasan] = useState("");
   const [beliHargaStr, setBeliHargaStr] = useState("");
   const [notaItems, setNotaItems] = useState<
     Array<{
@@ -444,15 +444,19 @@ export default function CatatScreen({
 
   function tambahItemKeNota() {
     const jumlahKemasan = Number(beliJumlah.replace(",", "."));
-    const isiPerKemasan = Number(beliIsiKemasan.replace(",", ".") || "1");
+    const isiPerKemasan = Number(beliIsiKemasan.replace(",", ".") || "0");
     const hargaPerKemasan = Number(beliHargaStr.replace(/\D/g, "") || "0");
     const produk = produkList.find((p) => p.id === beliProdukId);
     if (!produk) {
-      Alert.alert("Validasi", "Pilih produk terlebih dahulu.");
+      Alert.alert("Validasi", "Pilih atau daftarkan produk terlebih dahulu.");
       return;
     }
     if (!Number.isFinite(jumlahKemasan) || jumlahKemasan <= 0) {
       Alert.alert("Validasi", "Jumlah kemasan harus lebih dari 0.");
+      return;
+    }
+    if (!Number.isFinite(isiPerKemasan) || isiPerKemasan <= 0) {
+      Alert.alert("Validasi", `Isi per kemasan (${produk.satuan_default}) wajib diisi > 0.`);
       return;
     }
     setNotaItems((prev) => [
@@ -462,12 +466,12 @@ export default function CatatScreen({
         produkNama: produk.nama,
         satuan: produk.satuan_default,
         jumlahKemasan,
-        isiPerKemasan: isiPerKemasan > 0 ? isiPerKemasan : 1,
+        isiPerKemasan,
         hargaPerKemasan,
       },
     ]);
     setBeliJumlah("");
-    setBeliIsiKemasan("1");
+    setBeliIsiKemasan("");
     setBeliHargaStr("");
   }
 
@@ -609,7 +613,7 @@ export default function CatatScreen({
       }
 
       setBeliJumlah("");
-      setBeliIsiKemasan("1");
+      setBeliIsiKemasan("");
       setBeliHargaStr("");
       setNotaItems([]);
       setBeliOngkirStr("");
