@@ -86,7 +86,8 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
   const [bayarAkunId, setBayarAkunId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [kuitansiBayar, setKuitansiBayar] = useState<Record<string, any>>({});
-  const [pengelolaNama, setPengelolaNama] = useState("Pengelola");
+  const [pengelolaNama, setPengelolaNama] = useState("");
+  const [penggunaId, setPenggunaId] = useState<string | null>(null);
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -209,9 +210,10 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       }
       setKuitansiBayar(km);
       const pid = await getPenggunaId();
+      setPenggunaId(pid);
       if (pid) {
         const { data: pu } = await supabase.from("pengguna").select("nama").eq("id", pid).maybeSingle();
-        if (pu?.nama) setPengelolaNama(pu.nama);
+        setPengelolaNama(pu?.nama ?? "");
       }
 
       const modalSelesai = sisaModal <= 0;
@@ -308,6 +310,18 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
     setShowBayar(true);
   }
 
+  async function simpanNamaPengelola() {
+    const nama = pengelolaNama.trim();
+    if (!penggunaId || !nama) return;
+    try {
+      const { error } = await supabase.from("pengguna").update({ nama }).eq("id", penggunaId);
+      if (error) throw error;
+      Alert.alert("Tersimpan", "Nama pengelola tersimpan — dipakai untuk TTD kuitansi.");
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan nama."));
+    }
+  }
+
   // TTD pengelola pada kuitansi pembayaran (investor TTD lewat tautan baca-saja)
   async function ttdPengelolaKuitansi(pembayaranId: string) {
     const k = kuitansiBayar[pembayaranId];
@@ -319,7 +333,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
     try {
       const { error } = await supabase
         .from("kuitansi")
-        .update({ ttd_pengelola_oleh: pengelolaNama, ttd_pengelola_at: new Date().toISOString() })
+        .update({ ttd_pengelola_oleh: pengelolaNama.trim() || "Pengelola", ttd_pengelola_at: new Date().toISOString() })
         .eq("id", k.id);
       if (error) throw error;
       await muatData();
@@ -554,6 +568,24 @@ ${(function () {
       </View>
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
+
+      {/* Identitas pengelola untuk TTD kuitansi */}
+      {penggunaId ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Nama Pengelola (untuk TTD Kuitansi)</Text>
+          <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              value={pengelolaNama}
+              onChangeText={setPengelolaNama}
+              placeholder="Nama yang tercetak di tanda tangan"
+            />
+            <TouchableOpacity style={styles.bayarBtn} onPress={simpanNamaPengelola}>
+              <Text style={styles.bayarBtnText}>Simpan</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : null}
 
       {/* Ringkasan uang */}
       <View style={styles.card}>
