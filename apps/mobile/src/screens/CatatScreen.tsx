@@ -40,6 +40,7 @@ interface ProdukRow {
   nama: string;
   satuan_default: string;
   jenis: "pupuk" | "kocor" | "semprot" | "lain";
+  stok_min?: number | null;
 }
 
 interface PetakRow {
@@ -271,6 +272,7 @@ export default function CatatScreen({
   const [selectedProduk, setSelectedProduk] = useState<ProdukRow | null>(null);
   const [editProdNama, setEditProdNama] = useState("");
   const [editProdSatuan, setEditProdSatuan] = useState("");
+  const [editProdStokMin, setEditProdStokMin] = useState("");
   const [editProdJenis, setEditProdJenis] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
   const [koreksiArah, setKoreksiArah] = useState<"tambah" | "kurangi">("kurangi");
   const [koreksiJumlah, setKoreksiJumlah] = useState("");
@@ -301,7 +303,7 @@ export default function CatatScreen({
 
       const { data: prodData, error: errP } = await supabase
         .from("produk")
-        .select("id, nama, satuan_default, jenis")
+        .select("id, nama, satuan_default, jenis, stok_min")
         .is("deleted_at", null)
         .order("nama", { ascending: true });
       if (errP) throw errP;
@@ -1644,9 +1646,10 @@ export default function CatatScreen({
       Alert.alert("Validasi", "Nama produk wajib diisi.");
       return;
     }
+    const stokMinNum = editProdStokMin.trim() ? Number(editProdStokMin.replace(",", ".")) : null;
     konfirmasiSimpan(
       "Simpan Perubahan Produk",
-      `Nama: ${selectedProduk.nama} → ${nama}\nSatuan: ${editProdSatuan.trim() || "pcs"}\nJenis: ${editProdJenis}`,
+      `Nama: ${selectedProduk.nama} → ${nama}\nSatuan: ${editProdSatuan.trim() || "pcs"}\nJenis: ${editProdJenis}${stokMinNum !== null ? `\nBatas stok min: ${stokMinNum}` : ""}`,
       async () => {
     setSaving(true);
     try {
@@ -1656,6 +1659,7 @@ export default function CatatScreen({
           nama,
           satuan_default: editProdSatuan.trim() || "pcs",
           jenis: editProdJenis,
+          stok_min: stokMinNum !== null && Number.isFinite(stokMinNum) && stokMinNum >= 0 ? stokMinNum : null,
           updated_at: new Date().toISOString(),
         })
         .eq("id", selectedProduk.id);
@@ -1934,6 +1938,7 @@ export default function CatatScreen({
               setSelectedProduk(p);
               setEditProdNama(p.nama);
               setEditProdSatuan(p.satuan_default);
+              setEditProdStokMin(p.stok_min != null ? String(p.stok_min) : "");
               setEditProdJenis(p.jenis);
               setKoreksiJumlah("");
               setKoreksiAlasan("");
@@ -1944,7 +1949,13 @@ export default function CatatScreen({
             <Text style={styles.value}>{p.nama}</Text>
             <Text style={styles.muted}>
               Sisa stok: {stokMap[p.id] ?? 0} {p.satuan_default} ({p.jenis})
+              {p.stok_min != null ? ` · Batas min: ${p.stok_min}` : ""}
             </Text>
+            {p.stok_min != null && (stokMap[p.id] ?? 0) <= Number(p.stok_min) ? (
+              <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12, marginTop: 4 }}>
+                ⚠️ Stok Menipis (segera beli ulang)
+              </Text>
+            ) : null}
             <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
               Ketuk untuk edit produk / koreksi stok →
             </Text>
@@ -3382,6 +3393,14 @@ export default function CatatScreen({
                 </TouchableOpacity>
               ))}
             </View>
+            <Text style={styles.label}>Batas stok minimum ({editProdSatuan || "satuan"}, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={editProdStokMin}
+              onChangeText={setEditProdStokMin}
+              placeholder="Contoh: 100 (muncul peringatan bila sisa <= 100)"
+              keyboardType="numeric"
+            />
             <TouchableOpacity
               style={styles.secondaryBtn}
               onPress={simpanEditProduk}
