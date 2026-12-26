@@ -343,29 +343,44 @@ export default function App() {
 
         {tab === "lainnya" && subLainnya === null && (
           <View style={styles.stack}>
+            {/* Menu prioritas (keuangan & investor) — warna solid agar menonjol */}
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#1565C0", backgroundColor: "#E3F2FD" }]}
+              style={[styles.menuCardSolid, { backgroundColor: "#1B5E20" }]}
+              onPress={() => setSubLainnya("kinerja")}
+            >
+              <Text style={styles.menuCardTextSolid}>★ Kinerja & Bagi Hasil</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCardSolid, { backgroundColor: "#1565C0" }]}
               onPress={() => setSubLainnya("status_dana")}
             >
-              <Text style={[styles.menuCardText, { color: "#0D47A1" }]}>Status Dana (MoU 4)</Text>
+              <Text style={styles.menuCardTextSolid}>Status Dana (MoU 4)</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#00695C", backgroundColor: "#E0F2F1" }]}
+              style={[styles.menuCardSolid, { backgroundColor: "#00695C" }]}
               onPress={() => setSubLainnya("akun_dana")}
             >
-              <Text style={[styles.menuCardText, { color: "#004D40" }]}>Akun Dana & Saldo Kas</Text>
+              <Text style={styles.menuCardTextSolid}>Akun Dana & Saldo Kas</Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCardSolid, { backgroundColor: "#E65100" }]}
+              onPress={() => setSubLainnya("utang_piutang")}
+            >
+              <Text style={styles.menuCardTextSolid}>Utang & Piutang</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCardSolid, { backgroundColor: "#6A1B9A" }]}
+              onPress={() => setSubLainnya("penutupan_bayar")}
+            >
+              <Text style={styles.menuCardTextSolid}>Pembayaran Penutupan Investor</Text>
+            </TouchableOpacity>
+
+            {/* Menu operasional */}
             <TouchableOpacity
               style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#283593", backgroundColor: "#E8EAF6" }]}
               onPress={() => setSubLainnya("grafik")}
             >
               <Text style={[styles.menuCardText, { color: "#1A237E" }]}>Grafik Harga Jual</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#E65100", backgroundColor: "#FFF3E0" }]}
-              onPress={() => setSubLainnya("utang_piutang")}
-            >
-              <Text style={[styles.menuCardText, { color: "#BF360C" }]}>Utang & Piutang</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
@@ -384,18 +399,6 @@ export default function App() {
               onPress={() => setSubLainnya("tutup_siklus")}
             >
               <Text style={[styles.menuCardText, { color: "#880E4F" }]}>Tutup Siklus</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
-              onPress={() => setSubLainnya("kinerja")}
-            >
-              <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Kinerja & Bagi Hasil</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
-              onPress={() => setSubLainnya("penutupan_bayar")}
-            >
-              <Text style={[styles.menuCardText, { color: "#4A148C" }]}>Pembayaran Penutupan Investor</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#EF6C00", backgroundColor: "#FFF8E1" }]}
@@ -553,6 +556,18 @@ const styles = StyleSheet.create({
     borderColor: "#E0E0E0",
   },
   menuCardText: { fontSize: 16, fontWeight: "600", color: "#212121" },
+  menuCardSolid: {
+    minHeight: 56,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+    elevation: 2,
+    shadowColor: "#000",
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  menuCardTextSolid: { fontSize: 17, fontWeight: "800", color: "#FFFFFF" },
   tabBar: {
     flexDirection: "row",
     backgroundColor: "#FFFFFF",
