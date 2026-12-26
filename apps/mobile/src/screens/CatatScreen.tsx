@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -145,6 +145,12 @@ export default function CatatScreen({
   const [petikanList, setPetikanList] = useState<PetikanRow[]>([]);
   const [piutangList, setPiutangList] = useState<PiutangRow[]>([]);
   const [aplikasiList, setAplikasiList] = useState<AplikasiRow[]>([]);
+  const [jadwal, setJadwal] = useState<{
+    kocor: number | null;
+    semprotNutrisi: number | null;
+    pupukSusulan: number | null;
+  }>({ kocor: null, semprotNutrisi: null, pupukSusulan: null });
+  const [terakhirApp, setTerakhirApp] = useState<Record<string, string>>({});
 
   const [mode, setMode] = useState<ModeForm>(null);
   const [saving, setSaving] = useState(false);
@@ -285,24 +291,45 @@ export default function CatatScreen({
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      let aktif: { id: string; nama: string; tanggal_mulai: string } | null = null;
+      let aktif: {
+        id: string;
+        nama: string;
+        tanggal_mulai: string;
+        jadwal_kocor_hari: number | null;
+        jadwal_semprot_nutrisi_hari: number | null;
+        jadwal_pupuk_susulan_hari: number | null;
+      } | null = null;
+      const KOL_SIKLUS_JADWAL =
+        "id, nama, tanggal_mulai, jadwal_kocor_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari";
       if (siklusIdProp) {
         const { data: siklusList } = await supabase
           .from("siklus")
-          .select("id, nama, tanggal_mulai")
+          .select(KOL_SIKLUS_JADWAL)
           .eq("id", siklusIdProp)
           .is("ditutup_at", null)
           .limit(1);
         aktif = siklusList?.[0] ?? null;
       }
       if (!aktif) {
-        aktif = await fetchSiklusAktif<{ id: string; nama: string; tanggal_mulai: string }>("id, nama, tanggal_mulai");
+        aktif = await fetchSiklusAktif<{
+          id: string;
+          nama: string;
+          tanggal_mulai: string;
+          jadwal_kocor_hari: number | null;
+          jadwal_semprot_nutrisi_hari: number | null;
+          jadwal_pupuk_susulan_hari: number | null;
+        }>(KOL_SIKLUS_JADWAL);
       }
       const aktifId = aktif?.id ?? null;
       setSiklusId(aktifId);
       setTanggalTanam(aktif?.tanggal_mulai ?? null);
       setHst(hitungHst(aktif?.tanggal_mulai));
       setSiklusNama(aktif?.nama ?? "");
+      setJadwal({
+        kocor: aktif?.jadwal_kocor_hari ?? null,
+        semprotNutrisi: aktif?.jadwal_semprot_nutrisi_hari ?? null,
+        pupukSusulan: aktif?.jadwal_pupuk_susulan_hari ?? null,
+      });
 
       const { data: prodData, error: errP } = await supabase
         .from("produk")
@@ -314,7 +341,7 @@ export default function CatatScreen({
 
       if (!aktifId) return;
 
-      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData }, { data: pekData }] =
+      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData }, { data: pekData }, { data: appSemua }] =
         await Promise.all([
           supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", aktifId),
           supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
@@ -343,6 +370,11 @@ export default function CatatScreen({
             .select("id, nama, upah_default")
             .is("deleted_at", null)
             .order("nama", { ascending: true }),
+          supabase
+            .from("aplikasi")
+            .select("jenis, tanggal")
+            .eq("siklus_id", aktifId)
+            .order("tanggal", { ascending: false }),
         ]);
 
       const masukMap: Record<string, number> = {};
@@ -393,6 +425,11 @@ export default function CatatScreen({
         })),
       );
       setAplikasiList(appData ?? []);
+      const terakhir: Record<string, string> = {};
+      for (const a of appSemua ?? []) {
+        if (!terakhir[a.jenis]) terakhir[a.jenis] = a.tanggal;
+      }
+      setTerakhirApp(terakhir);
       setPetakList(ptkData ?? []);
       setPekerjaList(
         (pekData ?? []).map((p: any) => ({
@@ -411,6 +448,35 @@ export default function CatatScreen({
   useEffect(() => {
     muatData();
   }, [muatData]);
+
+  // Badge merah pada kartu menu: jumlah hari melewati jadwal aplikasi
+  // (acuan sama dengan pengingat di Beranda), atau jumlah produk stok menipis.
+  const badgeMenu = useMemo(() => {
+    const b: Record<string, number> = {};
+    const acuan = tanggalTanam;
+    const hariSejak = (tgl: string | null | undefined): number | null => {
+      const src = tgl ?? acuan;
+      if (!src) return null;
+      const t = Date.parse(src.slice(0, 10) + "T00:00:00Z");
+      if (Number.isNaN(t)) return null;
+      return Math.floor((Date.now() - t) / 86400000);
+    };
+    const cekJadwal = (kunci: string, jenis: string, interval: number | null) => {
+      if (!interval || interval <= 0) return;
+      const h = hariSejak(terakhirApp[jenis]);
+      if (h !== null && h >= interval) {
+        b[kunci] = Math.max(1, h - interval);
+      }
+    };
+    cekJadwal("semprot", "semprot", jadwal.semprotNutrisi);
+    cekJadwal("kocor", "kocor", jadwal.kocor);
+    cekJadwal("pupuk", "pupuk_susulan", jadwal.pupukSusulan);
+    const menipis = produkList.filter(
+      (p) => p.stok_min != null && (stokMap[p.id] ?? 0) <= Number(p.stok_min),
+    ).length;
+    if (menipis > 0) b["beli"] = menipis;
+    return b;
+  }, [tanggalTanam, terakhirApp, jadwal, produkList, stokMap]);
 
   async function simpanProdukBaru() {
     const nama = produkBaruNama.trim();
@@ -1827,6 +1893,9 @@ export default function CatatScreen({
         </View>
       ) : null}
       <Text style={styles.sectionTitle}>Menu Catat Cepat</Text>
+      <Text style={styles.muted}>
+        Angka merah = hari melewati jadwal aplikasi (untuk Beli: jumlah produk stok menipis).
+      </Text>
       <View style={styles.grid}>
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
@@ -1839,6 +1908,11 @@ export default function CatatScreen({
           }
         >
           <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Semprot</Text>
+          {badgeMenu.semprot ? (
+            <View style={styles.badgeKetinggalan}>
+              <Text style={styles.badgeKetinggalanText}>{badgeMenu.semprot}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#00695C", backgroundColor: "#E0F2F1" }]}
@@ -1851,6 +1925,11 @@ export default function CatatScreen({
           }
         >
           <Text style={[styles.menuCardText, { color: "#004D40" }]}>Kocor</Text>
+          {badgeMenu.kocor ? (
+            <View style={styles.badgeKetinggalan}>
+              <Text style={styles.badgeKetinggalanText}>{badgeMenu.kocor}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#33691E", backgroundColor: "#F1F8E9" }]}
@@ -1863,6 +1942,11 @@ export default function CatatScreen({
           }
         >
           <Text style={[styles.menuCardText, { color: "#33691E" }]}>Pupuk</Text>
+          {badgeMenu.pupuk ? (
+            <View style={styles.badgeKetinggalan}>
+              <Text style={styles.badgeKetinggalanText}>{badgeMenu.pupuk}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#1565C0", backgroundColor: "#E3F2FD" }]}
@@ -1872,6 +1956,11 @@ export default function CatatScreen({
           }}
         >
           <Text style={[styles.menuCardText, { color: "#0D47A1" }]}>Beli Produk</Text>
+          {badgeMenu.beli ? (
+            <View style={styles.badgeKetinggalan}>
+              <Text style={styles.badgeKetinggalanText}>{badgeMenu.beli}</Text>
+            </View>
+          ) : null}
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#E65100", backgroundColor: "#FFF3E0" }]}
@@ -3944,6 +4033,19 @@ const styles = StyleSheet.create({
     borderColor: "#E0E0E0",
   },
   menuCardText: { fontSize: 16, fontWeight: "600", color: "#212121" },
+  badgeKetinggalan: {
+    position: "absolute",
+    top: 6,
+    right: 8,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 5,
+    backgroundColor: "#C62828",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeKetinggalanText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
   sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
   label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
   linkText: { fontSize: 14, color: "#1B5E20", fontWeight: "600" },
