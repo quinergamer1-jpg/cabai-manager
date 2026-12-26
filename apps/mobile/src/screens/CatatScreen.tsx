@@ -273,6 +273,7 @@ export default function CatatScreen({
   const [editProdNama, setEditProdNama] = useState("");
   const [editProdSatuan, setEditProdSatuan] = useState("");
   const [editProdStokMin, setEditProdStokMin] = useState("");
+  const [filterJenisApp, setFilterJenisApp] = useState<"semua" | "semprot" | "kocor" | "pupuk">("semua");
   const [editProdJenis, setEditProdJenis] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
   const [koreksiArah, setKoreksiArah] = useState<"tambah" | "kurangi">("kurangi");
   const [koreksiJumlah, setKoreksiJumlah] = useState("");
@@ -1827,7 +1828,7 @@ export default function CatatScreen({
       <Text style={styles.sectionTitle}>Menu Catat Cepat</Text>
       <View style={styles.grid}>
         <TouchableOpacity
-          style={styles.menuCard}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
           onPress={() =>
             bukaDenganCekPetak(() => {
               setJenisAplikasi("semprot");
@@ -1836,10 +1837,10 @@ export default function CatatScreen({
             })
           }
         >
-          <Text style={styles.menuCardText}>Semprot</Text>
+          <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Semprot</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.menuCard}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#00695C", backgroundColor: "#E0F2F1" }]}
           onPress={() =>
             bukaDenganCekPetak(() => {
               setJenisAplikasi("kocor");
@@ -1848,10 +1849,10 @@ export default function CatatScreen({
             })
           }
         >
-          <Text style={styles.menuCardText}>Kocor</Text>
+          <Text style={[styles.menuCardText, { color: "#004D40" }]}>Kocor</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.menuCard}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#33691E", backgroundColor: "#F1F8E9" }]}
           onPress={() =>
             bukaDenganCekPetak(() => {
               setJenisAplikasi("pupuk_susulan");
@@ -1860,19 +1861,19 @@ export default function CatatScreen({
             })
           }
         >
-          <Text style={styles.menuCardText}>Pupuk</Text>
+          <Text style={[styles.menuCardText, { color: "#33691E" }]}>Pupuk</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.menuCard}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#1565C0", backgroundColor: "#E3F2FD" }]}
           onPress={() => {
             if (produkList[0]) setBeliProdukId(produkList[0].id);
             setMode("beli");
           }}
         >
-          <Text style={styles.menuCardText}>Beli Produk</Text>
+          <Text style={[styles.menuCardText, { color: "#0D47A1" }]}>Beli Produk</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.menuCard}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#E65100", backgroundColor: "#FFF3E0" }]}
           onPress={() =>
             bukaDenganCekPetak(() => {
               setPetikNomor(String(petikanList.length + 1));
@@ -1880,19 +1881,19 @@ export default function CatatScreen({
             })
           }
         >
-          <Text style={styles.menuCardText}>Petik / Panen</Text>
+          <Text style={[styles.menuCardText, { color: "#BF360C" }]}>Petik / Panen</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.menuCard}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
           onPress={() => bukaDenganCekPetak(() => setMode("pengamatan"))}
         >
-          <Text style={styles.menuCardText}>Pengamatan</Text>
+          <Text style={[styles.menuCardText, { color: "#4A148C" }]}>Pengamatan</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.menuCard}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#B71C1C", backgroundColor: "#FFEBEE" }]}
           onPress={() => bukaDenganCekPetak(() => setMode("pengeluaran"))}
         >
-          <Text style={styles.menuCardText}>Pengeluaran Ops (Olah Lahan / Sewa)</Text>
+          <Text style={[styles.menuCardText, { color: "#B71C1C" }]}>Pengeluaran Ops (Olah Lahan / Sewa)</Text>
         </TouchableOpacity>
       </View>
 
@@ -2032,12 +2033,40 @@ export default function CatatScreen({
       {tabDaftar === "aktivitas" && (
         <>
       <Text style={styles.sectionTitle}>Riwayat Aktivitas Lapangan ({aplikasiList.length})</Text>
-      {aplikasiList.length === 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.muted}>Belum ada aktivitas lapangan tercatat.</Text>
-        </View>
-      ) : (
-        aplikasiList.map((ap) => {
+      <View style={styles.chipRow}>
+        {(
+          [
+            { key: "semua", label: "Semua" },
+            { key: "semprot", label: "Semprot" },
+            { key: "kocor", label: "Kocor" },
+            { key: "pupuk", label: "Pupuk" },
+          ] as const
+        ).map((f) => (
+          <TouchableOpacity
+            key={f.key}
+            style={[styles.chip, filterJenisApp === f.key && styles.chipActive]}
+            onPress={() => setFilterJenisApp(f.key)}
+          >
+            <Text style={[styles.chipText, filterJenisApp === f.key && styles.chipTextActive]}>
+              {f.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {(() => {
+        const listFiltered = aplikasiList.filter((ap) => {
+          if (filterJenisApp === "semua") return true;
+          if (filterJenisApp === "pupuk") return ap.jenis.startsWith("pupuk");
+          return ap.jenis === filterJenisApp;
+        });
+        if (listFiltered.length === 0) {
+          return (
+            <View style={styles.card}>
+              <Text style={styles.muted}>Tidak ada aktivitas pada filter ini.</Text>
+            </View>
+          );
+        }
+        return listFiltered.map((ap) => {
           const prod = produkList.find((p) => p.id === ap.produk_id);
           return (
             <View key={ap.id} style={styles.card}>
@@ -2051,8 +2080,8 @@ export default function CatatScreen({
               {ap.catatan ? <Text style={styles.muted}>{ap.catatan}</Text> : null}
             </View>
           );
-        })
-      )}
+        });
+      })()}
         </>
       )}
 
