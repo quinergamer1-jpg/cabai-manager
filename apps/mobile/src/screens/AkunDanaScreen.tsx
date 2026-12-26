@@ -112,22 +112,26 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
       async () => {
         setSaving(true);
         try {
-      const penggunaId = await getPenggunaId();
-      const payload = {
-        nama: nama.trim(),
-        jenis,
-        saldo_awal: Number(saldoAwalStr.replace(/\D/g, "") || "0"),
-        aktif,
-        updated_by: penggunaId,
-      };
-      const { error } = editId
-        ? await supabase.from("akun_dana").update(payload).eq("id", editId)
-        : await supabase.from("akun_dana").insert({ ...payload, created_by: penggunaId });
-      if (error) throw error;
+          const penggunaId = await getPenggunaId();
+          const basePayload = {
+            nama: nama.trim(),
+            jenis,
+            saldo_awal: saldoAwal,
+            aktif,
+          };
+          const { error } = editId
+            ? await supabase.from("akun_dana").update(basePayload).eq("id", editId)
+            : await supabase.from("akun_dana").insert({ ...basePayload, created_by: penggunaId });
+          if (error) throw error;
           setShowForm(false);
           await muatData();
         } catch (e) {
-          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan akun."));
+          const msg = getErrMsg(e, "Gagal menyimpan akun.");
+          if (typeof window !== "undefined" && typeof window.alert === "function") {
+            window.alert(`Gagal: ${msg}`);
+          } else {
+            Alert.alert("Gagal", msg);
+          }
         } finally {
           setSaving(false);
         }
