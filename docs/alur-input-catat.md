@@ -193,7 +193,7 @@ Data yang bisa diekspor per siklus:
 4. **Biaya**: rincian per kategori (bibit, pupuk, tenaga_kerja, lain)
 5. **Pengamatan**: frekuensi & tingkat serangan hama/penyakit per petak
 6. **Piutang**: belum/lunas, umur piutang
-7. **Dana**: status dana investor vs target 75%, selisih, tanggal batas
+7. **Dana**: status dana investor vs ambang siklus (default 75%), selisih, tanggal batas
 
 Semua data bersumber dari tabel terstruktur — tidak ada yang bergantung
 pada parsing teks `catatan`.

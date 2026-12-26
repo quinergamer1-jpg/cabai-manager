@@ -17,9 +17,9 @@ Sumber: MoU Perjanjian Bagi Hasil dan Proposal Cabai. Setiap rumus diberi rujuka
 
 ## B. Status dana (MoU 4)
 - Target: 100% kebutuhan dana tunai paling lambat 7 Feb 2027.
-- Minimal 75%: Rp7.725.000 (jika kebutuhan tunai Rp10.300.000).
-- Jika dana minimal 75% pada tanggal tersebut: jumlah tanaman tetap 1.400 dan pupuk susulan dihemat terutama dengan mengurangi dosis per aplikasi, hasil bisa lebih rendah (MoU 4 ayat 1a). Ini jalur yang diotomatiskan aplikasi.
-- Jika dana di bawah 75%: jumlah tanaman dikurangi atau rencana dibahas ulang secara tertulis (MoU 4 ayat 1b). Aplikasi TIDAK memutuskan jalur ini. Aplikasi hanya menampilkan status "Dana di bawah 75%", dan keputusan dicatat manual oleh pengelola dengan bukti tertulis.
+- Ambang status dana default 75% (7500 basis 10.000; Rp7.725.000 jika kebutuhan tunai Rp10.300.000). Nilai disimpan per siklus dan dapat disesuaikan berdasarkan kesepakatan tertulis untuk kerja sama terkait.
+- Jika dana mencapai ambang yang disepakati pada tanggal batas: jalur (a) MoU 4 ayat 1 diterapkan sesuai kesepakatan; pada MoU saat ini jumlah tanaman tetap 1.400 dan pupuk susulan dihemat terutama dengan mengurangi dosis per aplikasi, hasil bisa lebih rendah. Status ini dihitung otomatis memakai nilai per siklus.
+- Jika dana di bawah ambang yang disepakati: jalur (b) MoU 4 ayat 1, manual. Aplikasi TIDAK memutuskan jalur ini. Aplikasi hanya menampilkan status "Dana di bawah ambang" dan keputusan dicatat manual oleh pengelola dengan bukti tertulis.
 - Perubahan jadwal, sumber dana, atau rencana wajib tertulis dan disetujui sebelum tanam (MoU 4 ayat 2).
 
 ## C. Dana pemeliharaan (cadangan)

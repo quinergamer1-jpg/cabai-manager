@@ -62,7 +62,7 @@ Status: disetujui untuk pengerjaan MVP. Semua keputusan terbuka sudah ditutup (l
 |---|---|---|
 | MoU 2 | Objek (±1.400 tanaman, ±840 m²) dan jangka waktu siklus | Data siklus |
 | MoU 3 | Modal Rp12.559.000, setoran tahap 1–3, rincian aset | Modal dan setoran (4.1) |
-| MoU 4 | Dana tidak terpenuhi: minimal 75% (Rp7.725.000) per 7 Februari 2027 | Status dana (4.2) |
+| MoU 4 | Dana tidak terpenuhi: ambang default 75% (Rp7.725.000) per 7 Februari 2027; dapat ditetapkan per siklus sesuai kesepakatan tertulis | Status dana (4.2) |
 | MoU 5 | Pengeluaran di luar anggaran butuh persetujuan tertulis investor | Pengeluaran (4.4) |
 | MoU 6 | Periode, dana pemeliharaan 70% sampai Rp1.000.000, pengembalian modal, bagi hasil 40:60 | Rekap periode (4.7) |
 | MoU 7 | Risiko; gagal total: sisa kas dan stok dibagi sesuai porsi | Gagal total (4.9) |
@@ -122,7 +122,7 @@ Prinsip UI:
 
 ### 4.2 Status dana (MoU 4)
 
-- Dana tunai terkumpul dibandingkan dengan 75% dari kebutuhan dana tunai (Rp7.725.000).
+- Dana tunai terkumpul dibandingkan dengan ambang siklus (default 75%, Rp7.725.000).
 - Batas: 7 Februari 2027. Kalau belum tercapai, aplikasi menampilkan dua pilihan sesuai MoU 4 dan mencatat keputusan pengelola.
 - Perubahan jadwal harus dicatat tertulis (dokumen atau tangkapan layar chat).
 
@@ -367,7 +367,7 @@ Tipe uang: integer dalam rupiah (tanpa desimal). Persen: integer dalam basis 10.
 - Constraint: jumlah > 0. Total setoran per siklus ≤ kebutuhan_tunai.
 
 **pengaturan_dana**
-- batas status 75% (7500) dan tanggal 2027-02-07, jadwal tahap default
+- ambang status dana per siklus (default 75%, 7500 basis 10.000) dan tanggal 2027-02-07, jadwal tahap default
 
 ### 7.2 Operasional
 

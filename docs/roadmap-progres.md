@@ -10,7 +10,7 @@ Daftar urutan pekerjaan MVP berdasarkan `PRD_Aplikasi_Cabai.md` dan `docs/fitur/
 ## Tahap 2: Aplikasi Inti (`apps/mobile`)
 - [x] Login Pengelola (`LoginScreen.tsx`)
 - [x] Beranda live (`BerandaScreen.tsx`)
-- [x] Modal & Setoran (`ModalScreen.tsx`) — investor, setoran, status dana 75%, porsi sementara/final
+- [x] Modal & Setoran (`ModalScreen.tsx`) — investor, setoran, status dana (ambang default 75%), porsi sementara/final
 - [x] Catat Operasional (`CatatScreen.tsx`) — beli produk, stok & koreksi, semprot/kocor/pupuk adaptif, petik/panen, piutang, pengamatan
 - [x] Periode & Cadangan (`PeriodeScreen.tsx`) — rekap periode, masuk/keluar cadangan, penundaan, kunci periode
 - [x] Petak / Lahan (`PetakScreen.tsx`) & integrasi opsional ke `CatatScreen`

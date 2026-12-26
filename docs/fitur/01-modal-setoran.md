@@ -29,9 +29,9 @@ Mencatat kebutuhan modal, aset, janji setor, setoran tiap investor, dan porsi.
 
 ## Status dana (MoU 4)
 - Hitung persen terkumpul dari kebutuhan tunai.
-- Ambang 75% (Rp7.725.000) per 7 Feb 2027.
-- Dana minimal 75%: jalur (a) MoU 4 ayat 1, otomatis. Aplikasi menampilkan "Dana minimal 75%: jumlah tanaman 1.400, pupuk susulan dihemat".
-- Dana di bawah 75%: jalur (b) MoU 4 ayat 1, manual. Aplikasi menampilkan status "Dana di bawah 75%" dan kolom catatan keputusan. Keputusan (jumlah tanaman dikurangi atau rencana dibahas ulang) dicatat pengelola dengan bukti tertulis. Tidak ada perubahan data otomatis.
+- Ambang default 75% (Rp7.725.000) per 7 Feb 2027; ambang dapat dikoreksi per siklus mengikuti kesepakatan tertulis kerja sama tersebut.
+- Dana mencapai ambang siklus: jalur (a) MoU 4 ayat 1, otomatis berdasarkan ambang tersimpan. Untuk MoU saat ini, aplikasi menampilkan "Dana minimal 75%: jumlah tanaman 1.400, pupuk susulan dihemat".
+- Dana di bawah ambang siklus: jalur (b) MoU 4 ayat 1, manual. Aplikasi menampilkan status "Dana di bawah ambang" dan kolom catatan keputusan. Keputusan (jumlah tanaman dikurangi atau rencana dibahas ulang) dicatat pengelola dengan bukti tertulis. Tidak ada perubahan data otomatis.
 
 ## Pengingat
 - 3 hari sebelum jatuh tempo, ke investor yang belum lunas (lewat bot).
