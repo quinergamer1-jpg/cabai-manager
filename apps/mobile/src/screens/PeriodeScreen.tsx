@@ -578,20 +578,52 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
             <Text style={styles.sectionTitle}>Mutasi Cadangan ({cadanganList.length})</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <TouchableOpacity
-                onPress={() =>
-                  cetakMutasiArusKas({
-                    judul: "LAPORAN MUTASI DANA CADANGAN / PEMELIHARAAN",
-                    namaAkun: "Dana Cadangan",
-                    mutasi: cadanganList.map((c) => ({
-                      tanggal: c.tanggal,
-                      jenis: c.jenis,
-                      kategori: "Cadangan",
-                      keterangan: c.keterangan ?? "-",
-                      jumlah: Number(c.jumlah),
-                      saldoSesudah: Number(c.saldo_sesudah),
-                    })),
-                  })
-                }
+                onPress={async () => {
+                  try {
+                    const [{ data: km }, { data: kk }] = await Promise.all([
+                      supabase
+                        .from("kas_masuk")
+                        .select("tanggal, kategori, keterangan, jumlah")
+                        .eq("siklus_id", siklus?.id ?? "")
+                        .order("tanggal", { ascending: false }),
+                      supabase
+                        .from("kas_keluar")
+                        .select("tanggal, kategori, keterangan, jumlah")
+                        .eq("siklus_id", siklus?.id ?? "")
+                        .order("tanggal", { ascending: false }),
+                    ]);
+                    const gabungan = [
+                      ...cadanganList.map((c) => ({
+                        tanggal: c.tanggal,
+                        jenis: c.jenis,
+                        kategori: "Cadangan",
+                        keterangan: c.keterangan ?? "-",
+                        jumlah: Number(c.jumlah),
+                        saldoSesudah: Number(c.saldo_sesudah),
+                      })),
+                      ...(km ?? []).map((m: any) => ({
+                        tanggal: m.tanggal,
+                        jenis: "masuk" as const,
+                        kategori: m.kategori ?? "Kas Masuk",
+                        keterangan: m.keterangan ?? "-",
+                        jumlah: Number(m.jumlah ?? 0),
+                      })),
+                      ...(kk ?? []).map((k: any) => ({
+                        tanggal: k.tanggal,
+                        jenis: "keluar" as const,
+                        kategori: k.kategori ?? "Kas Keluar",
+                        keterangan: k.keterangan ?? "-",
+                        jumlah: Number(k.jumlah ?? 0),
+                      })),
+                    ].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+                    cetakMutasiArusKas({
+                      judul: "LAPORAN MUTASI ARUS KAS LENGKAP (CADANGAN, CASH & REKENING)",
+                      mutasi: gabungan,
+                    });
+                  } catch (e) {
+                    Alert.alert("Gagal", getErrMsg(e, "Gagal memuat mutasi arus kas."));
+                  }
+                }}
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 5,
@@ -602,7 +634,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
                 }}
               >
                 <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 12 }}>
-                  Cetak PDF
+                  Cetak PDF Arus Kas
                 </Text>
               </TouchableOpacity>
             <TouchableOpacity
