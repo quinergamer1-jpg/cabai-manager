@@ -86,6 +86,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   const [autoOmzet, setAutoOmzet] = useState(0);
   const [autoBiaya, setAutoBiaya] = useState(0);
   const [autoKewajiban, setAutoKewajiban] = useState(0);
+  const [jmlBelumRekap, setJmlBelumRekap] = useState({ petikan: 0, pengeluaran: 0 });
   const [totalModalKeluar, setTotalModalKeluar] = useState(0);
   const [hppPerTanaman, setHppPerTanaman] = useState<number | null>(null);
 
@@ -144,12 +145,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           .eq("status", "belum_lunas"),
         supabase
           .from("petikan")
-          .select("omzet")
+          .select("omzet, periode_id")
           .eq("siklus_id", aktif.id)
           .is("deleted_at", null),
         supabase
           .from("pengeluaran")
-          .select("total")
+          .select("total, periode_id")
           .eq("siklus_id", aktif.id)
           .is("deleted_at", null),
         supabase
@@ -181,14 +182,19 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       const utangBelum = (utangData ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
       setAutoKewajiban(upahTerutang + utangBelum);
 
+      // Hanya data yang BELUM bertanda periode_id yang dihitung sebagai
+      // omzet/biaya belum direkap — penanda diisi otomatis saat rekap disimpan.
+      const belumRekap = (r: any) => r.periode_id == null;
       const totalPetikAll = (petikData ?? []).reduce((a, r) => a + Number(r.omzet ?? 0), 0);
       const totalKeluarAll = (keluarData ?? []).reduce((a, r) => a + Number(r.total ?? 0), 0);
-      // Omzet/biaya yang sudah masuk rekap dikurangi — periode lama (sebelum
-      // kolom omzet/biaya ada) bernilai 0 sehingga tetap terhitung "belum rekap".
-      const omzetSudahRekap = (perData ?? []).reduce((a, r) => a + Number((r as any).omzet ?? 0), 0);
-      const biayaSudahRekap = (perData ?? []).reduce((a, r) => a + Number((r as any).biaya ?? 0), 0);
-      setAutoOmzet(Math.max(0, totalPetikAll - omzetSudahRekap));
-      setAutoBiaya(Math.max(0, totalKeluarAll - biayaSudahRekap));
+      const omzetBelumRekap = (petikData ?? []).filter(belumRekap).reduce((a, r) => a + Number(r.omzet ?? 0), 0);
+      const biayaBelumRekap = (keluarData ?? []).filter(belumRekap).reduce((a, r) => a + Number(r.total ?? 0), 0);
+      setAutoOmzet(omzetBelumRekap);
+      setAutoBiaya(biayaBelumRekap);
+      setJmlBelumRekap({
+        petikan: (petikData ?? []).filter(belumRekap).length,
+        pengeluaran: (keluarData ?? []).filter(belumRekap).length,
+      });
       const modalKeluar = Number(aktif.kebutuhan_modal ?? 0) + totalKeluarAll;
       setTotalModalKeluar(modalKeluar);
       const jmlTanaman = Number((aktif as { jumlah_tanaman?: number }).jumlah_tanaman ?? 0);
@@ -291,6 +297,21 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         });
         if (errC) throw errC;
       }
+
+      // Tandai semua petikan & pengeluaran yang belum direkap sebagai bagian
+      // periode ini — muncul sebagai "sudah direkap" di riwayat Catat.
+      await supabase
+        .from("petikan")
+        .update({ periode_id: perBaru.id })
+        .eq("siklus_id", siklus.id)
+        .is("periode_id", null)
+        .is("deleted_at", null);
+      await supabase
+        .from("pengeluaran")
+        .update({ periode_id: perBaru.id })
+        .eq("siklus_id", siklus.id)
+        .is("periode_id", null)
+        .is("deleted_at", null);
 
       // Porsi per investor untuk pembagian modal & laba berjalan.
       const { data: invs } = await supabase
@@ -549,6 +570,16 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           </Text>
         </TouchableOpacity>
       </View>
+
+      {(jmlBelumRekap.petikan > 0 || jmlBelumRekap.pengeluaran > 0) ? (
+        <Text style={[styles.muted, { fontSize: 12 }]}>
+          Belum direkap: {jmlBelumRekap.petikan} petikan · {jmlBelumRekap.pengeluaran} pengeluaran — akan masuk rekap berikutnya.
+        </Text>
+      ) : (
+        <Text style={[styles.muted, { fontSize: 12, color: "#1B5E20" }]}>
+          Semua petikan & pengeluaran sudah direkap.
+        </Text>
+      )}
 
       <View style={styles.card}>
         <Text style={styles.label}>Akumulasi Modal Keluar & HPP</Text>

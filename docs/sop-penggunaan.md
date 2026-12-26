@@ -25,6 +25,8 @@ Badge merah di pojok kanan kartu menu = hari melewati jadwal aplikasi / produk s
 
 Hasil rekap otomatis membentuk **hak** tiap investor (modal & laba, proporsional setoran).
 
+Setiap petikan & pengeluaran yang masuk rekap diberi tanda **`✓ Sudah direkap`** di tab Catat — yang belum ada tanda `◷ Belum direkap` akan masuk rekap berikutnya. Di tab Periode terlihat jumlah data yang belum direkap.
+
 ## 3. Membayar investor (Lainnya → Kinerja & Bagi Hasil)
 
 1. Di tabel **Kewajiban per Investor** terlihat: setoran, porsi %, modal terima/sisa/progres, hak & dibayar laba.
