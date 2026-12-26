@@ -15,7 +15,7 @@ import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 type JenisAktivitas = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
-type MetodeBayar = "tunai" | "transfer" | "cadangan" | "hutang";
+type MetodeBayar = "tunai" | "transfer" | "qris" | "cadangan" | "hutang";
 
 export interface FormAktivitasModalProps {
   visible: boolean;
@@ -112,10 +112,13 @@ export function FormAktivitasModal({
 
   // 4. Biaya Lain
   const [biayaKopi, setBiayaKopi] = useState("");
+  const [metodeKopi, setMetodeKopi] = useState<MetodeBayar>("tunai");
   const [biayaRokok, setBiayaRokok] = useState("");
+  const [metodeRokok, setMetodeRokok] = useState<MetodeBayar>("qris");
   const [biayaMakan, setBiayaMakan] = useState("");
+  const [metodeMakan, setMetodeMakan] = useState<MetodeBayar>("transfer");
   const [biayaBbm, setBiayaBbm] = useState("");
-  const [metodeBiayaLain, setMetodeBiayaLain] = useState<MetodeBayar>("tunai");
+  const [metodeBbm, setMetodeBbm] = useState<MetodeBayar>("tunai");
 
   const [saving, setSaving] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -257,27 +260,27 @@ export function FormAktivitasModal({
         }
       }
 
-      // 3. Insert biaya lain (kopi/rokok/makan/bbm)
-      if (totalBiayaLain > 0) {
-        const rincian = [
-          biayaKopi ? `Kopi Rp${biayaKopi}` : "",
-          biayaRokok ? `Rokok Rp${biayaRokok}` : "",
-          biayaMakan ? `Makan Rp${biayaMakan}` : "",
-          biayaBbm ? `BBM Rp${biayaBbm}` : "",
-        ]
-          .filter(Boolean)
-          .join(", ");
-        await supabase.from("pengeluaran").insert({
-          id: makeUuid(),
-          siklus_id: siklusId,
-          tanggal,
-          kategori: "lain",
-          barang_jasa: `Biaya lain ${jenis} (${rincian}) [${metodeBiayaLain}]`,
-          total: totalBiayaLain,
-          sumber_dana: metodeBiayaLain === "cadangan" ? "cadangan" : "kas",
-          status_anggaran: "dalam_pagu",
-          created_by: penggunaId,
-        });
+      // 3. Insert biaya lain per pos (metode bayar terpisah: kopi/rokok/makan/bbm)
+      const posBiaya = [
+        { nama: "Kopi", nilai: Number(biayaKopi.replace(/\D/g, "") || "0"), metode: metodeKopi },
+        { nama: "Rokok", nilai: Number(biayaRokok.replace(/\D/g, "") || "0"), metode: metodeRokok },
+        { nama: "Makan", nilai: Number(biayaMakan.replace(/\D/g, "") || "0"), metode: metodeMakan },
+        { nama: "BBM", nilai: Number(biayaBbm.replace(/\D/g, "") || "0"), metode: metodeBbm },
+      ].filter((p) => p.nilai > 0);
+      if (posBiaya.length > 0) {
+        await supabase.from("pengeluaran").insert(
+          posBiaya.map((p) => ({
+            id: makeUuid(),
+            siklus_id: siklusId,
+            tanggal,
+            kategori: "lain",
+            barang_jasa: `${p.nama} (${jenis}) [${p.metode.toUpperCase()}]`,
+            total: p.nilai,
+            sumber_dana: p.metode === "cadangan" ? "cadangan" : "kas",
+            status_anggaran: "dalam_pagu",
+            created_by: penggunaId,
+          })),
+        );
       }
 
       setShowConfirm(false);
@@ -613,54 +616,43 @@ export function FormAktivitasModal({
             {/* 4. Biaya Lain */}
             <CollapsibleHeader
               judul="4. Biaya Lain (Kopi / Rokok / Makan / BBM)"
-              ringkasan={`${formatRupiah(totalBiayaLain)} (${metodeBiayaLain})`}
+              ringkasan={`${formatRupiah(totalBiayaLain)} (metode per pos)`}
               terbuka={bukaBiaya}
               onToggle={() => setBukaBiaya((v) => !v)}
             />
             {bukaBiaya && (
               <View style={styles.sectionBody}>
-                <TextInput
-                  style={styles.input}
-                  value={biayaKopi}
-                  onChangeText={(t) => setBiayaKopi(formatInputRibuan(t))}
-                  placeholder="Kopi (Rp)"
-                  keyboardType="numeric"
-                />
-                <TextInput
-                  style={styles.input}
-                  value={biayaRokok}
-                  onChangeText={(t) => setBiayaRokok(formatInputRibuan(t))}
-                  placeholder="Rokok (Rp)"
-                  keyboardType="numeric"
-                />
-                <TextInput
-                  style={styles.input}
-                  value={biayaMakan}
-                  onChangeText={(t) => setBiayaMakan(formatInputRibuan(t))}
-                  placeholder="Makan (Rp)"
-                  keyboardType="numeric"
-                />
-                <TextInput
-                  style={styles.input}
-                  value={biayaBbm}
-                  onChangeText={(t) => setBiayaBbm(formatInputRibuan(t))}
-                  placeholder="BBM (Rp)"
-                  keyboardType="numeric"
-                />
-                <Text style={styles.label}>Metode Bayar Biaya Lain</Text>
-                <View style={styles.chipRow}>
-                  {(["tunai", "transfer", "cadangan", "hutang"] as const).map((m) => (
-                    <TouchableOpacity
-                      key={m}
-                      style={[styles.chip, metodeBiayaLain === m && styles.chipActive]}
-                      onPress={() => setMetodeBiayaLain(m)}
-                    >
-                      <Text style={[styles.chipText, metodeBiayaLain === m && styles.chipTextActive]}>
-                        {m}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                {(
+                  [
+                    { label: "Kopi", val: biayaKopi, setVal: setBiayaKopi, met: metodeKopi, setMet: setMetodeKopi },
+                    { label: "Rokok", val: biayaRokok, setVal: setBiayaRokok, met: metodeRokok, setMet: setMetodeRokok },
+                    { label: "Makan", val: biayaMakan, setVal: setBiayaMakan, met: metodeMakan, setMet: setMetodeMakan },
+                    { label: "BBM", val: biayaBbm, setVal: setBiayaBbm, met: metodeBbm, setMet: setMetodeBbm },
+                  ] as const
+                ).map((item) => (
+                  <View key={item.label} style={{ gap: 4, marginBottom: 6 }}>
+                    <TextInput
+                      style={styles.input}
+                      value={item.val}
+                      onChangeText={(t) => item.setVal(formatInputRibuan(t))}
+                      placeholder={`${item.label} (Rp)`}
+                      keyboardType="numeric"
+                    />
+                    <View style={styles.chipRow}>
+                      {(["tunai", "transfer", "qris", "cadangan", "hutang"] as const).map((m) => (
+                        <TouchableOpacity
+                          key={m}
+                          style={[styles.chip, item.met === m && styles.chipActive]}
+                          onPress={() => item.setMet(m)}
+                        >
+                          <Text style={[styles.chipText, item.met === m && styles.chipTextActive]}>
+                            {m.toUpperCase()}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                ))}
               </View>
             )}
 
@@ -703,7 +695,7 @@ export function FormAktivitasModal({
               <Text style={styles.confirmItem}>• Cuaca: {cuaca} · Volume air: {volumeAir} L</Text>
               <Text style={styles.confirmItem}>• Produk ({mixList.length}): {mixList.map((m) => `${m.nama} ${m.jumlahHabis}${m.satuan}`).join(", ")}</Text>
               <Text style={styles.confirmItem}>• Pekerja ({pekerjaIds.length}): {formatRupiah(totalUpahPekerja)} [{metodePekerja}]</Text>
-              <Text style={styles.confirmItem}>• Biaya Lain: {formatRupiah(totalBiayaLain)} [{metodeBiayaLain}]</Text>
+              <Text style={styles.confirmItem}>• Biaya Lain: {formatRupiah(totalBiayaLain)} (metode per pos)</Text>
               <Text style={[styles.confirmItem, styles.bold, { marginTop: 8 }]}>
                 Total 1x Aktivitas: {formatRupiah(grandTotal)}
               </Text>
