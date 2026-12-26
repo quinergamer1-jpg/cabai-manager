@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Modal,
   StyleSheet,
   Text,
@@ -220,7 +221,19 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                   {p.jumlah_tanaman ? ` · ${p.jumlah_tanaman} tanaman` : ""}
                 </Text>
                 {p.lokasi_maps ? (
-                  <Text style={styles.muted}>Maps/Koordinat: {p.lokasi_maps}</Text>
+                  <TouchableOpacity
+                    onPress={() => {
+                      const raw = p.lokasi_maps!.trim();
+                      const url = raw.startsWith("http")
+                        ? raw
+                        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(raw)}`;
+                      void Linking.openURL(url);
+                    }}
+                  >
+                    <Text style={[styles.muted, { color: "#1565C0", textDecorationLine: "underline" }]}>
+                      Buka Maps: {p.lokasi_maps}
+                    </Text>
+                  </TouchableOpacity>
                 ) : null}
                 <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
                   Ketuk untuk edit →
