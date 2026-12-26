@@ -43,6 +43,19 @@ export async function fetchSiklusAktif<T extends { id: string }>(
     }
   }
 
+  const { data: defList } = await supabase
+    .from("siklus")
+    .select(selectCols)
+    .eq("is_default", true)
+    .is("ditutup_at", null)
+    .limit(1);
+
+  if (defList && defList.length > 0) {
+    const defPicked = defList[0] as unknown as T;
+    setStoredSiklusId(defPicked.id);
+    return defPicked;
+  }
+
   const { data: latest } = await supabase
     .from("siklus")
     .select(selectCols)
@@ -53,4 +66,13 @@ export async function fetchSiklusAktif<T extends { id: string }>(
   const picked = (latest?.[0] as unknown as T) ?? null;
   if (picked) setStoredSiklusId(picked.id);
   return picked;
+}
+
+/**
+ * Menetapkan satu siklus sebagai default lintas perangkat (DB).
+ */
+export async function setDefaultSiklus(siklusId: string): Promise<void> {
+  await supabase.from("siklus").update({ is_default: false }).neq("id", siklusId);
+  await supabase.from("siklus").update({ is_default: true }).eq("id", siklusId);
+  setStoredSiklusId(siklusId);
 }
