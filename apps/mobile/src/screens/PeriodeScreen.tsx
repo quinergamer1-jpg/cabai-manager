@@ -153,13 +153,11 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         supabase
           .from("petikan")
           .select("omzet, periode_id")
-          .eq("siklus_id", aktif.id)
-          .is("deleted_at", null),
+          .eq("siklus_id", aktif.id),
         supabase
           .from("pengeluaran")
           .select("total, periode_id")
-          .eq("siklus_id", aktif.id)
-          .is("deleted_at", null),
+          .eq("siklus_id", aktif.id),
         supabase
           .from("utang")
           .select("jumlah")
@@ -318,14 +316,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         .from("petikan")
         .update({ periode_id: perBaru.id })
         .eq("siklus_id", siklus.id)
-        .is("periode_id", null)
-        .is("deleted_at", null);
+        .is("periode_id", null);
       await supabase
         .from("pengeluaran")
         .update({ periode_id: perBaru.id })
         .eq("siklus_id", siklus.id)
-        .is("periode_id", null)
-        .is("deleted_at", null);
+        .is("periode_id", null);
 
       // Porsi per investor untuk pembagian modal & laba berjalan.
       const { data: invs } = await supabase
@@ -486,13 +482,11 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         .from("petikan")
         .select("tanggal, kg, grade, omzet, pembeli")
         .eq("periode_id", id)
-        .is("deleted_at", null)
         .order("tanggal"),
       supabase
         .from("pengeluaran")
         .select("tanggal, kategori, barang_jasa, total")
         .eq("periode_id", id)
-        .is("deleted_at", null)
         .order("tanggal"),
     ]);
     return [
