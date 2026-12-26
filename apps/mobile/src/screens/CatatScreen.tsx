@@ -26,6 +26,7 @@ import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
 import { KameraCapModal } from "../components/KameraCapModal";
+import { FormAktivitasModal } from "../components/FormAktivitasModal";
 import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
 
 type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran";
@@ -2434,8 +2435,23 @@ export default function CatatScreen({
         </View>
       </Modal>
 
-      {/* Modal Aplikasi */}
-      <Modal visible={mode === "aplikasi"} animationType="slide" transparent>
+      {/* Modal Aplikasi Baru (FormAktivitasModal — 4 collapsible vertikal) */}
+      <FormAktivitasModal
+        visible={mode === "aplikasi"}
+        siklusId={siklusId ?? ""}
+        jenis={jenisAplikasi}
+        hst={hst}
+        petakList={petakList}
+        produkList={produkList}
+        stokMap={stokMap}
+        pekerjaList={pekerjaList}
+        onClose={() => setMode(null)}
+        onBukaBeli={() => setMode("beli")}
+        onSaved={muatData}
+      />
+
+      {/* Modal Aplikasi Lama (dinonaktifkan, diganti FormAktivitasModal di atas) */}
+      <Modal visible={false} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Aktivitas ({jenisAplikasi})</Text>
