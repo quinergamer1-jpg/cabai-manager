@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SOP Penggunaan — Cabai Manager</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 800px; margin: 32px auto; padding: 0 20px; color: #1a1a1a; line-height: 1.6; }
+  h1 { color: #1B5E20; border-bottom: 3px solid #1B5E20; padding-bottom: 8px; }
+  h2 { color: #2E7D32; margin-top: 32px; }
+  h3 { color: #333; }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+  th, td { border: 1px solid #ccc; padding: 8px 10px; text-align: left; font-size: 14px; }
+  th { background: #E8F5E9; }
+  code { background: #f4f4f4; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  .catatan { background: #FFF8E1; border-left: 4px solid #F9A825; padding: 10px 14px; margin: 12px 0; }
+  .larangan { background: #FFEBEE; border-left: 4px solid #C62828; padding: 10px 14px; margin: 12px 0; }
+  ol, ul { padding-left: 22px; }
+  li { margin-bottom: 4px; }
+  .footer { margin-top: 40px; font-size: 12px; color: #888; text-align: center; }
+  @media print { body { margin: 0; } h2 { page-break-after: avoid; } }
+</style>
+</head>
+<body>
+
+<h1>SOP Penggunaan Cabai Manager</h1>
+<p><em>Panduan operasional harian untuk pengelola. Urutan besar: <b>Catat → Rekap → Kinerja/Bayar → Investor TTD</b>.</em></p>
+
+<h2>1. Rutin Mencatat (tab Catat)</h2>
+<p>Catat setiap kejadian di hari itu juga — jangan ditumpuk:</p>
+<ul>
+  <li><b>Beli Produk</b>: pembelian pupuk/obat (isi nota: jumlah kemasan × isi × harga + ongkir, pilih akun kas).</li>
+  <li><b>Semprot / Kocor / Pupuk</b>: aplikasi lapangan (pilih petak, produk, dosis, pekerja).</li>
+  <li><b>Petik / Panen</b>: tiap panen — kg, grade, harga/kg, pembeli, petak.</li>
+  <li><b>Pengeluaran Ops</b>: olah lahan, sewa, dll.</li>
+  <li><b>Pengamatan</b>: hama/penyakit/pertumbuhan.</li>
+</ul>
+<div class="catatan">Badge merah di pojok kanan kartu menu = hari melewati jadwal aplikasi / produk stok menipis.</div>
+
+<h2>2. Rekap Periode (tab Periode)</h2>
+<p><b>Kapan:</b> tiap ±2 minggu atau tiap panen.</p>
+<ol>
+  <li>Tekan <b>+ Buat Rekap</b>.</li>
+  <li>Periksa <b>Omzet</b> dan <b>Biaya</b> — sudah terisi otomatis (hanya data yang belum pernah direkap). Koreksi bila perlu.</li>
+  <li>Isi <b>Kewajiban jatuh tempo</b> (upah, hutang) dan centang <b>talangan</b> yang mau dilunasi dari kas panen periode ini.</li>
+  <li>Centang <b>"Pengembalian modal DITUNDA"</b> hanya bila perlu — maka alasan + ID bukti Telegram <b>wajib</b> (MoU Pasal 6 ayat 3).</li>
+  <li>Baca ringkasan: kas tersedia → cadangan → pengembalian modal → laba → <b>Simpan</b>.</li>
+  <li>Setelah yakin benar, tekan <b>Kunci Periode</b>.</li>
+</ol>
+<p>Hasil rekap otomatis membentuk <b>hak</b> tiap investor (modal &amp; laba, proporsional setoran).</p>
+
+<h2>3. Membayar Investor (Lainnya → Kinerja &amp; Bagi Hasil)</h2>
+<ol>
+  <li>Di tabel <b>Kewajiban per Investor</b> terlihat: setoran, porsi %, modal terima/sisa/progres, hak &amp; dibayar laba.</li>
+  <li>Bayar riil dulu di luar aplikasi (transfer/tunai), lalu tekan <b>Bayar Modal</b> atau <b>Bayar Laba</b>.</li>
+  <li>Isi nominal (maks sisa hak), pilih <b>sumber dana</b>: Kas/Rekening (pilih akun + metode) atau Cadangan.</li>
+  <li>Simpan → <b>kuitansi digital terbit otomatis</b> + kas/cadangan terpotong.</li>
+  <li>Tekan <b>"TTD sebagai Pengelola"</b> — nama diambil dari kartu "Nama Pengelola" di atas (isi sekali).</li>
+  <li>Kirim tautan investor (dibuat di tab Modal → detail investor) via WhatsApp — investor menekan <b>Tanda Terima</b> di halaman mereka.</li>
+</ol>
+<div class="catatan">Aturan: <b>laba hanya boleh dibayar setelah modal kembali 100%</b> (status "Laba mengalir").</div>
+
+<h2>4. Setoran Modal Investor (tab Modal)</h2>
+<ul>
+  <li>Catat setoran per tahap; sistem memperingatkan bila melebihi sisa kebutuhan (kemungkinan salah ketik).</li>
+  <li>Setelah simpan, kuitansi digital terbit otomatis — investor TTD lewat tautan.</li>
+  <li>Bagikan tautan investor hanya via WhatsApp ke nomor investor.</li>
+</ul>
+
+<h2>5. Tutup Siklus (Lainnya → Tutup Siklus)</h2>
+<ul>
+  <li>Isi keputusan stok akhir &amp; piutang/upah/talangan.</li>
+  <li>Sistem menghitung laba bersih final → porsi per investor → pembayaran penutupan lewat <b>Pembayaran Penutupan Investor</b>.</li>
+  <li>Setelah ditutup, siklus tidak bisa diubah.</li>
+</ul>
+
+<h2>6. Pantauan Cepat</h2>
+<table>
+  <tr><th>Layar</th><th>Fungsi</th></tr>
+  <tr><td>Status Dana</td><td>Progres pendanaan vs MoU</td></tr>
+  <tr><td>Akun Dana</td><td>Saldo kas per akun</td></tr>
+  <tr><td>Utang &amp; Piutang</td><td>Tagihan belum/lunas</td></tr>
+  <tr><td>Tab Periode</td><td>Laporan mingguan otomatis tiap Senin 19.00 WIB ke Telegram; bisa kirim manual</td></tr>
+  <tr><td>Log Audit</td><td>Jejak semua perubahan</td></tr>
+</table>
+
+<h2>Yang TIDAK Boleh Dilakukan</h2>
+<div class="larangan">
+<ul>
+  <li>Mengubah data ledger (koreksi = entri pembalik/pengeluaran baru).</li>
+  <li>Membayar laba sebelum modal 100% kembali.</li>
+  <li>Menghapus investor yang sudah punya setoran.</li>
+</ul>
+</div>
+
+<p class="footer">Cabai Manager — dokumen ini digenerate dari docs/sop-penggunaan.md. Versi HTML untuk dibaca/dicetak tanpa aplikasi.</p>
+
+</body>
+</html>
