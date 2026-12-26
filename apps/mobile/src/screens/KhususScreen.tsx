@@ -296,6 +296,35 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
                   {t.tanggal} · {t.tujuan} · {t.status === "lunas" ? "Lunas" : "Belum lunas"}
                 </Text>
                 <Text style={styles.muted}>Persetujuan: {t.persetujuan_ref}</Text>
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+                  <TouchableOpacity
+                    style={[styles.secondaryBtn, { flex: 1, minHeight: 38 }]}
+                    onPress={() => {
+                      if (typeof window !== "undefined") {
+                        const win = window.open("", "_blank");
+                        if (win) {
+                          win.document.write(
+                            `<html><head><title>Berita Acara Talangan</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}.ttd{display:flex;justify-content:space-between;margin-top:48px}</style></head><body>` +
+                              `<h2>BERITA ACARA DANA TALANGAN</h2>` +
+                              `<p><b>Tanggal:</b> ${t.tanggal}</p>` +
+                              `<p><b>Pemberi Talangan:</b> ${t.pemberi}</p>` +
+                              `<p><b>Jumlah:</b> ${formatRupiah(Number(t.jumlah))}</p>` +
+                              `<p><b>Tujuan:</b> ${t.tujuan}</p>` +
+                              `<p><b>Status:</b> ${t.status === "lunas" ? "Lunas" : "Belum Lunas"}</p>` +
+                              `<p><b>Referensi Persetujuan:</b> ${t.persetujuan_ref}</p>` +
+                              `<div class="ttd"><div>Pengelola,<br><br><br>( ________________ )</div><div>Pemberi Talangan / Investor,<br><br><br>( ________________ )</div></div>` +
+                              `<script>window.print();</script></body></html>`,
+                          );
+                          win.document.close();
+                        }
+                      } else {
+                        Alert.alert("Info", "Cetak Berita Acara tersedia di versi Web.");
+                      }
+                    }}
+                  >
+                    <Text style={styles.secondaryBtnText}>Cetak Berita Acara</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             ))
           )}
@@ -412,6 +441,28 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
               onChangeText={setAlasanHenti}
               placeholder="Catatan hasil 2 petikan terakhir"
             />
+            <TouchableOpacity
+              style={[styles.secondaryBtn, { marginTop: 8, minHeight: 40 }]}
+              onPress={() => {
+                if (typeof window !== "undefined") {
+                  const win = window.open("", "_blank");
+                  if (win) {
+                    win.document.write(
+                      `<html><head><title>Berita Acara Penghentian</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}.ttd{display:flex;flex-wrap:wrap;gap:32px;margin-top:48px}</style></head><body>` +
+                        `<h2>BERITA ACARA PENGHENTIAN PANEN / PUPUK SUSULAN (MoU 8)</h2>` +
+                        `<p><b>Keputusan:</b> ${keputusan === "hentikan" ? "Hentikan" : "Lanjutkan"}</p>` +
+                        `<p><b>Alasan:</b> ${alasanHenti || "-"}</p>` +
+                        `<p><b>Catatan:</b> Sisa dana pemeliharaan/cadangan diarahkan sesuai keputusan penutupan siklus.</p>` +
+                        `<div class="ttd"><div>Pengelola,<br><br><br>( ________________ )</div><div>Investor 1,<br><br><br>( ________________ )</div><div>Investor 2 / Saksi,<br><br><br>( ________________ )</div></div>` +
+                        `<script>window.print();</script></body></html>`,
+                    );
+                    win.document.close();
+                  }
+                }
+              }}
+            >
+              <Text style={styles.secondaryBtnText}>Cetak Berita Acara (TTD Banyak Pihak)</Text>
+            </TouchableOpacity>
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}
