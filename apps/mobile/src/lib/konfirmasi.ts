@@ -19,3 +19,14 @@ export function konfirmasiSimpan(
     { text: teksYa, style: "destructive", onPress: () => void onYa() },
   ]);
 }
+
+/**
+ * Menampilkan pesan error yang bisa langsung disalin di Web (via window.prompt).
+ */
+export function tampilkanError(judul: string, pesan: string): void {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    window.prompt(`${judul} (bisa langsung disalin):`, pesan);
+    return;
+  }
+  Alert.alert(judul, pesan);
+}

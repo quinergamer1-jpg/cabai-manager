@@ -14,7 +14,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { fetchRincianAkun, hitungSemuaSaldoAkun, type RincianTransaksi, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
-import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
 
 const JENIS_LABEL: Record<"kas" | "bank" | "ewallet", string> = {
   kas: "Kas Tunai",
@@ -126,12 +126,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
           setShowForm(false);
           await muatData();
         } catch (e) {
-          const msg = getErrMsg(e, "Gagal menyimpan akun.");
-          if (typeof window !== "undefined" && typeof window.alert === "function") {
-            window.alert(`Gagal: ${msg}`);
-          } else {
-            Alert.alert("Gagal", msg);
-          }
+          tampilkanError("Gagal Simpan Akun", getErrMsg(e, "Gagal menyimpan akun."));
         } finally {
           setSaving(false);
         }
