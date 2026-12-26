@@ -288,6 +288,19 @@ Deno.serve(async (req: Request) => {
       statPerSiklus.set(s.id, { laba: totalLaba, kebModal, modalKembali });
     }
 
+    const { data: akunList } = await supabase
+      .from("akun_dana")
+      .select("nama, jenis, saldo")
+      .eq("aktif", true)
+      .order("nama", { ascending: true });
+    const barisAkun =
+      akunList && akunList.length > 0
+        ? `\n\n*Ringkasan Saldo Akun (Cash / Bank / E-Wallet):*\n` +
+          akunList
+            .map((a: { nama: string; jenis: string; saldo: number }) => `- ${a.nama} (${a.jenis}): ${formatRp(Number(a.saldo ?? 0))}`)
+            .join("\n")
+        : "";
+
     const jamWib = (new Date().getUTCHours() + 7) % 24;
     const salam =
       jamWib < 11
@@ -345,7 +358,7 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blok}`;
+      const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blok}${barisAkun}`;
       await kirimPesan(Number(c.chat_id), pesan.length > 4000 ? pesan.slice(0, 3990) + "\n\n…(terpotong)" : pesan);
       terkirim++;
     }

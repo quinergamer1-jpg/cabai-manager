@@ -308,3 +308,62 @@ export function cetakLaporanTutupSiklus(params: {
   void catatGenerateDokumen(params.recordId, "laporan_tutup_siklus");
   bukaPrintHtml(`Laporan Tutup Siklus - ${params.siklusNama}`, html);
 }
+
+export function cetakMutasiArusKas(params: {
+  judul: string;
+  namaAkun?: string;
+  mutasi: Array<{
+    tanggal: string;
+    jenis: "masuk" | "keluar";
+    kategori: string;
+    keterangan: string;
+    jumlah: number;
+    saldoSesudah?: number;
+  }>;
+}) {
+  const totalMasuk = params.mutasi
+    .filter((m) => m.jenis === "masuk")
+    .reduce((a, b) => a + b.jumlah, 0);
+  const totalKeluar = params.mutasi
+    .filter((m) => m.jenis === "keluar")
+    .reduce((a, b) => a + b.jumlah, 0);
+
+  const rows = params.mutasi
+    .map(
+      (m) =>
+        `<tr>
+          <td>${m.tanggal}</td>
+          <td>${m.jenis === "masuk" ? "Masuk" : "Keluar"}</td>
+          <td>${m.kategori}</td>
+          <td>${m.keterangan}</td>
+          <td style="text-align:right;color:${m.jenis === "masuk" ? "#1B5E20" : "#C62828"}">${
+            m.jenis === "masuk" ? "+" : "-"
+          }${formatRupiah(m.jumlah)}</td>
+          <td style="text-align:right">${
+            typeof m.saldoSesudah === "number" ? formatRupiah(m.saldoSesudah) : "-"
+          }</td>
+        </tr>`,
+    )
+    .join("");
+
+  const html = `
+    <h1>${params.judul}</h1>
+    <h2>${params.namaAkun ? `Akun: ${params.namaAkun} · ` : ""}Dicetak: ${new Date().toISOString().slice(0, 10)}</h2>
+    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+      <div>Total Masuk: <strong style="color:#1B5E20">${formatRupiah(totalMasuk)}</strong></div>
+      <div>Total Keluar: <strong style="color:#C62828">${formatRupiah(totalKeluar)}</strong></div>
+      <div>Selisih Bersih: <strong>${formatRupiah(totalMasuk - totalKeluar)}</strong></div>
+    </div>
+    <table>
+      <thead>
+        <tr><th>Tanggal</th><th>Jenis</th><th>Kategori</th><th>Keterangan</th><th>Jumlah</th><th>Saldo Sesudah</th></tr>
+      </thead>
+      <tbody>${rows || "<tr><td colspan='6'>Belum ada mutasi.</td></tr>"}</tbody>
+    </table>
+    <div class="ttd">
+      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+      <div class="ttd-box">Saksi / Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
+    </div>
+  `;
+  bukaPrintHtml(params.judul, html);
+}
