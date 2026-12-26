@@ -638,7 +638,7 @@ export function FormAktivitasModal({
                       </Text>
                     ) : (
                       akunList
-                        .filter((a) => a.jenis !== "tunai")
+                        .filter((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas")
                         .map((ak) => {
                           const aktif = akunPekerjaId === ak.id;
                           return (
@@ -648,7 +648,7 @@ export function FormAktivitasModal({
                               onPress={() => setAkunPekerjaId(ak.id)}
                             >
                               <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
-                                {ak.nama} ({formatRupiah(Number(ak.saldo ?? 0))})
+                                {ak.nama} ({formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))})
                               </Text>
                             </TouchableOpacity>
                           );
@@ -708,7 +708,7 @@ export function FormAktivitasModal({
                           </Text>
                         ) : (
                           akunList
-                            .filter((a) => a.jenis !== "tunai")
+                            .filter((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas")
                             .map((ak) => (
                               <TouchableOpacity
                                 key={ak.id}
@@ -716,7 +716,7 @@ export function FormAktivitasModal({
                                 onPress={() => setAkunPekerjaId(ak.id)}
                               >
                                 <Text style={[styles.chipText, akunPekerjaId === ak.id && styles.chipTextActive]}>
-                                  {ak.nama} ({formatRupiah(Number(ak.saldo ?? 0))})
+                                  {ak.nama} ({formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))})
                                 </Text>
                               </TouchableOpacity>
                             ))

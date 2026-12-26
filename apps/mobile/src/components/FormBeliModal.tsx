@@ -1,0 +1,608 @@
+import React, { useMemo, useState } from "react";
+import {
+  Alert,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { hitungNotaPembelianProporsional } from "@cabai/core";
+import { type AkunDana } from "../lib/akun";
+import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { supabase } from "../lib/supabase";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+
+const PILIHAN_SATUAN = ["ml", "liter", "gr", "kg", "botol", "pcs"] as const;
+const PILIHAN_JENIS = ["semprot", "kocor", "pupuk", "lain"] as const;
+
+type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang";
+
+export interface FormBeliModalProps {
+  visible: boolean;
+  siklusId: string;
+  hst: number | null;
+  produkList: Array<{
+    id: string;
+    nama: string;
+    satuan_default: string;
+    jenis: "pupuk" | "kocor" | "semprot" | "lain";
+  }>;
+  akunList?: AkunDana[];
+  onClose: () => void;
+  onSaved: () => Promise<void> | void;
+}
+
+interface NotaItem {
+  produkId: string;
+  produkNama: string;
+  satuan: string;
+  jumlahKemasan: number;
+  isiPerKemasan: number;
+  hargaPerKemasan: number;
+}
+
+export function FormBeliModal({
+  visible,
+  siklusId,
+  hst,
+  produkList,
+  akunList = [],
+  onClose,
+  onSaved,
+}: FormBeliModalProps) {
+  const [supplier, setSupplier] = useState("");
+  const [cariProduk, setCariProduk] = useState("");
+  const [produkId, setProdukId] = useState<string>("");
+
+  // Form tambah produk baru (opsional)
+  const [showProdukBaru, setShowProdukBaru] = useState(false);
+  const [namaBaru, setNamaBaru] = useState("");
+  const [satuanBaru, setSatuanBaru] = useState<string>("ml");
+  const [jenisBaru, setJenisBaru] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
+
+  // Input item nota (terkunci sampai produk dipilih)
+  const [jumlahKemasan, setJumlahKemasan] = useState("");
+  const [isiPerKemasan, setIsiPerKemasan] = useState("");
+  const [hargaKemasan, setHargaKemasan] = useState("");
+  const [notaItems, setNotaItems] = useState<NotaItem[]>([]);
+
+  // Ongkir & pembayaran
+  const [ongkirStr, setOngkirStr] = useState("");
+  const [metode, setMetode] = useState<MetodeBeli>("tunai");
+  const [akunId, setAkunId] = useState<string>("");
+  const [buktiRef, setBuktiRef] = useState("");
+
+  const [saving, setSaving] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+
+  const rekeningList = useMemo(
+    () =>
+      akunList.filter(
+        (a) =>
+          (a.jenis as string) !== "tunai" &&
+          (a.jenis as string) !== "kas" &&
+          !a.nama.toLowerCase().includes("tunai"),
+      ),
+    [akunList],
+  );
+
+  const produkTerpilih = produkList.find((p) => p.id === produkId) ?? null;
+
+  const ongkirNum = useMemo(() => Number(ongkirStr.replace(/\D/g, "") || "0"), [ongkirStr]);
+
+  const hasilNota = useMemo(
+    () => hitungNotaPembelianProporsional(notaItems, ongkirNum),
+    [notaItems, ongkirNum],
+  );
+
+  const previewBiayaPerIsi = useMemo(() => {
+    const jml = Number(jumlahKemasan.replace(",", ".") || "0");
+    const isi = Number(isiPerKemasan.replace(",", ".") || "0");
+    const hrg = Number(hargaKemasan.replace(/\D/g, "") || "0");
+    if (jml > 0 && isi > 0 && hrg >= 0) {
+      return Math.round((jml * hrg) / (jml * isi));
+    }
+    return null;
+  }, [jumlahKemasan, isiPerKemasan, hargaKemasan]);
+
+  async function simpanProdukBaru() {
+    const nama = namaBaru.trim();
+    if (!nama) {
+      Alert.alert("Validasi", "Nama produk baru wajib diisi.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const id = makeUuid();
+      const { error } = await supabase.from("produk").insert({
+        id,
+        nama,
+        satuan_default: satuanBaru,
+        jenis: jenisBaru,
+      });
+      if (error) throw error;
+      setProdukId(id);
+      setNamaBaru("");
+      setShowProdukBaru(false);
+      await onSaved();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mendaftarkan produk baru."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function tambahKeNota() {
+    if (!produkTerpilih) {
+      Alert.alert("Validasi", "Pilih atau daftarkan produk terlebih dahulu.");
+      return;
+    }
+    const jml = Number(jumlahKemasan.replace(",", ".") || "0");
+    const isi = Number(isiPerKemasan.replace(",", ".") || "0");
+    const hrg = Number(hargaKemasan.replace(/\D/g, "") || "0");
+    if (!Number.isFinite(jml) || jml <= 0) {
+      Alert.alert("Validasi", "Jumlah kemasan harus lebih dari 0.");
+      return;
+    }
+    if (!Number.isFinite(isi) || isi <= 0) {
+      Alert.alert("Validasi", `Isi per kemasan (${produkTerpilih.satuan_default}) wajib diisi > 0.`);
+      return;
+    }
+    setNotaItems((prev) => [
+      ...prev,
+      {
+        produkId: produkTerpilih.id,
+        produkNama: produkTerpilih.nama,
+        satuan: produkTerpilih.satuan_default,
+        jumlahKemasan: jml,
+        isiPerKemasan: isi,
+        hargaPerKemasan: hrg,
+      },
+    ]);
+    setJumlahKemasan("");
+    setIsiPerKemasan("");
+    setHargaKemasan("");
+  }
+
+  function cekSebelumSimpan() {
+    if (notaItems.length === 0) {
+      Alert.alert("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
+      return;
+    }
+    setShowConfirm(true);
+  }
+
+  async function simpanNota() {
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const tanggal = todayIso();
+      const sumberDana = metode === "cadangan" ? "cadangan" : "kas";
+      const rows = notaItems.map((it, idx) => {
+        const h = hasilNota.items[idx];
+        return {
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal,
+          supplier: supplier.trim() || null,
+          produk_id: it.produkId,
+          jumlah: h.totalIsi,
+          satuan: it.satuan,
+          harga_satuan: h.totalIsi > 0 ? Math.round(h.subtotal / h.totalIsi) : 0,
+          ongkir: h.ongkirProporsional,
+          sumber_dana: sumberDana,
+          bukti_ref: buktiRef.trim() || null,
+          created_by: penggunaId,
+        };
+      });
+      const { error } = await supabase.from("pembelian").insert(rows);
+      if (error) throw error;
+
+      setShowConfirm(false);
+      setNotaItems([]);
+      setSupplier("");
+      setOngkirStr("");
+      setBuktiRef("");
+      setProdukId("");
+      await onSaved();
+      onClose();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan nota pembelian."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent>
+      <View style={styles.backdrop}>
+        <View style={styles.card}>
+          <View style={styles.headerRow}>
+            <View>
+              <Text style={styles.title}>Catat Nota Pembelian</Text>
+              {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
+            </View>
+            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+              <Text style={styles.closeBtnText}>× Tutup</Text>
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
+            <Text style={styles.label}>Toko / Supplier (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={supplier}
+              onChangeText={setSupplier}
+              placeholder="Contoh: Toko Tani / Sisa siklus lalu (gratis)"
+            />
+
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>1. Pilih Produk</Text>
+              <TouchableOpacity onPress={() => setShowProdukBaru((v) => !v)}>
+                <Text style={styles.linkText}>
+                  {showProdukBaru ? "Batal Tambah Baru" : "+ Daftarkan Produk Baru"}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {showProdukBaru ? (
+              <View style={styles.subBox}>
+                <TextInput
+                  style={styles.input}
+                  value={namaBaru}
+                  onChangeText={setNamaBaru}
+                  placeholder="Nama produk baru"
+                />
+                <Text style={styles.label}>Satuan Terkecil</Text>
+                <View style={styles.chipRow}>
+                  {PILIHAN_SATUAN.map((s) => (
+                    <TouchableOpacity
+                      key={s}
+                      style={[styles.chip, satuanBaru === s && styles.chipActive]}
+                      onPress={() => setSatuanBaru(s)}
+                    >
+                      <Text style={[styles.chipText, satuanBaru === s && styles.chipTextActive]}>
+                        {s}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.label}>Jenis</Text>
+                <View style={styles.chipRow}>
+                  {PILIHAN_JENIS.map((j) => (
+                    <TouchableOpacity
+                      key={j}
+                      style={[styles.chip, jenisBaru === j && styles.chipActive]}
+                      onPress={() => setJenisBaru(j)}
+                    >
+                      <Text style={[styles.chipText, jenisBaru === j && styles.chipTextActive]}>
+                        {j}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, { marginTop: 8 }]}
+                  onPress={simpanProdukBaru}
+                  disabled={saving}
+                >
+                  <Text style={styles.primaryBtnText}>Simpan Produk Baru</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <>
+                {produkList.length > 4 && (
+                  <TextInput
+                    style={[styles.input, { marginBottom: 6 }]}
+                    value={cariProduk}
+                    onChangeText={setCariProduk}
+                    placeholder="Cari nama produk..."
+                  />
+                )}
+                <ScrollView style={{ maxHeight: 110 }} nestedScrollEnabled>
+                  <View style={styles.chipRow}>
+                    {produkList
+                      .filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase()))
+                      .map((p) => {
+                        const aktif = produkId === p.id;
+                        return (
+                          <TouchableOpacity
+                            key={p.id}
+                            style={[styles.chip, aktif && styles.chipActive]}
+                            onPress={() => setProdukId(p.id)}
+                          >
+                            <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                              {p.nama} ({p.satuan_default})
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                  </View>
+                </ScrollView>
+              </>
+            )}
+
+            {/* 2. Input Kemasan & Harga — hanya tampil jika produk sudah dipilih */}
+            {produkTerpilih && !showProdukBaru && (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>
+                  2. Rincian: {produkTerpilih.nama} ({produkTerpilih.satuan_default})
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={jumlahKemasan}
+                  onChangeText={setJumlahKemasan}
+                  placeholder="Jumlah kemasan (mis. 2)"
+                  keyboardType="numeric"
+                />
+                <TextInput
+                  style={[styles.input, { marginTop: 6 }]}
+                  value={isiPerKemasan}
+                  onChangeText={setIsiPerKemasan}
+                  placeholder={`Isi per kemasan dalam ${produkTerpilih.satuan_default} (mis. 500)`}
+                  keyboardType="numeric"
+                />
+                <TextInput
+                  style={[styles.input, { marginTop: 6 }]}
+                  value={hargaKemasan}
+                  onChangeText={(t) => setHargaKemasan(formatInputRibuan(t))}
+                  placeholder="Harga per kemasan (Rp, isi 0 bila gratis)"
+                  keyboardType="numeric"
+                />
+                {previewBiayaPerIsi !== null && (
+                  <Text style={styles.hintText}>
+                    ≈ {formatRupiah(previewBiayaPerIsi)} / {produkTerpilih.satuan_default}
+                  </Text>
+                )}
+                <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={tambahKeNota}>
+                  <Text style={styles.outlineBtnText}>+ Tambah ke Nota</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* 3. Daftar Item Nota & Ongkir */}
+            {notaItems.length > 0 && (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>3. Daftar Nota ({notaItems.length} produk)</Text>
+                {notaItems.map((it, idx) => {
+                  const h = hasilNota.items[idx];
+                  return (
+                    <View key={`${it.produkId}-${idx}`} style={styles.notaRow}>
+                      <Text style={{ flex: 1, fontSize: 13 }}>
+                        {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan} ·{" "}
+                        {formatRupiah(h.total)} (ongkir {formatRupiah(h.ongkirProporsional)}) ·{" "}
+                        {formatRupiah(h.biayaPerIsi)}/{it.satuan}
+                      </Text>
+                      <TouchableOpacity
+                        onPress={() => setNotaItems((prev) => prev.filter((_, i) => i !== idx))}
+                      >
+                        <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>
+                          Hapus
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                })}
+                <Text style={styles.label}>Ongkir Nota (Rp, dibagi proporsional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={ongkirStr}
+                  onChangeText={(t) => setOngkirStr(formatInputRibuan(t))}
+                  placeholder="0"
+                  keyboardType="numeric"
+                />
+                <Text style={styles.totalText}>
+                  Grand Total Nota: {formatRupiah(hasilNota.grandTotal)}
+                </Text>
+              </View>
+            )}
+
+            <Text style={styles.label}>Metode Pembayaran</Text>
+            <View style={styles.chipRow}>
+              {(rekeningList.length > 0
+                ? (["tunai", "transfer", "cadangan", "hutang"] as const)
+                : (["tunai", "cadangan", "hutang"] as const)
+              ).map((m) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.chip, metode === m && styles.chipActive]}
+                  onPress={() => setMetode(m)}
+                >
+                  <Text style={[styles.chipText, metode === m && styles.chipTextActive]}>
+                    {m === "hutang" ? "Hutang" : m.toUpperCase()}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {metode === "transfer" && (
+              <View style={[styles.chipRow, { marginTop: 6 }]}>
+                {rekeningList.map((ak) => (
+                  <TouchableOpacity
+                    key={ak.id}
+                    style={[styles.chip, akunId === ak.id && styles.chipActive]}
+                    onPress={() => setAkunId(ak.id)}
+                  >
+                    <Text style={[styles.chipText, akunId === ak.id && styles.chipTextActive]}>
+                      {ak.nama} ({formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))})
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+            <Text style={styles.label}>ID / Link Bukti Telegram (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={buktiRef}
+              onChangeText={setBuktiRef}
+              placeholder="ID pesan atau https://t.me/..."
+            />
+          </ScrollView>
+
+          <View style={styles.footerRow}>
+            <TouchableOpacity style={[styles.footerBtn, styles.cancelBtn]} onPress={onClose}>
+              <Text style={styles.cancelText}>Batal</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.footerBtn, styles.primaryBtn]}
+              onPress={cekSebelumSimpan}
+              disabled={saving}
+            >
+              <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan Nota"}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+
+      {/* Double Check Nota */}
+      <Modal visible={showConfirm} animationType="fade" transparent>
+        <View style={styles.backdrop}>
+          <View style={styles.card}>
+            <Text style={styles.title}>Konfirmasi Nota Pembelian</Text>
+            <ScrollView style={{ maxHeight: 280 }}>
+              <Text style={styles.confirmItem}>• Toko: {supplier.trim() || "Umum"}</Text>
+              {notaItems.map((it, idx) => {
+                const h = hasilNota.items[idx];
+                return (
+                  <Text key={`${it.produkId}-${idx}`} style={styles.confirmItem}>
+                    • {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan} ={" "}
+                    {formatRupiah(h.total)} (ongkir {formatRupiah(h.ongkirProporsional)})
+                  </Text>
+                );
+              })}
+              <Text style={styles.confirmItem}>• Ongkir Nota: {formatRupiah(ongkirNum)}</Text>
+              <Text style={styles.confirmItem}>• Metode: {metode.toUpperCase()}</Text>
+              <Text style={[styles.confirmItem, { fontWeight: "700", marginTop: 6 }]}>
+                Grand Total: {formatRupiah(hasilNota.grandTotal)}
+              </Text>
+            </ScrollView>
+            <View style={styles.footerRow}>
+              <TouchableOpacity
+                style={[styles.footerBtn, styles.cancelBtn]}
+                onPress={() => setShowConfirm(false)}
+              >
+                <Text style={styles.cancelText}>Periksa Ulang</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.footerBtn, styles.primaryBtn]}
+                onPress={simpanNota}
+                disabled={saving}
+              >
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Ya, Simpan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    padding: 12,
+  },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    padding: 14,
+    maxHeight: "92%",
+    maxWidth: 640,
+    width: "100%",
+    alignSelf: "center",
+  },
+  headerRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: 8,
+  },
+  title: { fontSize: 17, fontWeight: "700", color: "#1565C0" },
+  hstBadge: {
+    marginTop: 4,
+    alignSelf: "flex-start",
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#E65100",
+    backgroundColor: "#FFF3E0",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  closeBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "#F3F4F6",
+  },
+  closeBtnText: { fontSize: 13, fontWeight: "700", color: "#374151" },
+  scroll: { maxHeight: 520 },
+  rowBetween: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 8,
+  },
+  linkText: { fontSize: 12, fontWeight: "700", color: "#1565C0" },
+  subBox: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: "#F0F7FF",
+    borderWidth: 1,
+    borderColor: "#BBDEFB",
+  },
+  label: { fontSize: 12, fontWeight: "600", color: "#374151", marginTop: 6, marginBottom: 4 },
+  input: {
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+    backgroundColor: "#FFFFFF",
+  },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#D1D5DB",
+    backgroundColor: "#F9FAFB",
+  },
+  chipActive: { backgroundColor: "#1565C0", borderColor: "#1565C0" },
+  chipText: { fontSize: 12, color: "#374151" },
+  chipTextActive: { color: "#FFFFFF", fontWeight: "600" },
+  hintText: { fontSize: 12, color: "#1565C0", fontWeight: "600", marginTop: 4 },
+  notaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
+  totalText: { fontSize: 14, fontWeight: "700", color: "#0D47A1", marginTop: 6 },
+  outlineBtn: {
+    borderWidth: 1,
+    borderColor: "#1565C0",
+    borderRadius: 8,
+    paddingVertical: 9,
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+  },
+  outlineBtnText: { color: "#1565C0", fontWeight: "700", fontSize: 13 },
+  footerRow: { flexDirection: "row", gap: 10, marginTop: 12 },
+  footerBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cancelBtn: { backgroundColor: "#EEEEEE" },
+  cancelText: { color: "#424242", fontWeight: "600" },
+  primaryBtn: { backgroundColor: "#1565C0", borderRadius: 8, paddingVertical: 10, alignItems: "center" },
+  primaryBtnText: { color: "#FFFFFF", fontWeight: "700" },
+  confirmItem: { fontSize: 13, color: "#374151", marginBottom: 4 },
+});
