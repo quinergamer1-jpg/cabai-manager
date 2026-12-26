@@ -30,6 +30,11 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [ttdTalangan, setTtdTalangan] = useState<TalanganRow | null>(null);
+  const [investorNames, setInvestorNames] = useState<string[]>([]);
+  const [ttdPenghentian, setTtdPenghentian] = useState<null | {
+    judul: string;
+    ringkasan: string[];
+  }>(null);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [talanganList, setTalanganList] = useState<TalanganRow[]>([]);
 
@@ -75,13 +80,22 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
       }
       if (!aktifId) return;
 
-      const { data: talData, error: errT } = await supabase
-        .from("talangan")
-        .select("id, pemberi, tanggal, jumlah, tujuan, persetujuan_ref, status")
-        .eq("siklus_id", aktifId)
-        .order("tanggal", { ascending: false });
+      const [{ data: talData, error: errT }, { data: invData }] = await Promise.all([
+        supabase
+          .from("talangan")
+          .select("id, pemberi, tanggal, jumlah, tujuan, persetujuan_ref, status")
+          .eq("siklus_id", aktifId)
+          .order("tanggal", { ascending: false }),
+        supabase
+          .from("investor")
+          .select("nama")
+          .eq("siklus_id", aktifId)
+          .is("deleted_at", null)
+          .order("nama", { ascending: true }),
+      ]);
       if (errT) throw errT;
       setTalanganList(talData ?? []);
+      setInvestorNames((invData ?? []).map((i: { nama: string }) => i.nama));
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data."));
     } finally {
@@ -424,25 +438,18 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
             />
             <TouchableOpacity
               style={[styles.secondaryBtn, { marginTop: 8, minHeight: 40 }]}
-              onPress={() => {
-                if (typeof window !== "undefined") {
-                  const win = window.open("", "_blank");
-                  if (win) {
-                    win.document.write(
-                      `<html><head><title>Berita Acara Penghentian</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}.ttd{display:flex;flex-wrap:wrap;gap:32px;margin-top:48px}</style></head><body>` +
-                        `<h2>BERITA ACARA PENGHENTIAN PANEN / PUPUK SUSULAN (MoU 8)</h2>` +
-                        `<p><b>Keputusan:</b> ${keputusan === "hentikan" ? "Hentikan" : "Lanjutkan"}</p>` +
-                        `<p><b>Alasan:</b> ${alasanHenti || "-"}</p>` +
-                        `<p><b>Catatan:</b> Sisa dana pemeliharaan/cadangan diarahkan sesuai keputusan penutupan siklus.</p>` +
-                        `<div class="ttd"><div>Pengelola,<br><br><br>( ________________ )</div><div>Investor 1,<br><br><br>( ________________ )</div><div>Investor 2 / Saksi,<br><br><br>( ________________ )</div></div>` +
-                        `<script>window.print();</script></body></html>`,
-                    );
-                    win.document.close();
-                  }
-                }
-              }}
+              onPress={() =>
+                setTtdPenghentian({
+                  judul: "BERITA ACARA PENGHENTIAN PANEN / PUPUK SUSULAN (MoU 8)",
+                  ringkasan: [
+                    `Keputusan: ${keputusan === "hentikan" ? "Hentikan" : "Lanjutkan"}`,
+                    `Alasan: ${alasanHenti || "-"}`,
+                    "Catatan: Sisa dana pemeliharaan/cadangan dialihkan semi-otomatis ke kas sesuai kesepakatan.",
+                  ],
+                })
+              }
             >
-              <Text style={styles.secondaryBtnText}>Cetak Berita Acara (TTD Banyak Pihak)</Text>
+              <Text style={styles.secondaryBtnText}>TTD & Cetak Berita Acara (Semua Investor)</Text>
             </TouchableOpacity>
             <View style={styles.rowBtns}>
               <TouchableOpacity
@@ -546,6 +553,34 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
             }
           }
           setTtdTalangan(null);
+        }}
+      />
+      <TtdMultiModal
+        visible={ttdPenghentian !== null}
+        judul={ttdPenghentian?.judul ?? "Berita Acara"}
+        ringkasan={ttdPenghentian?.ringkasan ?? []}
+        pihakList={[
+          { peran: "Pengelola", nama: "Pengelola" },
+          ...(investorNames.length > 0
+            ? investorNames.map((nama) => ({ peran: "Investor", nama }))
+            : [{ peran: "Investor / Saksi", nama: "Perwakilan Investor" }]),
+        ]}
+        onClose={() => setTtdPenghentian(null)}
+        onCetak={(hasilTtd) => {
+          if (ttdPenghentian && typeof window !== "undefined") {
+            const win = window.open("", "_blank");
+            if (win) {
+              win.document.write(
+                `<html><head><title>${ttdPenghentian.judul}</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}</style></head><body>` +
+                  `<h2>${ttdPenghentian.judul}</h2>` +
+                  ttdPenghentian.ringkasan.map((r) => `<p>${r}</p>`).join("") +
+                  renderBlokTtdHtml(hasilTtd) +
+                  `<script>window.print();</script></body></html>`,
+              );
+              win.document.close();
+            }
+          }
+          setTtdPenghentian(null);
         }}
       />
     </View>
