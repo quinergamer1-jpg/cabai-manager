@@ -12,6 +12,7 @@ import {
 import { hitungNotaPembelianProporsional } from "@cabai/core";
 import { type AkunDana } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { tampilkanError } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
@@ -129,7 +130,7 @@ export function FormBeliModal({
       setShowProdukBaru(false);
       await onSaved();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal mendaftarkan produk baru."));
+      tampilkanError("Gagal Simpan Produk", getErrMsg(e, "Gagal mendaftarkan produk baru."));
     } finally {
       setSaving(false);
     }
@@ -210,7 +211,7 @@ export function FormBeliModal({
       await onSaved();
       onClose();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan nota pembelian."));
+      tampilkanError("Gagal Simpan Nota", getErrMsg(e, "Gagal menyimpan nota pembelian."));
     } finally {
       setSaving(false);
     }

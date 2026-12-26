@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { tampilkanError } from "../lib/konfirmasi";
 import { type AkunDana } from "../lib/akun";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
@@ -309,7 +310,7 @@ export function FormAktivitasModal({
       await onSaved();
       onClose();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan aktivitas."));
+      tampilkanError("Gagal Simpan Aktivitas", getErrMsg(e, "Gagal menyimpan aktivitas."));
     } finally {
       setSaving(false);
     }

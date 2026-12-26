@@ -27,6 +27,7 @@ import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
 import { KameraCapModal } from "../components/KameraCapModal";
 import { FormAktivitasModal } from "../components/FormAktivitasModal";
+import { FormBeliModal } from "../components/FormBeliModal";
 import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
 
 type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran";
@@ -2086,7 +2087,19 @@ export default function CatatScreen({
       )}
 
       {/* Modal Beli */}
-      <Modal visible={mode === "beli"} animationType="slide" transparent>
+      {/* Modal Beli Baru (FormBeliModal — bertahap, isi kemasan wajib, ongkir proporsional) */}
+      <FormBeliModal
+        visible={mode === "beli"}
+        siklusId={siklusId ?? ""}
+        hst={hst}
+        produkList={produkList}
+        akunList={akunList}
+        onClose={() => setMode(null)}
+        onSaved={muatData}
+      />
+
+      {/* Modal Beli Lama (dinonaktifkan, diganti FormBeliModal di atas) */}
+      <Modal visible={false} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Pembelian</Text>
