@@ -788,7 +788,26 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           {Platform.OS === "web" && (
             <TouchableOpacity
               style={[styles.cancelBtn, { marginTop: 8, borderColor: "#1565C0", borderWidth: 1 }]}
-              onPress={() => {
+              onPress={async () => {
+                const [{ data: appRows }, { data: petakRows }] = await Promise.all([
+                  supabase
+                    .from("aplikasi")
+                    .select("tanggal, jenis, jumlah_habis, cuaca, catatan, produk:produk_id(nama, satuan_default)")
+                    .eq("siklus_id", data.siklusId)
+                    .is("deleted_at", null)
+                    .order("tanggal", { ascending: true }),
+                  supabase
+                    .from("petak")
+                    .select("nama, luas_m2, jumlah_tanaman, lokasi_maps")
+                    .eq("siklus_id", data.siklusId)
+                    .is("deleted_at", null),
+                ]);
+                const totalTanaman = (petakRows ?? []).reduce(
+                  (a, p: any) => a + Number(p.jumlah_tanaman ?? 0),
+                  0,
+                );
+                const totalBiayaAktual = data.totalBeli + data.totalKeluar;
+                const hppPerTanaman = totalTanaman > 0 ? Math.round(totalBiayaAktual / totalTanaman) : null;
                 const payload = {
                   siklus: data.siklusNama,
                   kebutuhanModal: data.kebutuhanModal,
@@ -802,8 +821,20 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
                   labaBersih,
                   hakPengelola: bagianPengelola60,
                   hakInvestor: bagianPemilik40,
+                  totalTanaman,
+                  hppPerTanaman,
+                  petak: petakRows ?? [],
                   rincianBeli: data.rincianBeli,
                   rincianKeluar: data.rincianKeluar,
+                  rincianAplikasi: (appRows ?? []).map((r: any) => ({
+                    tanggal: r.tanggal,
+                    jenis: r.jenis,
+                    produk: r.produk?.nama ?? "-",
+                    jumlah_habis: Number(r.jumlah_habis ?? 0),
+                    satuan: r.produk?.satuan_default ?? "",
+                    cuaca: r.cuaca ?? null,
+                    catatan: r.catatan ?? null,
+                  })),
                   rincianPetik: data.rincianPetik,
                   rincianSetoran: data.rincianSetoran,
                   rincianUpah: data.rincianUpah,
