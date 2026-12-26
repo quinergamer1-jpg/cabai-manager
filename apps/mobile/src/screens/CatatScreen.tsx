@@ -26,6 +26,7 @@ import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
 import { KameraCapModal } from "../components/KameraCapModal";
+import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
 
 type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran";
 type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
@@ -54,10 +55,12 @@ interface PekerjaRow {
 
 interface BeliPart {
   jumlahStr: string;
-  sumber: "kas" | "cadangan";
+  sumber: "kas" | "cadangan" | "hutang";
   metode: "tunai" | "transfer";
   akunId: string | null;
 }
+
+type JenisUtang = "sewa_mesin" | "pembelian" | "jasa" | "lainnya";
 
 interface PetikanRow {
   id: string;
@@ -69,6 +72,12 @@ interface PetikanRow {
   pembeli: string | null;
   petak_id: string | null;
   petak_nama: string | null;
+}
+
+interface PetikanGradeRow {
+  grade: string;
+  kgStr: string;
+  hargaStr: string;
 }
 
 interface PiutangRow {
@@ -169,6 +178,7 @@ export default function CatatScreen({
   const [jenisAplikasi, setJenisAplikasi] = useState<JenisAplikasi>("semprot");
   const [appProdukId, setAppProdukId] = useState("");
   const [appPetakId, setAppPetakId] = useState<string | null>(null);
+  const [appPetakIds, setAppPetakIds] = useState<string[]>([]);
   const [appPekerjaId, setAppPekerjaId] = useState<string | null>(null);
   const [appDosis, setAppDosis] = useState("");
   const [appSatuanDosis, setAppSatuanDosis] = useState("ml/l");
@@ -183,6 +193,8 @@ export default function CatatScreen({
   const [appBiayaRokokStr, setAppBiayaRokokStr] = useState("");
   const [appBiayaMakanStr, setAppBiayaMakanStr] = useState("");
   const [appBiayaBbmStr, setAppBiayaBbmStr] = useState("");
+  const [appBiayaStatusBayar, setAppBiayaStatusBayar] = useState<"sudah" | "belum">("sudah");
+  const [appBiayaPihak, setAppBiayaPihak] = useState("");
 
   // Upah pekerja & sumber dana aktivitas
   const [appUpahPekerjaIds, setAppUpahPekerjaIds] = useState<string[]>([]);
@@ -192,9 +204,16 @@ export default function CatatScreen({
   const [appSumber, setAppSumber] = useState<"kas" | "cadangan">("kas");
   const [appMetode, setAppMetode] = useState<"tunai" | "transfer">("tunai");
   const [appAkunId, setAppAkunId] = useState<string | null>(null);
+  const [appBagianProduk, setAppBagianProduk] = useState(true);
+  const [appBagianPekerja, setAppBagianPekerja] = useState(false);
+  const [appBagianBiaya, setAppBagianBiaya] = useState(false);
 
   // Form Petik
   const [petikKg, setPetikKg] = useState("");
+  const [petikNomor, setPetikNomor] = useState("");
+  const [petikGrades, setPetikGrades] = useState<PetikanGradeRow[]>([
+    { grade: "A", kgStr: "", hargaStr: "" },
+  ]);
   const [petikGrade, setPetikGrade] = useState("A");
   const [daftarGrade, setDaftarGrade] = useState<string[]>([...DEFAULT_GRADES]);
   const [gradeBaru, setGradeBaru] = useState("");
@@ -210,6 +229,8 @@ export default function CatatScreen({
   const [petikBiayaMakan, setPetikBiayaMakan] = useState("");
   const [petikBiayaBbm, setPetikBiayaBbm] = useState("");
   const [petikSumberDana, setPetikSumberDana] = useState<"kas" | "cadangan">("kas");
+  const [petikBiayaStatusBayar, setPetikBiayaStatusBayar] = useState<"sudah" | "belum">("sudah");
+  const [petikBiayaPihak, setPetikBiayaPihak] = useState("");
   const [petikPekerjaIds, setPetikPekerjaIds] = useState<string[]>([]);
   const [petikPetakId, setPetikPetakId] = useState<string | null>(null);
   const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
@@ -239,6 +260,8 @@ export default function CatatScreen({
   const [keluarUpahPerOrang, setKeluarUpahPerOrang] = useState("55.000");
   const [keluarBiayaTambahan, setKeluarBiayaTambahan] = useState("");
   const [keluarStatusBayarUpah, setKeluarStatusBayarUpah] = useState<"sudah" | "belum">("sudah");
+  const [keluarBiayaStatusBayar, setKeluarBiayaStatusBayar] = useState<"sudah" | "belum">("sudah");
+  const [keluarBiayaPihak, setKeluarBiayaPihak] = useState("");
 
   // Akun kas untuk semua pengeluaran di screen ini (opsional, default otomatis)
   const [pengMetode, setPengMetode] = useState<"tunai" | "transfer">("tunai");
@@ -503,6 +526,16 @@ export default function CatatScreen({
 
     const multi = parts.length > 1;
     const kelompokId = makeUuid();
+    const totalHutang = parts
+      .filter((p) => p.sumber === "hutang")
+      .reduce((a, p) => a + p.jumlah, 0);
+    if (totalHutang > 0 && !supplier.trim()) {
+      Alert.alert(
+        "Validasi",
+        "Nama supplier wajib diisi untuk bagian yang ditandai Belum Dibayar (Hutang) — agar jelas di menu Utang Piutang siapa yang harus dibayar.",
+      );
+      return;
+    }
 
     setSaving(true);
     try {
@@ -547,6 +580,20 @@ export default function CatatScreen({
           })),
         );
         if (errBayar) throw errBayar;
+      }
+
+      if (totalHutang > 0) {
+        const namaProdukNota = itemsToSave.map((item) => item.produkNama).join(", ");
+        await catatUtang({
+          penggunaId,
+          jenis: "pembelian",
+          pihak: supplier,
+          barangJasa: `Pembelian: ${namaProdukNota || "Produk"}`,
+          jumlah: totalHutang,
+          keterangan: supplier.trim() ? `Supplier: ${supplier.trim()}` : undefined,
+          referensiTabel: "pembelian",
+          referensiId: kelompokId,
+        });
       }
 
       const totalCadangan = parts
@@ -607,10 +654,56 @@ export default function CatatScreen({
     setAppJumlahHabis("");
   }
 
+  async function catatUtang(params: {
+    penggunaId: string | null;
+    jenis: JenisUtang;
+    pihak: string;
+    barangJasa: string;
+    jumlah: number;
+    keterangan?: string;
+    referensiTabel?: string;
+    referensiId?: string | null;
+  }): Promise<void> {
+    if (!siklusId || params.jumlah <= 0) return;
+    const { error } = await supabase.from("utang").insert({
+      id: makeUuid(),
+      siklus_id: siklusId,
+      tanggal: todayIso(),
+      pihak: params.pihak.trim() || "Belum diisi",
+      jenis: params.jenis,
+      barang_jasa: params.barangJasa,
+      jumlah: params.jumlah,
+      keterangan: params.keterangan?.trim() || null,
+      referensi_tabel: params.referensiTabel ?? null,
+      referensi_id: params.referensiId ?? null,
+      created_by: params.penggunaId,
+    });
+    if (error) throw error;
+  }
+
   async function simpanAplikasi() {
     if (!siklusId) return;
-    if (!appPetakId) {
-      Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat aktivitas.");
+    const petakTerpilih = appPetakIds.length > 0
+      ? appPetakIds
+      : appPetakId
+        ? [appPetakId]
+        : [];
+    if (petakTerpilih.length === 0) {
+      Alert.alert("Wajib pilih lahan", "Pilih satu atau beberapa petak sebelum mencatat aktivitas.");
+      return;
+    }
+
+    const adaBiayaBelumBayar =
+      appBiayaStatusBayar === "belum" &&
+      (Number(appBiayaLainStr.replace(/\D/g, "") || "0") > 0 ||
+        [appBiayaKopiStr, appBiayaRokokStr, appBiayaMakanStr, appBiayaBbmStr].some(
+          (s) => Number(s.replace(/\D/g, "") || "0") > 0,
+        ));
+    if (adaBiayaBelumBayar && !appBiayaPihak.trim()) {
+      Alert.alert(
+        "Validasi",
+        "Isi 'Pihak yang ditagih' untuk biaya yang belum dibayar (hutang) — wajib agar jelas di menu Utang Piutang.",
+      );
       return;
     }
 
@@ -618,7 +711,10 @@ export default function CatatScreen({
     const produk = produkList.find((p) => p.id === appProdukId);
     const jumlahInput = Number(appJumlahHabis.replace(",", ".") || "0");
     if (produk && jumlahInput > 0) {
-      const cek = validasiPemakaianStok(stokMap[produk.id] ?? 0, jumlahInput);
+      const cek = validasiPemakaianStok(
+        stokMap[produk.id] ?? 0,
+        jumlahInput * petakTerpilih.length,
+      );
       if (!cek.valid) {
         Alert.alert("Stok kurang", cek.alasan ?? "Jumlah melebihi stok.");
         return;
@@ -638,6 +734,20 @@ export default function CatatScreen({
       return;
     }
 
+    const kebutuhanStok: Record<string, number> = {};
+    for (const item of daftarSimpan) {
+      kebutuhanStok[item.produkId] =
+        (kebutuhanStok[item.produkId] ?? 0) + item.jumlahHabis * petakTerpilih.length;
+    }
+    for (const [produkId, kebutuhan] of Object.entries(kebutuhanStok)) {
+      const cek = validasiPemakaianStok(stokMap[produkId] ?? 0, kebutuhan);
+      if (!cek.valid) {
+        const nama = produkList.find((p) => p.id === produkId)?.nama ?? "Produk";
+        Alert.alert("Stok kurang", `${nama}: ${cek.alasan ?? "Jumlah melebihi stok."}`);
+        return;
+      }
+    }
+
     const hariUpah = Number(appUpahHariStr.replace(",", ".") || "0");
     if (appUpahPekerjaIds.length > 0 && (!Number.isFinite(hariUpah) || hariUpah <= 0)) {
       Alert.alert("Validasi", "Lama kerja upah harus lebih dari 0 hari.");
@@ -654,22 +764,24 @@ export default function CatatScreen({
         .filter(Boolean)
         .join(" · ");
 
-      const rows = daftarSimpan.map((item) => ({
-        id: makeUuid(),
-        siklus_id: siklusId,
-        tanggal: todayIso(),
-        jenis: jenisAplikasi,
-        petak_id: appPetakId,
-        pekerja_id: appPekerjaId, // Simpan ID pekerja, bukan hanya nama
-        produk_id: item.produkId,
-        dosis: item.dosis,
-        satuan_dosis: appSatuanDosis.trim() || null,
-        volume_air_liter: item.volumeAir,
-        jumlah_habis: item.jumlahHabis,
-        cuaca: appCuaca,
-        catatan: catatanGabung || null,
-        created_by: penggunaId,
-      }));
+      const rows = petakTerpilih.flatMap((petakId) =>
+        daftarSimpan.map((item) => ({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal: todayIso(),
+          jenis: jenisAplikasi,
+          petak_id: petakId,
+          pekerja_id: appPekerjaId,
+          produk_id: item.produkId,
+          dosis: item.dosis,
+          satuan_dosis: appSatuanDosis.trim() || null,
+          volume_air_liter: item.volumeAir,
+          jumlah_habis: item.jumlahHabis,
+          cuaca: appCuaca,
+          catatan: catatanGabung || null,
+          created_by: penggunaId,
+        })),
+      );
 
       const { error } = await supabase.from("aplikasi").insert(rows);
       if (error) throw error;
@@ -683,19 +795,21 @@ export default function CatatScreen({
       };
       const jenisPengingat = jenisMap[jenisAplikasi] || jenisAplikasi;
 
-      for (const item of daftarSimpan) {
-        await supabase.from("pengingat_log").insert({
-          siklus_id: siklusId,
-          tanggal: todayIso(),
-          jenis: jenisPengingat,
-          petak_id: appPetakId,
-          aktivitas_id: item.produkId ? null : null, // TODO: link ke aplikasi id
-          catatan: `Via CatatScreen - ${item.nama}`,
-        });
+      for (const petakId of petakTerpilih) {
+        for (const item of daftarSimpan) {
+          await supabase.from("pengingat_log").insert({
+            siklus_id: siklusId,
+            tanggal: todayIso(),
+            jenis: jenisPengingat,
+            petak_id: petakId,
+            aktivitas_id: null,
+            catatan: `Via CatatScreen - ${item.nama}`,
+          });
+        }
       }
 
       const biayaLain = Number(appBiayaLainStr.replace(/\D/g, "") || "0");
-      if (biayaLain > 0) {
+      if (biayaLain > 0 && appBiayaStatusBayar === "sudah") {
         await supabase.from("pengeluaran").insert({
           id: makeUuid(),
           siklus_id: siklusId,
@@ -718,7 +832,7 @@ export default function CatatScreen({
         { nama: "BBM", nilai: Number(appBiayaBbmStr.replace(/\D/g, "") || "0") },
       ].filter((b) => b.nilai > 0);
 
-      if (biayaDetail.length > 0) {
+      if (biayaDetail.length > 0 && appBiayaStatusBayar === "sudah") {
         await supabase.from("pengeluaran").insert(
           biayaDetail.map((b) => ({
             id: makeUuid(),
@@ -734,6 +848,22 @@ export default function CatatScreen({
           })),
         );
       }
+      const totalBiayaNonUpah =
+        biayaLain + biayaDetail.reduce((sum, item) => sum + item.nilai, 0);
+      if (totalBiayaNonUpah > 0 && appBiayaStatusBayar === "belum") {
+        await catatUtang({
+          penggunaId,
+          jenis: "jasa",
+          pihak: appBiayaPihak,
+          barangJasa:
+            appBiayaLainKet.trim() ||
+            `${jenisAplikasi}: ${biayaDetail.map((item) => item.nama).join(", ") || "Biaya tambahan"}`,
+          jumlah: totalBiayaNonUpah,
+          keterangan: `Biaya ${jenisAplikasi}`,
+          referensiTabel: "aplikasi",
+          referensiId: rows[0]?.id ?? null,
+        });
+      }
 
       // Upah pekerja untuk aktivitas ini
       const upahRows = appUpahPekerjaIds
@@ -746,21 +876,29 @@ export default function CatatScreen({
       let totalUpahAktivitas = 0;
       if (upahRows.length > 0) {
         totalUpahAktivitas = upahRows.reduce((s, u) => s + u.upah, 0);
-        const petakNamaAktivitas = petakList.find((p) => p.id === appPetakId)?.nama ?? "";
+        const petakNamaAktivitas =
+          petakTerpilih.length === petakList.length
+            ? "Semua Petak"
+            : petakTerpilih
+                .map((id) => petakList.find((p) => p.id === id)?.nama)
+                .filter(Boolean)
+                .join(", ");
         const { error: errAbs } = await supabase.from("absensi").insert(
-          upahRows.map((u) => ({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            pekerja_id: u.pekerja_id,
-            petak_id: appPetakId,
-            tanggal: todayIso(),
-            jenis_kegiatan: jenisAplikasi,
-            kegiatan: `${jenisAplikasi} ${petakNamaAktivitas}`.trim(),
-            jumlah_hari: Number(appUpahHariStr.replace(",", ".") || "1"),
-            upah: u.upah,
-            status_bayar: appUpahStatus === "sudah" ? "lunas" : "belum",
-            created_by: penggunaId,
-          })),
+          petakTerpilih.flatMap((petakId) =>
+            upahRows.map((u) => ({
+              id: makeUuid(),
+              siklus_id: siklusId,
+              pekerja_id: u.pekerja_id,
+              petak_id: petakId,
+              tanggal: todayIso(),
+              jenis_kegiatan: jenisAplikasi,
+              kegiatan: `${jenisAplikasi} ${petakNamaAktivitas}`.trim(),
+              jumlah_hari: Number(appUpahHariStr.replace(",", ".") || "1"),
+              upah: u.upah,
+              status_bayar: appUpahStatus === "sudah" ? "lunas" : "belum",
+              created_by: penggunaId,
+            })),
+          ),
         );
         if (errAbs) throw errAbs;
 
@@ -783,8 +921,7 @@ export default function CatatScreen({
 
       // Potong saldo cadangan bila sumber dana = cadangan
       const totalBiayaAktivitas =
-        biayaLain +
-        biayaDetail.reduce((s, b) => s + b.nilai, 0) +
+        (appBiayaStatusBayar === "sudah" ? totalBiayaNonUpah : 0) +
         (appUpahStatus === "sudah" ? totalUpahAktivitas : 0);
       if (appSumber === "cadangan") {
         await catatMutasiKeluarCadangan(totalBiayaAktivitas, `Pengeluaran aktivitas ${jenisAplikasi}`);
@@ -799,6 +936,8 @@ export default function CatatScreen({
       setAppBiayaRokokStr("");
       setAppBiayaMakanStr("");
       setAppBiayaBbmStr("");
+      setAppBiayaPihak("");
+      setAppBiayaStatusBayar("sudah");
       setAppUpahPekerjaIds([]);
       setAppUpahNilai({});
       setAppUpahStatus("belum");
@@ -806,6 +945,8 @@ export default function CatatScreen({
       setAppSumber("kas");
       setAppMetode("tunai");
       setAppAkunId(null);
+      setAppPetakIds([]);
+      setAppPetakId(null);
       setMode(null);
       await muatData();
     } catch (e) {
@@ -821,29 +962,69 @@ export default function CatatScreen({
       Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat petikan.");
       return;
     }
-    const kg = Number(petikKg.replace(",", "."));
-    const hargaPerKg = Number(petikHargaStr.replace(/\D/g, "") || "0");
+    const gradeValid = petikGrades
+      .map((r) => ({
+        grade: r.grade.trim() || "A",
+        kg: Number(r.kgStr.replace(",", ".") || "0"),
+        hargaPerKg: Number(r.hargaStr.replace(/\D/g, "") || "0"),
+      }))
+      .filter((r) => r.kg > 0);
+    if (gradeValid.length === 0) {
+      gradeValid.push({
+        grade: petikGrade.trim() || "A",
+        kg: Number(petikKg.replace(",", ".") || "0"),
+        hargaPerKg: Number(petikHargaStr.replace(/\D/g, "") || "0"),
+      });
+    }
+    const kg = gradeValid.reduce((sum, r) => sum + r.kg, 0);
+    const hargaPerKg = gradeValid.length === 1 ? gradeValid[0].hargaPerKg : 0;
     if (!Number.isFinite(kg) || kg <= 0) {
       Alert.alert("Validasi", "Berat panen (kg) harus lebih dari 0.");
       return;
     }
-    const omzet = hitungOmzetPetikan(kg, hargaPerKg);
-    const petikanId = makeUuid();
+    const omzet = gradeValid.reduce(
+      (sum, r) => sum + hitungOmzetPetikan(r.kg, r.hargaPerKg),
+      0,
+    );
+    const petikanIds = gradeValid.map(() => makeUuid());
+    const petikanId = petikanIds[0];
+
+    const biayaPanenBelumBayar =
+      petikBiayaStatusBayar === "belum" &&
+      [
+        ...(petikPekerjaIds.length > 0 ? [] : [petikBiayaPetik]),
+        petikBiayaSortir,
+        petikBiayaPikul,
+        petikBiayaKirim,
+        petikBiayaKopi,
+        petikBiayaRokok,
+        petikBiayaMakan,
+        petikBiayaBbm,
+      ].some((s) => Number(s.replace(/\D/g, "") || "0") > 0);
+    if (biayaPanenBelumBayar && !petikBiayaPihak.trim()) {
+      Alert.alert(
+        "Validasi",
+        "Isi 'Pihak yang ditagih' untuk biaya panen yang belum dibayar (hutang) — wajib agar jelas di menu Utang Piutang.",
+      );
+      return;
+    }
 
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const { error } = await supabase.from("petikan").insert({
-        id: petikanId,
-        siklus_id: siklusId,
-        petak_id: petikPetakId,
-        tanggal: todayIso(),
-        kg,
-        grade: petikGrade.trim() || null,
-        harga_per_kg: hargaPerKg,
-        pembeli: petikPembeli.trim() || null,
-        created_by: penggunaId,
-      });
+      const { error } = await supabase.from("petikan").insert(
+        gradeValid.map((r, idx) => ({
+          id: petikanIds[idx],
+          siklus_id: siklusId,
+          petak_id: petikPetakId,
+          tanggal: todayIso(),
+          kg: r.kg,
+          grade: r.grade,
+          harga_per_kg: r.hargaPerKg,
+          pembeli: petikPembeli.trim() || null,
+          created_by: penggunaId,
+        })),
+      );
       if (error) throw error;
 
       if (petikPiutang && omzet > 0) {
@@ -888,7 +1069,7 @@ export default function CatatScreen({
         { nama: "BBM", nilai: Number(petikBiayaBbm.replace(/\D/g, "") || "0"), kat: "lain" },
       ].filter((b) => b.nilai > 0);
 
-      if (biayaPanenItems.length > 0) {
+      if (biayaPanenItems.length > 0 && petikBiayaStatusBayar === "sudah") {
         const tanggal = todayIso();
         const { error: errBiaya } = await supabase.from("pengeluaran").insert(
           biayaPanenItems.map((b) => ({
@@ -905,6 +1086,24 @@ export default function CatatScreen({
           })),
         );
         if (errBiaya) throw errBiaya;
+      }
+      const totalBiayaPanen = biayaPanenItems.reduce((sum, item) => sum + item.nilai, 0);
+      const biayaPanenUntukHutang =
+        petikPekerjaIds.length > 0
+          ? biayaPanenItems.filter((item) => item.nama !== "Biaya Petik")
+          : biayaPanenItems;
+      const totalHutangBiayaPanen = biayaPanenUntukHutang.reduce((sum, item) => sum + item.nilai, 0);
+      if (totalHutangBiayaPanen > 0 && petikBiayaStatusBayar === "belum") {
+        await catatUtang({
+          penggunaId,
+          jenis: "jasa",
+          pihak: petikBiayaPihak,
+          barangJasa: `Biaya panen ${kg} kg: ${biayaPanenUntukHutang.map((item) => item.nama).join(", ")}`,
+          jumlah: totalHutangBiayaPanen,
+          keterangan: `Biaya petikan ${petikNomor.trim() || petikanList.length + 1}`,
+          referensiTabel: "petikan",
+          referensiId: petikanId,
+        });
       }
 
       if (petikPekerjaIds.length > 0) {
@@ -931,12 +1130,13 @@ export default function CatatScreen({
         if (errAbs) throw errAbs;
       }
 
-      if (petikSumberDana === "cadangan") {
-        const totalBiayaPanen = biayaPanenItems.reduce((s, b) => s + b.nilai, 0);
+      if (petikSumberDana === "cadangan" && petikBiayaStatusBayar === "sudah") {
         await catatMutasiKeluarCadangan(totalBiayaPanen, `Biaya panen ${petikKg} kg`);
       }
 
       setPetikKg("");
+      setPetikNomor("");
+      setPetikGrades([{ grade: "A", kgStr: "", hargaStr: "" }]);
       setPetikHargaStr("");
       setPetikPembeli("");
       setPetikBiayaPetik("");
@@ -949,6 +1149,8 @@ export default function CatatScreen({
       setPetikBiayaBbm("");
       setPetikPekerjaIds([]);
       setPetikPetakId(null);
+      setPetikBiayaPihak("");
+      setPetikBiayaStatusBayar("sudah");
       setPetikPiutang(false);
       setPetikJatuhTempoHari(null);
       setMode(null);
@@ -1301,6 +1503,17 @@ export default function CatatScreen({
       Alert.alert("Validasi", "Lama bekerja dan upah per orang wajib diisi.");
       return;
     }
+    if (
+      keluarBiayaStatusBayar === "belum" &&
+      rincian.biayaTambahan + totalManual > 0 &&
+      !keluarBiayaPihak.trim()
+    ) {
+      Alert.alert(
+        "Validasi",
+        "Isi 'Pihak yang ditagih' untuk biaya yang belum dibayar (hutang) — wajib agar jelas di menu Utang Piutang.",
+      );
+      return;
+    }
 
     setSaving(true);
     try {
@@ -1340,7 +1553,7 @@ export default function CatatScreen({
           if (errUpah) throw errUpah;
         }
 
-        if (rincian.biayaTambahan > 0) {
+        if (rincian.biayaTambahan > 0 && keluarBiayaStatusBayar === "sudah") {
           const { error: errTamb } = await supabase.from("pengeluaran").insert({
             id: makeUuid(),
             siklus_id: siklusId,
@@ -1357,7 +1570,7 @@ export default function CatatScreen({
         }
       }
 
-      if (totalManual > 0) {
+      if (totalManual > 0 && keluarBiayaStatusBayar === "sudah") {
         const { error } = await supabase.from("pengeluaran").insert({
           id: makeUuid(),
           siklus_id: siklusId,
@@ -1373,11 +1586,31 @@ export default function CatatScreen({
         if (error) throw error;
       }
 
+      const totalBiayaNonUpah =
+        rincian.biayaTambahan + totalManual;
+      if (totalBiayaNonUpah > 0 && keluarBiayaStatusBayar === "belum") {
+        const jenisUtang: JenisUtang = /sewa/i.test(kegiatanLabel) ? "sewa_mesin" : "jasa";
+        await catatUtang({
+          penggunaId,
+          jenis: jenisUtang,
+          pihak: keluarBiayaPihak,
+          barangJasa:
+            rincian.biayaTambahan > 0 && totalManual > 0
+              ? `${kegiatanLabel} dan biaya rokok/makan`
+              : rincian.biayaTambahan > 0
+                ? `Rokok/Makan (${kegiatanLabel})`
+                : kegiatanLabel,
+          jumlah: totalBiayaNonUpah,
+          keterangan: `Pengeluaran operasional: ${kegiatanLabel}`,
+        });
+      }
+
       if (keluarSumber === "cadangan") {
         const totalKeluarOps =
-          totalManual +
+          (keluarBiayaStatusBayar === "sudah" ? totalManual : 0) +
           (jmlPekerja > 0
-            ? rincian.biayaTambahan + (keluarStatusBayarUpah === "sudah" ? rincian.totalUpah : 0)
+            ? (keluarBiayaStatusBayar === "sudah" ? rincian.biayaTambahan : 0) +
+              (keluarStatusBayarUpah === "sudah" ? rincian.totalUpah : 0)
             : 0);
         await catatMutasiKeluarCadangan(totalKeluarOps, `Pengeluaran ${kegiatanLabel}`);
       }
@@ -1386,12 +1619,16 @@ export default function CatatScreen({
       setKeluarTotalStr("");
       setKeluarPekerjaIds([]);
       setKeluarBiayaTambahan("");
+      setKeluarBiayaPihak("");
+      setKeluarBiayaStatusBayar("sudah");
       setMode(null);
       Alert.alert(
         "Tercatat",
-        jmlPekerja > 0 && keluarStatusBayarUpah === "belum"
-          ? "Rincian dicatat. Upah belum dibayar masuk ke Utang Upah per orang."
-          : "Pengeluaran operasional telah dicatat.",
+        totalBiayaNonUpah > 0 && keluarBiayaStatusBayar === "belum"
+          ? "Biaya belum dibayar dicatat ke Utang Piutang. Upah tetap dicatat di absensi."
+          : jmlPekerja > 0 && keluarStatusBayarUpah === "belum"
+            ? "Rincian dicatat. Upah belum dibayar masuk ke Utang Upah per orang."
+            : "Pengeluaran operasional telah dicatat.",
       );
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pengeluaran."));
@@ -1527,6 +1764,12 @@ export default function CatatScreen({
   })();
 
   const omzetPreview = (() => {
+    const totalMulti = petikGrades.reduce((sum, r) => {
+      const kg = Number(r.kgStr.replace(",", ".") || "0");
+      const h = Number(r.hargaStr.replace(/\D/g, "") || "0");
+      return sum + (Number.isFinite(kg) && kg > 0 ? hitungOmzetPetikan(kg, h) : 0);
+    }, 0);
+    if (totalMulti > 0) return totalMulti;
     const kg = Number(petikKg.replace(",", "."));
     const h = Number(petikHargaStr.replace(/\D/g, "") || "0");
     return Number.isFinite(kg) && kg > 0 ? hitungOmzetPetikan(kg, h) : 0;
@@ -1542,6 +1785,7 @@ export default function CatatScreen({
     }
     if (!appPetakId && petakList[0]) {
       setAppPetakId(petakList[0].id);
+      setAppPetakIds([petakList[0].id]);
     }
     aksi();
   }
@@ -1621,7 +1865,12 @@ export default function CatatScreen({
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.menuCard}
-          onPress={() => bukaDenganCekPetak(() => setMode("petik"))}
+          onPress={() =>
+            bukaDenganCekPetak(() => {
+              setPetikNomor(String(petikanList.length + 1));
+              setMode("petik");
+            })
+          }
         >
           <Text style={styles.menuCardText}>Petik / Panen</Text>
         </TouchableOpacity>
@@ -1797,6 +2046,8 @@ export default function CatatScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Pembelian</Text>
+            {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
             <View style={styles.rowBetween}>
               <Text style={styles.label}>Produk</Text>
               <TouchableOpacity onPress={() => setShowTambahProduk((v) => !v)}>
@@ -1975,6 +2226,7 @@ export default function CatatScreen({
                       [
                         { key: "kas", label: "Kas" },
                         { key: "cadangan", label: "Cadangan" },
+                        { key: "hutang", label: "Belum Dibayar (Hutang)" },
                       ] as const
                     ).map((s) => (
                       <TouchableOpacity
@@ -2064,7 +2316,11 @@ export default function CatatScreen({
                       )}
                     </>
                   ) : (
-                    <Text style={styles.muted}>Dipotong langsung dari saldo cadangan dana.</Text>
+                    <Text style={styles.muted}>
+                      {part.sumber === "hutang"
+                        ? "Dicatat sebagai hutang; saldo belum berkurang."
+                        : "Dipotong langsung dari saldo cadangan dana."}
+                    </Text>
                   )}
                 </View>
               );
@@ -2088,7 +2344,7 @@ export default function CatatScreen({
               placeholder="Nama toko"
             />
             <Text style={styles.muted}>Total otomatis: {formatRupiah(totalBeliPreview)}</Text>
-
+            </ScrollView>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                 <Text style={styles.cancelBtnText}>Batal</Text>
@@ -2103,11 +2359,22 @@ export default function CatatScreen({
                     baris: [
                       `Toko: ${supplier.trim() || "Umum"}`,
                       `Jumlah Item: ${jmlItem} produk`,
+                      `Produk: ${notaItems.length > 0
+                        ? notaItems.map((it) => `${it.produkNama} ${it.jumlahKemasan}×${it.isiPerKemasan} ${it.satuan}`).join(", ")
+                        : `${produkList.find((p) => p.id === beliProdukId)?.nama ?? "-"} ${beliJumlah || "0"} kemasan`}`,
+                      hst !== null ? `HST: ${formatHst(hst)}` : "HST: -",
                       `Ongkir Nota: ${formatRupiah(ongkir)} (dibagi proporsional)`,
                       `Pembayaran: ${beliParts
                         .map(
-                          (p) =>
-                            `${formatRupiah(Number(p.jumlahStr.replace(/\D/g, "") || "0"))} ${p.sumber === "cadangan" ? "Cadangan" : `Kas (${p.metode === "transfer" ? "Transfer" : "Tunai"})`}`,
+                          (p) => {
+                            const status =
+                              p.sumber === "hutang"
+                                ? "Belum Dibayar (Hutang)"
+                                : p.sumber === "cadangan"
+                                  ? "Cadangan"
+                                  : `Kas (${p.metode === "transfer" ? "Transfer" : "Tunai"})`;
+                            return `${formatRupiah(Number(p.jumlahStr.replace(/\D/g, "") || "0"))} ${status}`;
+                          },
                         )
                         .join(" + ")}`,
                     ],
@@ -2128,18 +2395,69 @@ export default function CatatScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Aktivitas ({jenisAplikasi})</Text>
+            {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
+            <View style={styles.chipRow}>
+              {([
+                { key: "produk", label: "Produk & Dosis", terbuka: appBagianProduk, set: setAppBagianProduk },
+                { key: "pekerja", label: "Pekerja & Biaya", terbuka: appBagianPekerja, set: setAppBagianPekerja },
+                { key: "lain", label: "Biaya Lain", terbuka: appBagianBiaya, set: setAppBagianBiaya },
+              ] as const).map((bagian) => (
+                <TouchableOpacity
+                  key={bagian.key}
+                  style={[styles.chip, bagian.terbuka && styles.chipActive]}
+                  onPress={() => bagian.set((v) => !v)}
+                >
+                  <Text style={[styles.chipText, bagian.terbuka && styles.chipTextActive]}>
+                    {bagian.terbuka ? "▲ " : "▼ "}{bagian.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
             <Text style={styles.label}>Produk (dari stok)</Text>
             {petakList.length > 0 ? (
               <>
                 <Text style={styles.label}>Petak / Lahan (wajib)</Text>
                 <View style={styles.chipRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      appPetakIds.length === petakList.length && styles.chipActive,
+                    ]}
+                    onPress={() => {
+                      if (appPetakIds.length === petakList.length) {
+                        setAppPetakIds([]);
+                        setAppPetakId(null);
+                      } else {
+                        setAppPetakIds(petakList.map((pt) => pt.id));
+                        setAppPetakId(petakList[0]?.id ?? null);
+                      }
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        appPetakIds.length === petakList.length && styles.chipTextActive,
+                      ]}
+                    >
+                      Semua Petak
+                    </Text>
+                  </TouchableOpacity>
                   {petakList.map((pt) => (
                     <TouchableOpacity
                       key={pt.id}
-                      style={[styles.chip, appPetakId === pt.id && styles.chipActive]}
-                      onPress={() => setAppPetakId(pt.id)}
+                      style={[styles.chip, appPetakIds.includes(pt.id) && styles.chipActive]}
+                      onPress={() => {
+                        setAppPetakIds((prev) => {
+                          const next = prev.includes(pt.id)
+                            ? prev.filter((id) => id !== pt.id)
+                            : [...prev, pt.id];
+                          setAppPetakId(next[0] ?? null);
+                          return next;
+                        });
+                      }}
                     >
-                      <Text style={[styles.chipText, appPetakId === pt.id && styles.chipTextActive]}>
+                      <Text style={[styles.chipText, appPetakIds.includes(pt.id) && styles.chipTextActive]}>
                         {pt.nama}
                       </Text>
                     </TouchableOpacity>
@@ -2322,6 +2640,31 @@ export default function CatatScreen({
                 placeholder="BBM (Rp)"
                 keyboardType="numeric"
               />
+              <Text style={styles.label}>Status Pembayaran Biaya Tambahan</Text>
+              <View style={styles.chipRow}>
+                {([
+                  { key: "sudah", label: "Sudah Dibayar" },
+                  { key: "belum", label: "Belum Dibayar (Hutang)" },
+                ] as const).map((status) => (
+                  <TouchableOpacity
+                    key={status.key}
+                    style={[styles.chip, appBiayaStatusBayar === status.key && styles.chipActive]}
+                    onPress={() => setAppBiayaStatusBayar(status.key)}
+                  >
+                    <Text style={[styles.chipText, appBiayaStatusBayar === status.key && styles.chipTextActive]}>
+                      {status.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {appBiayaStatusBayar === "belum" ? (
+                <TextInput
+                  style={styles.input}
+                  value={appBiayaPihak}
+                  onChangeText={setAppBiayaPihak}
+                  placeholder="Pihak yang ditagih (wajib untuk hutang)"
+                />
+              ) : null}
               {renderAppSumberPicker()}
             </View>
             {pekerjaList.length > 0 ? (
@@ -2409,6 +2752,7 @@ export default function CatatScreen({
                 ) : null}
               </View>
             ) : null}
+            </ScrollView>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                 <Text style={styles.cancelBtnText}>Batal</Text>
@@ -2431,17 +2775,28 @@ export default function CatatScreen({
                   setDoubleCheck({
                     judul: `Konfirmasi Aktivitas (${jenisAplikasi})`,
                     baris: [
+                      hst !== null ? `HST: ${formatHst(hst)}` : "HST: -",
+                      `Petak: ${
+                        appPetakIds.length === petakList.length
+                          ? "Semua Petak"
+                          : (appPetakIds.length > 0
+                              ? appPetakIds.map((id) => petakList.find((p) => p.id === id)?.nama).filter(Boolean).join(", ")
+                              : petakList.find((p) => p.id === appPetakId)?.nama ?? "-")
+                      }`,
+                      `Produk & Dosis: ${mixItems.length > 0
+                        ? mixItems.map((m) => `${m.nama} ${m.jumlahHabis} ${m.satuan}`).join(", ")
+                        : `${produkList.find((p) => p.id === appProdukId)?.nama ?? "-"} · ${appDosis || "0"} ${appSatuanDosis} · Habis ${appJumlahHabis || "0"}`}`,
                       `Cuaca: ${appCuaca}`,
                       `Jumlah Habis: ${appJumlahHabis || "0"}`,
                       `Biaya Tambahan: ${formatRupiah(totalBiaya)}`,
                       `Detail: Kopi ${formatRupiah(biayaKopi)}, Rokok ${formatRupiah(biayaRokok)}, Makan ${formatRupiah(biayaMakan)}, BBM ${formatRupiah(biayaBbm)}`,
+                      `Status Biaya Tambahan: ${appBiayaStatusBayar === "belum" ? `Belum Dibayar (Hutang ke ${appBiayaPihak.trim() || "Belum diisi"})` : `Sudah Dibayar (${appSumber === "kas" ? `Kas ${appMetode === "transfer" ? "Transfer" : "Tunai"}` : "Cadangan"})`}`,
                       ...(upahTerisi.length > 0
                         ? [
                             `Upah: ${upahTerisi.map((u) => `${u.nama} ${formatRupiah(u.upah)}`).join(", ")} — Total ${formatRupiah(totalUpah)} (${appUpahHariStr || "1"} hari)`,
                             `Status Upah: ${appUpahStatus === "sudah" ? "Sudah Dibayar" : "Belum Dibayar (Hutang)"}`,
                           ]
                         : []),
-                      `Sumber Dana: ${appSumber === "kas" ? `Kas (${appMetode === "transfer" ? "Transfer" : "Tunai"})` : "Cadangan"}`,
                     ],
                     onConfirm: simpanAplikasi,
                   });
@@ -2460,6 +2815,8 @@ export default function CatatScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Petikan / Panen</Text>
+            {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
             <Text style={styles.label}>Petak / Lahan (wajib)</Text>
             <View style={styles.chipRow}>
               {petakList.map((pt) => (
@@ -2474,65 +2831,101 @@ export default function CatatScreen({
                 </TouchableOpacity>
               ))}
             </View>
-            <Text style={styles.label}>Berat (kg)</Text>
+            <Text style={styles.label}>Nomor Petikan (otomatis, bisa dikoreksi)</Text>
             <TextInput
               style={styles.input}
-              value={petikKg}
-              onChangeText={setPetikKg}
-              placeholder="Contoh: 15.5"
-              keyboardType="numeric"
+              value={petikNomor}
+              onChangeText={setPetikNomor}
+              placeholder="Contoh: 12"
+              keyboardType="number-pad"
             />
-            <Text style={styles.label}>Harga per kg (Rp)</Text>
-            <TextInput
-              style={styles.input}
-              value={petikHargaStr}
-              onChangeText={(t) => setPetikHargaStr(formatInputRibuan(t))}
-              placeholder="Contoh: 30.000"
-              keyboardType="numeric"
-            />
-            <View style={styles.rowBetween}>
-              <Text style={styles.label}>Grade</Text>
-              <TouchableOpacity onPress={() => setShowTambahGrade((v) => !v)}>
-                <Text style={styles.linkText}>
-                  {showTambahGrade ? "Batal" : "+ Tambah Grade"}
-                </Text>
-              </TouchableOpacity>
-            </View>
-            {showTambahGrade ? (
-              <View style={styles.rowBtns}>
-                <TextInput
-                  style={[styles.input, styles.flexBtn]}
-                  value={gradeBaru}
-                  onChangeText={setGradeBaru}
-                  placeholder="Contoh: Super / BS"
-                />
+            <View style={styles.subBox}>
+              <View style={styles.rowBetween}>
+                <Text style={styles.label}>Multi-Grade sekaligus</Text>
                 <TouchableOpacity
-                  style={styles.secondaryBtn}
                   onPress={() => {
-                    const g = gradeBaru.trim();
-                    if (!g) return;
-                    if (!daftarGrade.includes(g)) setDaftarGrade((prev) => [...prev, g]);
-                    setPetikGrade(g);
-                    setGradeBaru("");
-                    setShowTambahGrade(false);
+                    setPetikGrades((prev) => {
+                      const tersedia = daftarGrade.find((g) => !prev.some((r) => r.grade === g));
+                      return [...prev, { grade: tersedia ?? `G${prev.length + 1}`, kgStr: "", hargaStr: "" }];
+                    });
                   }}
                 >
-                  <Text style={styles.secondaryBtnText}>Tambah</Text>
+                  <Text style={styles.linkText}>+ Tambah Grade</Text>
                 </TouchableOpacity>
               </View>
-            ) : null}
-            <View style={styles.chipRow}>
-              {daftarGrade.map((g) => (
-                <TouchableOpacity
-                  key={g}
-                  style={[styles.chip, petikGrade === g && styles.chipActive]}
-                  onPress={() => setPetikGrade(g)}
-                >
-                  <Text style={[styles.chipText, petikGrade === g && styles.chipTextActive]}>
-                    {g}
-                  </Text>
-                </TouchableOpacity>
+              {petikGrades.map((row, idx) => (
+                <View key={`${row.grade}-${idx}`} style={[styles.subBox, { backgroundColor: "#FFFFFF" }]}>
+                  <View style={styles.chipRow}>
+                    {daftarGrade.map((g) => (
+                      <TouchableOpacity
+                        key={g}
+                        style={[styles.chip, row.grade === g && styles.chipActive]}
+                        onPress={() =>
+                          setPetikGrades((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, grade: g } : r)),
+                          )
+                        }
+                      >
+                        <Text style={[styles.chipText, row.grade === g && styles.chipTextActive]}>
+                          {g}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                  <View style={styles.rowBtns}>
+                    <TextInput
+                      style={[styles.input, styles.flexBtn]}
+                      value={row.kgStr}
+                      onChangeText={(t) => {
+                        setPetikGrades((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, kgStr: t.replace(",", ".") } : r)),
+                        );
+                        const total = petikGrades
+                          .map((r, i) => Number((i === idx ? t.replace(",", ".") : r.kgStr) || "0"))
+                          .reduce((sum, n) => sum + n, 0);
+                        setPetikKg(String(Number(total.toFixed(3))));
+                      }}
+                      placeholder="Berat kg"
+                      keyboardType="decimal-pad"
+                    />
+                    <TextInput
+                      style={[styles.input, styles.flexBtn]}
+                      value={row.hargaStr}
+                      onChangeText={(t) =>
+                        setPetikGrades((prev) =>
+                          prev.map((r, i) => (i === idx ? { ...r, hargaStr: formatInputRibuan(t) } : r)),
+                        )
+                      }
+                      placeholder="Harga/kg"
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  {petikGrades.length > 1 ? (
+                    <TouchableOpacity onPress={() => setPetikGrades((prev) => prev.filter((_, i) => i !== idx))}>
+                      <Text style={{ color: "#C62828", fontWeight: "700", marginTop: 6 }}>Hapus grade</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
               ))}
+              {(() => {
+                const totalKg = petikGrades.reduce((sum, r) => sum + Number(r.kgStr.replace(",", ".") || "0"), 0);
+                const totalRp = petikGrades.reduce(
+                  (sum, r) => {
+                    const kgGrade = Number(r.kgStr.replace(",", ".") || "0");
+                    return sum + (
+                      Number.isFinite(kgGrade) && kgGrade > 0
+                        ? hitungOmzetPetikan(kgGrade, Number(r.hargaStr.replace(/\D/g, "") || "0"))
+                        : 0
+                    );
+                  },
+                  0,
+                );
+                return (
+                  <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "700" }]}>
+                    Kalkulator: {Number(totalKg.toFixed(3))} kg · Grand Total {formatRupiah(totalRp)}
+                  </Text>
+                );
+              })()}
             </View>
             <Text style={styles.label}>Pembeli (opsional)</Text>
             <TextInput
@@ -2683,6 +3076,31 @@ export default function CatatScreen({
                   ))}
                 </View>
               )}
+              <Text style={[styles.label, { marginTop: 6 }]}>Status Pembayaran Biaya Panen</Text>
+              <View style={styles.chipRow}>
+                {([
+                  { key: "sudah", label: "Sudah Dibayar" },
+                  { key: "belum", label: "Belum Dibayar (Hutang)" },
+                ] as const).map((status) => (
+                  <TouchableOpacity
+                    key={status.key}
+                    style={[styles.chip, petikBiayaStatusBayar === status.key && styles.chipActive]}
+                    onPress={() => setPetikBiayaStatusBayar(status.key)}
+                  >
+                    <Text style={[styles.chipText, petikBiayaStatusBayar === status.key && styles.chipTextActive]}>
+                      {status.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {petikBiayaStatusBayar === "belum" ? (
+                <TextInput
+                  style={styles.input}
+                  value={petikBiayaPihak}
+                  onChangeText={setPetikBiayaPihak}
+                  placeholder="Pihak yang ditagih (wajib untuk hutang)"
+                />
+              ) : null}
               <Text style={[styles.label, { marginTop: 6 }]}>Sumber Dana Biaya Panen</Text>
               <View style={styles.chipRow}>
                 {(["kas", "cadangan"] as const).map((s) => (
@@ -2699,6 +3117,71 @@ export default function CatatScreen({
               </View>
               {petikSumberDana === "kas" ? renderAkunPicker() : null}
             </View>
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, styles.flexBtn]}
+                onPress={() => {
+                  const rincian = petikGrades
+                    .map((r) => {
+                      const kg = Number(r.kgStr.replace(",", ".") || "0");
+                      const hargaPerKg = Number(r.hargaStr.replace(/\D/g, "") || "0");
+                      return {
+                        grade: r.grade,
+                        kg,
+                        hargaPerKg,
+                        subtotal: kg > 0 ? hitungOmzetPetikan(kg, hargaPerKg) : 0,
+                      };
+                    })
+                    .filter((r) => r.kg > 0);
+                  if (rincian.length === 0) {
+                    Alert.alert("Belum bisa cetak", "Isi berat dan harga untuk minimal satu grade.");
+                    return;
+                  }
+                  cetakNotaPenjualanPembeli({
+                    namaPenerima: petikPembeli.trim() || "Pembeli",
+                    nomorPetikan: petikNomor.trim() || String(petikanList.length + 1),
+                    siklusNama,
+                    tanggal: todayIso(),
+                    petakNama: petakList.find((p) => p.id === petikPetakId)?.nama ?? "-",
+                    rincian,
+                  });
+                }}
+              >
+                <Text style={styles.secondaryBtnText}>Nota Pembeli</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, styles.flexBtn]}
+                onPress={() => {
+                  const rincian = petikGrades
+                    .map((r) => {
+                      const kg = Number(r.kgStr.replace(",", ".") || "0");
+                      const hargaPerKg = Number(r.hargaStr.replace(/\D/g, "") || "0");
+                      return {
+                        grade: r.grade,
+                        kg,
+                        hargaPerKg,
+                        subtotal: kg > 0 ? hitungOmzetPetikan(kg, hargaPerKg) : 0,
+                      };
+                    })
+                    .filter((r) => r.kg > 0);
+                  if (rincian.length === 0) {
+                    Alert.alert("Belum bisa cetak", "Isi berat dan harga untuk minimal satu grade.");
+                    return;
+                  }
+                  cetakNotaPenjualanInvestor({
+                    namaPenerima: "Investor",
+                    nomorPetikan: petikNomor.trim() || String(petikanList.length + 1),
+                    siklusNama,
+                    tanggal: todayIso(),
+                    petakNama: petakList.find((p) => p.id === petikPetakId)?.nama ?? "-",
+                    rincian,
+                  });
+                }}
+              >
+                <Text style={styles.secondaryBtnText}>Nota Investor</Text>
+              </TouchableOpacity>
+            </View>
+            </ScrollView>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                 <Text style={styles.cancelBtnText}>Batal</Text>
@@ -2719,13 +3202,19 @@ export default function CatatScreen({
                   setDoubleCheck({
                     judul: "Konfirmasi Catat Petikan",
                     baris: [
-                      `Berat: ${petikKg || "0"} kg | Grade: ${petikGrade}`,
+                      hst !== null ? `HST: ${formatHst(hst)}` : "HST: -",
+                      `Nomor Petikan: ${petikNomor.trim() || String(petikanList.length + 1)}`,
+                      `Petak: ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "-"}`,
+                      `Grade: ${petikGrades.filter((r) => Number(r.kgStr.replace(",", ".") || "0") > 0).map((r) => `${r.grade} ${r.kgStr || "0"} kg × ${formatRupiah(Number(r.hargaStr.replace(/\D/g, "") || "0"))}`).join(", ") || `${petikGrade} ${petikKg || "0"} kg`}`,
                       `Omzet Kotor: ${formatRupiah(omzetPreview)}`,
                       `Biaya Panen: ${formatRupiah(bPetik + bSortir + bPikul + bKirim)}`,
                       ...(bKonsumsi > 0
                         ? [`Konsumsi: ${formatRupiah(bKonsumsi)} (Kopi ${formatRupiah(Number(petikBiayaKopi.replace(/\D/g, "") || "0"))}, Rokok ${formatRupiah(Number(petikBiayaRokok.replace(/\D/g, "") || "0"))}, Makan ${formatRupiah(Number(petikBiayaMakan.replace(/\D/g, "") || "0"))}, BBM ${formatRupiah(Number(petikBiayaBbm.replace(/\D/g, "") || "0"))})`]
                         : []),
-                      `Total Biaya: ${formatRupiah(totBiaya)} (dari ${petikSumberDana})`,
+                      `Total Biaya: ${formatRupiah(totBiaya)} (${petikBiayaStatusBayar === "belum" ? `Belum Dibayar (Hutang) ke ${petikBiayaPihak.trim() || "Belum diisi"}` : `Sudah Dibayar dari ${petikSumberDana}`})`,
+                      `Pekerja: ${petikPekerjaIds.length > 0
+                        ? petikPekerjaIds.map((id) => pekerjaList.find((p) => p.id === id)?.nama ?? "?").join(", ")
+                        : "Tidak ada"} (${petikPekerjaIds.length > 0 ? (petikUpahStatus === "sudah" ? "Upah sudah dibayar" : "Upah belum dibayar / hutang") : "-"})`,
                       `Status: ${petikPiutang ? `Piutang${petikJatuhTempoHari ? ` (Jatuh tempo N+${petikJatuhTempoHari})` : " (tanpa tempo)"}` : "Tunai / Lunas"}`,
                     ],
                     onConfirm: simpanPetikan,
@@ -2745,6 +3234,8 @@ export default function CatatScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Pengamatan Tanaman</Text>
+            {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
+            <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
             <Text style={styles.label}>Petak / Lahan (wajib)</Text>
             <View style={styles.chipRow}>
               {petakList.map((pt) => (
@@ -2811,6 +3302,7 @@ export default function CatatScreen({
             >
               <Text style={styles.secondaryBtnText}>Ambil Foto & Kirim ke Telegram</Text>
             </TouchableOpacity>
+            </ScrollView>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                 <Text style={styles.cancelBtnText}>Batal</Text>
@@ -2962,6 +3454,7 @@ export default function CatatScreen({
           <View style={[styles.modalCard, { maxHeight: "90%" }]}>
             <ScrollView showsVerticalScrollIndicator={false}>
               <Text style={styles.sectionTitle}>Catat Pengeluaran Operasional</Text>
+              {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
               <Text style={styles.label}>Kategori</Text>
               <View style={styles.chipRow}>
                 {(["lain", "bibit", "pupuk_dasar", "tenaga_kerja"] as const).map((kat) => (
@@ -3110,6 +3603,31 @@ export default function CatatScreen({
                 ))}
               </View>
               {keluarSumber === "kas" ? renderAkunPicker() : null}
+              <Text style={styles.label}>Status Pembayaran Biaya Barang/Jasa</Text>
+              <View style={styles.chipRow}>
+                {([
+                  { key: "sudah", label: "Sudah Dibayar" },
+                  { key: "belum", label: "Belum Dibayar (Hutang)" },
+                ] as const).map((status) => (
+                  <TouchableOpacity
+                    key={status.key}
+                    style={[styles.chip, keluarBiayaStatusBayar === status.key && styles.chipActive]}
+                    onPress={() => setKeluarBiayaStatusBayar(status.key)}
+                  >
+                    <Text style={[styles.chipText, keluarBiayaStatusBayar === status.key && styles.chipTextActive]}>
+                      {status.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              {keluarBiayaStatusBayar === "belum" ? (
+                <TextInput
+                  style={styles.input}
+                  value={keluarBiayaPihak}
+                  onChangeText={setKeluarBiayaPihak}
+                  placeholder="Pihak yang ditagih (wajib untuk hutang)"
+                />
+              ) : null}
               <View style={styles.rowBtns}>
                 <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                   <Text style={styles.cancelBtnText}>Batal</Text>
@@ -3131,7 +3649,8 @@ export default function CatatScreen({
                         `Pekerja: ${keluarPekerjaIds.length} org | Total Upah: ${formatRupiah(rincian.totalUpah)} (${keluarStatusBayarUpah === "belum" ? "Tempo/Hutang" : "Tunai"})`,
                         `Rokok/Makan: ${formatRupiah(rincian.biayaTambahan)}`,
                         `Biaya Barang/Sewa: ${formatRupiah(totalManual)}`,
-                        `Sumber Dana: ${keluarSumber}`,
+                        `Status Biaya Barang/Jasa: ${keluarBiayaStatusBayar === "belum" ? `Belum Dibayar (Hutang ke ${keluarBiayaPihak.trim() || "Belum diisi"})` : `Sudah Dibayar (${keluarSumber})`}`,
+                        `Status Upah: ${keluarPekerjaIds.length > 0 ? (keluarStatusBayarUpah === "belum" ? "Belum Dibayar (dicatat di absensi)" : "Sudah Dibayar") : "Tidak ada pekerja"}`,
                       ],
                       onConfirm: simpanPengeluaranOps,
                     });
@@ -3365,13 +3884,31 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.45)",
     justifyContent: "center",
-    padding: 16,
+    alignItems: "center",
+    padding: 8,
   },
   modalCard: {
+    width: "100%",
+    maxWidth: 760,
+    maxHeight: "92%",
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
     padding: 20,
     gap: 4,
+  },
+  modalScroll: {
+    flexGrow: 0,
+  },
+  hstBadge: {
+    alignSelf: "flex-start",
+    backgroundColor: "#FFF3E0",
+    color: "#E65100",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginVertical: 4,
+    fontSize: 13,
+    fontWeight: "700",
   },
   input: {
     minHeight: 48,

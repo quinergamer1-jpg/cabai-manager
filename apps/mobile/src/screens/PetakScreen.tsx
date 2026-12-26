@@ -123,6 +123,10 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
         <View style={styles.card}>
           <Text style={styles.label}>Siklus Aktif</Text>
           <Text style={styles.value}>ID: {siklusId}</Text>
+          <Text style={styles.muted}>
+            1 Siklus (proyek/periode tanam) dapat memiliki beberapa Petak/Lahan. Semua data
+            pembelian, aktivitas, pekerja, dan panen terikat ke siklus aktif ini.
+          </Text>
         </View>
       )}
 

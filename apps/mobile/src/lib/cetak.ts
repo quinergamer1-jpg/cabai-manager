@@ -182,6 +182,63 @@ export function cetakNotaSlip(params: {
   bukaPrintHtml(`Nota Upah - ${params.namaPekerja}`, html);
 }
 
+export interface RincianNotaPenjualan {
+  grade: string;
+  kg: number;
+  hargaPerKg: number;
+  subtotal: number;
+}
+
+export function cetakNotaPenjualan(params: {
+  jenisPenerima: "Pembeli" | "Investor";
+  namaPenerima: string;
+  nomorPetikan: string;
+  siklusNama: string;
+  tanggal: string;
+  petakNama: string;
+  rincian: RincianNotaPenjualan[];
+  recordId?: string;
+}): void {
+  const totalKg = params.rincian.reduce((sum, r) => sum + r.kg, 0);
+  const totalNilai = params.rincian.reduce((sum, r) => sum + r.subtotal, 0);
+  const rows = params.rincian
+    .map(
+      (r, i) =>
+        `<tr><td>${i + 1}</td><td>Grade ${r.grade}</td><td style="text-align:right">${r.kg} kg</td><td style="text-align:right">${formatRupiah(r.hargaPerKg)}</td><td style="text-align:right">${formatRupiah(r.subtotal)}</td></tr>`,
+    )
+    .join("");
+
+  const html = `
+    <h1>NOTA PENJUALAN PANEN</h1>
+    <h2>${params.siklusNama} · Petikan ke-${params.nomorPetikan} · ${params.tanggal}</h2>
+    <table>
+      <tr><th>${params.jenisPenerima}</th><td>${params.namaPenerima || "-"}</td></tr>
+      <tr><th>Petak / Lahan</th><td>${params.petakNama}</td></tr>
+    </table>
+    <table>
+      <thead><tr><th>No</th><th>Grade</th><th>Berat</th><th>Harga/kg</th><th>Subtotal</th></tr></thead>
+      <tbody>${rows}</tbody>
+      <tfoot>
+        <tr><th colspan="2" style="text-align:right">TOTAL</th><th style="text-align:right">${totalKg} kg</th><th></th><th style="text-align:right">${formatRupiah(totalNilai)}</th></tr>
+      </tfoot>
+    </table>
+    <div class="ttd">
+      <div class="ttd-box">${params.jenisPenerima},<div class="ttd-space"></div>( ${params.namaPenerima || "........................"} )</div>
+      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    </div>
+  `;
+  void catatGenerateDokumen(params.recordId, "nota_penjualan");
+  bukaPrintHtml(`Nota Penjualan - Petikan ke-${params.nomorPetikan}`, html);
+}
+
+export function cetakNotaPenjualanPembeli(params: Omit<Parameters<typeof cetakNotaPenjualan>[0], "jenisPenerima">): void {
+  cetakNotaPenjualan({ ...params, jenisPenerima: "Pembeli" });
+}
+
+export function cetakNotaPenjualanInvestor(params: Omit<Parameters<typeof cetakNotaPenjualan>[0], "jenisPenerima">): void {
+  cetakNotaPenjualan({ ...params, jenisPenerima: "Investor" });
+}
+
 export function cetakLaporanTutupSiklus(params: {
   siklusNama: string;
   tanggalTutup: string;

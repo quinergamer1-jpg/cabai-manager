@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
+import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 
@@ -29,14 +30,17 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from("siklus")
-        .select("id, pct_cadangan, batas_cadangan, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari")
-        .is("ditutup_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (error) throw error;
-      const s = data?.[0];
+      const s = await fetchSiklusAktif<{
+        id: string;
+        pct_cadangan: number;
+        batas_cadangan: number;
+        jadwal_kocor_hari: number | null;
+        jadwal_semprot_darurat_hari: number | null;
+        jadwal_semprot_nutrisi_hari: number | null;
+        jadwal_pupuk_susulan_hari: number | null;
+      }>(
+        "id, pct_cadangan, batas_cadangan, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari",
+      );
       if (s) {
         setSiklusId(s.id);
         setPctCadangan(String(Math.round(Number(s.pct_cadangan) / 100)));
@@ -123,10 +127,14 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
             keyboardType="numeric"
           />
           <Text style={styles.muted}>
+            Otomatis diambil dari hasil bersih panen saat Rekap Periode hingga saldo mencapai batas maksimal di atas.
             Pembagian laba tetap 40% pemilik modal : 60% pengelola (sesuai MoU).
           </Text>
 
           <Text style={styles.sectionTitle}>Jadwal Aktivitas (hari setelah tanam)</Text>
+          <Text style={styles.muted}>
+            Pengingat dihitung otomatis dari aktivitas serupa terakhir; bila belum ada aktivitas, dihitung dari tanggal pindah tanam (HST).
+          </Text>
           <Text style={styles.label}>Kocor (hari)</Text>
           <TextInput
             style={styles.input}

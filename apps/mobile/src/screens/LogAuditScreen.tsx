@@ -27,6 +27,7 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
   const [logs, setLogs] = useState<AuditRow[]>([]);
   const [csvText, setCsvText] = useState<string | null>(null);
   const [namaMap, setNamaMap] = useState<Record<string, string>>({});
+  const [filterAksi, setFilterAksi] = useState<string>("semua");
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -36,7 +37,7 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
           .from("audit_log")
           .select("id, tabel, record_id, aksi, sebelum, sesudah, oleh, waktu")
           .order("waktu", { ascending: false })
-          .limit(50),
+          .limit(200),
         supabase.from("pengguna").select("id, nama"),
       ]);
       if (error) throw error;
@@ -57,9 +58,11 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
     muat();
   }, [muat]);
 
+  const logsTampil = filterAksi === "semua" ? logs : logs.filter((l) => l.aksi === filterAksi);
+
   function eksporCsv() {
     const header = "ID;Tabel;Record ID;Aksi;Sebelum;Sesudah;Oleh;Waktu";
-    const rows = logs.map((l) =>
+    const rows = logsTampil.map((l) =>
       `${l.id};${l.tabel};${l.record_id};${l.aksi};` +
       `${JSON.stringify(l.sebelum ?? {}).replace(/;/g, ",")};` +
       `${JSON.stringify(l.sesudah ?? {}).replace(/;/g, ",")};` +
@@ -111,8 +114,32 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
       </View>
 
       <TouchableOpacity style={styles.primaryBtn} onPress={eksporCsv}>
-        <Text style={styles.primaryBtnText}>Ekspor CSV (pemisah ;)</Text>
+        <Text style={styles.primaryBtnText}>Ekspor CSV ({logsTampil.length} baris, pemisah ;)</Text>
       </TouchableOpacity>
+
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        {["semua", "create", "update", "soft_delete"].map((ak) => {
+          const aktif = filterAksi === ak;
+          return (
+            <TouchableOpacity
+              key={ak}
+              onPress={() => setFilterAksi(ak)}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: aktif ? "#1B5E20" : "#D1D5DB",
+                backgroundColor: aktif ? "#1B5E20" : "#FFFFFF",
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: "600", color: aktif ? "#FFFFFF" : "#374151" }}>
+                {ak === "semua" ? "Semua" : ak}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
 
       {csvText ? (
         <View style={styles.card}>

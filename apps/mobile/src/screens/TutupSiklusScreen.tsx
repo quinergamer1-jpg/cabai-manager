@@ -714,6 +714,43 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           >
             <Text style={styles.cancelBtnText}>Cetak / Simpan PDF Laporan Akhir</Text>
           </TouchableOpacity>
+          {Platform.OS === "web" && (
+            <TouchableOpacity
+              style={[styles.cancelBtn, { marginTop: 8, borderColor: "#1565C0", borderWidth: 1 }]}
+              onPress={() => {
+                const payload = {
+                  siklus: data.siklusNama,
+                  kebutuhanModal: data.kebutuhanModal,
+                  totalModal: data.totalModal,
+                  totalBeli: data.totalBeli,
+                  totalKeluar: data.totalKeluar,
+                  totalOmzet: data.totalOmzet,
+                  saldoCadangan: data.saldoCadangan,
+                  cadanganUntukModal,
+                  cadanganSisa,
+                  labaBersih,
+                  hakPengelola: bagianPengelola60,
+                  hakInvestor: bagianPemilik40,
+                  rincianBeli: data.rincianBeli,
+                  rincianKeluar: data.rincianKeluar,
+                  rincianPetik: data.rincianPetik,
+                  rincianSetoran: data.rincianSetoran,
+                  rincianUpah: data.rincianUpah,
+                };
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `analisa-siklus-${data.siklusNama.toLowerCase().replace(/\s+/g, "-")}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              <Text style={[styles.cancelBtnText, { color: "#1565C0" }]}>
+                Ekspor Data Analisa (JSON untuk LLM)
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       )}
 

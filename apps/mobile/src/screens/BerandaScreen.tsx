@@ -40,6 +40,7 @@ export default function BerandaScreen({
 }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<RingkasanBeranda | null>(null);
+  const [pengingatJadwal, setPengingatJadwal] = useState<string[]>([]);
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -72,7 +73,7 @@ export default function BerandaScreen({
         return;
       }
 
-      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }] =
+      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }, { data: appList }, { data: jadSiklus }] =
         await Promise.all([
           supabase.from("investor").select("id").eq("siklus_id", s.id).is("deleted_at", null),
           supabase
@@ -92,6 +93,18 @@ export default function BerandaScreen({
             .order("tanggal", { ascending: false })
             .limit(7),
           supabase.from("petak").select("id").eq("siklus_id", s.id),
+          supabase
+            .from("aplikasi")
+            .select("jenis, tanggal")
+            .eq("siklus_id", s.id)
+            .is("deleted_at", null)
+            .order("tanggal", { ascending: false })
+            .limit(30),
+          supabase
+            .from("siklus")
+            .select("jadwal_kocor_hari, jadwal_pupuk_susulan_hari, jadwal_semprot_nutrisi_hari, jadwal_semprot_darurat_hari")
+            .eq("id", s.id)
+            .limit(1),
         ]);
 
       let terkumpul = 0;
@@ -116,6 +129,28 @@ export default function BerandaScreen({
           omzet: Number(p.omzet),
         }))
         .reverse();
+
+      const j = jadSiklus?.[0];
+      const nowMs = Date.now();
+      const hariSejak = (tglIso: string | null | undefined) => {
+        if (!tglIso) return null;
+        const ms = Date.parse(tglIso.slice(0, 10) + "T00:00:00Z");
+        return Number.isNaN(ms) ? null : Math.floor((nowMs - ms) / 86_400_000);
+      };
+      const pengingatList: string[] = [];
+      const cekJadwal = (label: string, jenis: string, intervalHari: number | null | undefined) => {
+        if (!intervalHari || intervalHari <= 0) return;
+        const terakhir = (appList ?? []).find((a) => a.jenis === jenis)?.tanggal ?? s.tanggal_mulai;
+        const selisihHari = hariSejak(terakhir);
+        if (selisihHari !== null && selisihHari >= intervalHari) {
+          pengingatList.push(`${label} (${selisihHari}h lalu, jadwal ${intervalHari}h)`);
+        }
+      };
+      cekJadwal("Kocor", "kocor", j?.jadwal_kocor_hari);
+      cekJadwal("Pupuk susulan", "pupuk_susulan", j?.jadwal_pupuk_susulan_hari);
+      cekJadwal("Semprot", "semprot", j?.jadwal_semprot_nutrisi_hari);
+
+      setPengingatJadwal(pengingatList);
 
       // Hitung HST
       const hst = hitungHst(s.tanggal_mulai);
@@ -217,6 +252,18 @@ export default function BerandaScreen({
               : `Target: ${formatRupiah(Math.abs(selisih) + data.terkumpul)}. Kurang: ${formatRupiah(Math.abs(selisih))}. Batas: ${tanggalBatas}`}
           </Text>
         </View>
+      )}
+
+      {/* Pengingat Jadwal Aktivitas (ringkas, hanya muncul saat jatuh tempo) */}
+      {pengingatJadwal.length > 0 && (
+        <TouchableOpacity
+          style={[styles.card, styles.cardWarning, { paddingVertical: 10 }]}
+          onPress={onCatat}
+        >
+          <Text style={[styles.muted, { color: "#E65100", fontWeight: "700" }]}>
+            ⏰ Jadwal jatuh tempo: {pengingatJadwal.join(" · ")} — Ketuk untuk Catat →
+          </Text>
+        </TouchableOpacity>
       )}
 
       <View style={styles.card}>

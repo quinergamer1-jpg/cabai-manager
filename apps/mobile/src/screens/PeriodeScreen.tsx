@@ -439,10 +439,19 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           <Text style={styles.primaryBtnText}>+ Buat Rekap</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.secondaryBtn, styles.flexBtn]}
-          onPress={() => setShowKeluar(true)}
+          style={[styles.secondaryBtn, styles.flexBtn, saldoCadangan <= 0 && { opacity: 0.45 }]}
+          onPress={() => {
+            if (saldoCadangan <= 0) {
+              Alert.alert("Saldo Cadangan Kosong", "Saldo dana cadangan saat ini Rp0 sehingga tidak dapat ditarik.");
+              return;
+            }
+            setShowKeluar(true);
+          }}
+          disabled={saldoCadangan <= 0}
         >
-          <Text style={styles.secondaryBtnText}>Keluar Cadangan</Text>
+          <Text style={styles.secondaryBtnText}>
+            {saldoCadangan <= 0 ? "Keluar Cadangan (Saldo 0)" : "Keluar Cadangan"}
+          </Text>
         </TouchableOpacity>
       </View>
 
