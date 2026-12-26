@@ -85,6 +85,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   const [saldoCadangan, setSaldoCadangan] = useState(0);
   const [autoOmzet, setAutoOmzet] = useState(0);
   const [autoBiaya, setAutoBiaya] = useState(0);
+  const [autoKewajiban, setAutoKewajiban] = useState(0);
   const [totalModalKeluar, setTotalModalKeluar] = useState(0);
   const [hppPerTanaman, setHppPerTanaman] = useState<number | null>(null);
 
@@ -122,7 +123,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       setSiklus(aktif);
       if (!aktif) return;
 
-      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }] = await Promise.all([
+      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }, { data: utangData }, { data: pekerjaData }] = await Promise.all([
         supabase
           .from("periode")
           .select(
@@ -151,7 +152,34 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           .select("total")
           .eq("siklus_id", aktif.id)
           .is("deleted_at", null),
+        supabase
+          .from("utang")
+          .select("jumlah")
+          .eq("siklus_id", aktif.id)
+          .eq("status", "belum_lunas")
+          .is("deleted_at", null),
+        supabase
+          .from("pekerja")
+          .select("id")
+          .eq("siklus_id", aktif.id)
+          .is("deleted_at", null),
       ]);
+
+      // Saran kewajiban jatuh tempo = upah belum dibayar + utang belum lunas.
+      const pIds = (pekerjaData ?? []).map((p: any) => p.id);
+      let upahTerutang = 0;
+      if (pIds.length > 0) {
+        const { data: absData } = await supabase
+          .from("absensi")
+          .select("upah, terbayar, status_bayar")
+          .in("pekerja_id", pIds);
+        for (const a of absData ?? []) {
+          const sisa = Number(a.upah ?? 0) - Number(a.terbayar ?? 0);
+          if (a.status_bayar !== "lunas" && sisa > 0) upahTerutang += sisa;
+        }
+      }
+      const utangBelum = (utangData ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
+      setAutoKewajiban(upahTerutang + utangBelum);
 
       const totalPetikAll = (petikData ?? []).reduce((a, r) => a + Number(r.omzet ?? 0), 0);
       const totalKeluarAll = (keluarData ?? []).reduce((a, r) => a + Number(r.total ?? 0), 0);
@@ -456,6 +484,28 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
     );
   }
 
+  // Preview waterfall live — dihitung dari input yang sedang diketik,
+  // memakai fungsi core yang sama dengan simpanRekap.
+  const omzetDraft = Number(omzetStr.replace(/\D/g, "")) || 0;
+  const biayaDraft = Number(biayaStr.replace(/\D/g, "")) || 0;
+  const talanganDraft = talanganBelumList.find((t) => t.id === selectedTalanganId);
+  const kewajibanDraft =
+    Number(kewajibanStr.replace(/\D/g, "") || "0") +
+    (talanganDraft ? Number(talanganDraft.jumlah) : 0);
+  const kasTersediaDraft = hitungKasTersedia(omzetDraft, biayaDraft, kewajibanDraft);
+  const cadanganMasukDraft = hitungMasukCadangan(
+    kasTersediaDraft,
+    siklus.pct_cadangan,
+    siklus.batas_cadangan,
+    saldoCadangan,
+  );
+  const cicilanDraft = kasTersediaDraft - cadanganMasukDraft;
+  const sisaModalSebelumDraft =
+    periodeList.length > 0 ? Number(periodeList[0].sisa_modal) : Number(siklus.kebutuhan_modal);
+  const pengembalianDraft = ditunda ? 0 : Math.min(cicilanDraft, Math.max(0, sisaModalSebelumDraft));
+  const labaDraft = ditunda ? 0 : cicilanDraft - pengembalianDraft;
+  const sisaModalDraft = Math.max(0, sisaModalSebelumDraft - pengembalianDraft);
+
   return (
     <View style={styles.stack}>
       <View style={styles.card}>
@@ -477,6 +527,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           onPress={() => {
             setOmzetStr(autoOmzet > 0 ? formatInputRibuan(String(autoOmzet)) : "");
             setBiayaStr(autoBiaya > 0 ? formatInputRibuan(String(autoBiaya)) : "");
+            setKewajibanStr(autoKewajiban > 0 ? formatInputRibuan(String(autoKewajiban)) : "");
             setShowRekap(true);
           }}
         >
@@ -732,7 +783,10 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
                 <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>
               </TouchableOpacity>
             </View>
-            <Text style={styles.label}>Omzet (Rp)</Text>
+            <Text style={styles.label}>1. Omzet panen periode ini (Rp)</Text>
+            <Text style={[styles.muted, { fontSize: 12, marginBottom: 2 }]}>
+              Uang masuk dari penjualan panen. Terisi otomatis dari petikan yang belum pernah direkap.
+            </Text>
             <TextInput
               style={styles.input}
               value={omzetStr}
@@ -740,7 +794,10 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               placeholder="Contoh: 1.200.000"
               keyboardType="numeric"
             />
-            <Text style={styles.label}>Biaya panen & distribusi (Rp)</Text>
+            <Text style={styles.label}>2. Biaya panen & distribusi (Rp)</Text>
+            <Text style={[styles.muted, { fontSize: 12, marginBottom: 2 }]}>
+              Upah harian panen, transportasi, dll yang dibayar dari hasil panen. Sudah termasuk yang tercatat di Pengeluaran.
+            </Text>
             <TextInput
               style={styles.input}
               value={biayaStr}
@@ -748,7 +805,10 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               placeholder="Contoh: 400.000"
               keyboardType="numeric"
             />
-            <Text style={styles.label}>Kewajiban jatuh tempo (Rp, opsional)</Text>
+            <Text style={styles.label}>3. Kewajiban yang harus dibayar (Rp)</Text>
+            <Text style={[styles.muted, { fontSize: 12, marginBottom: 2 }]}>
+              Upah & hutang yang JATUH TEMPO periode ini. Saran otomatis: upah belum dibayar + utang belum lunas — koreksi bila ada yang tidak jatuh tempo.
+            </Text>
             <TextInput
               style={styles.input}
               value={kewajibanStr}
@@ -756,6 +816,26 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               placeholder="0"
               keyboardType="numeric"
             />
+            {/* Preview hasil rekap — live, sebelum simpan */}
+            <View style={[styles.subBox, { marginTop: 10 }]}>
+              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+                Perkiraan hasil rekap ini:
+              </Text>
+              <Text style={styles.muted}>
+                Kas tersedia: {formatRupiah(kasTersediaDraft)} = omzet − biaya − kewajiban
+              </Text>
+              <Text style={styles.muted}>
+                → Cadangan: {formatRupiah(cadanganMasukDraft)} · Sisa dibagi: {formatRupiah(cicilanDraft)}
+              </Text>
+              <Text style={styles.muted}>
+                → Pengembalian modal: {formatRupiah(pengembalianDraft)}
+                {ditunda ? " (DITUNDA)" : ""}
+              </Text>
+              <Text style={[styles.muted, { fontWeight: "700" }]}>
+                → Laba periode ini: {formatRupiah(labaDraft)} · Sisa modal setelahnya: {formatRupiah(sisaModalDraft)}
+              </Text>
+            </View>
+
             {talanganBelumList.length > 0 ? (
               <>
                 <Text style={styles.label}>Lunasi Talangan dari Kas Panen (opsional)</Text>
@@ -1006,4 +1086,10 @@ const styles = StyleSheet.create({
   chipActive: { backgroundColor: "#E65100", borderColor: "#E65100" },
   chipText: { fontSize: 14, color: "#424242", fontWeight: "600" },
   chipTextActive: { color: "#FFFFFF" },
+  subBox: {
+    backgroundColor: "#F1F8E9",
+    borderRadius: 10,
+    padding: 10,
+    gap: 2,
+  },
 });
