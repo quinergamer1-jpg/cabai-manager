@@ -340,7 +340,6 @@ export default function CatatScreen({
           supabase
             .from("pekerja")
             .select("id, nama, upah_default")
-            .eq("siklus_id", aktifId)
             .is("deleted_at", null)
             .order("nama", { ascending: true }),
         ]);
