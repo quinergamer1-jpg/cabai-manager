@@ -278,6 +278,10 @@ export default function CatatScreen({
   const [obsTanggal, setObsTanggal] = useState(todayIso());
   const [cuacaTerakhir, setCuacaTerakhir] = useState<CuacaTerakhir | null>(null);
 
+  // HST mengikuti tanggal kejadian (bisa backdate), bukan selalu hari ini.
+  const hstPetik = hitungHst(tanggalTanam, petikTanggal);
+  const hstObs = hitungHst(tanggalTanam, obsTanggal);
+
   // Form Pengeluaran Operasional (olah lahan, sewa mesin, dll.)
   const [keluarKategori, setKeluarKategori] = useState<
     | "bibit" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun" | "obat"
@@ -3141,7 +3145,7 @@ export default function CatatScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Petikan / Panen</Text>
-            {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
+            {hstPetik !== null ? <Text style={styles.hstBadge}>{formatHst(hstPetik)}</Text> : null}
             <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
             <Text style={styles.label}>Tanggal petik</Text>
             <View style={styles.chipRow}>
@@ -3558,7 +3562,7 @@ export default function CatatScreen({
                     judul: "Konfirmasi Catat Petikan",
                     baris: [
                       `Tanggal: ${petikTanggal}`,
-                      hst !== null ? `HST: ${formatHst(hst)}` : "HST: -",
+                      hstPetik !== null ? `HST: ${formatHst(hstPetik)}` : "HST: -",
                       `Nomor Petikan: ${petikNomor.trim() || String(petikanList.length + 1)}`,
                       `Petak: ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "-"}`,
                       `Grade: ${petikGrades.filter((r) => Number(r.kgStr.replace(",", ".") || "0") > 0).map((r) => `${r.grade} ${r.kgStr || "0"} kg × ${formatRupiah(Number(r.hargaStr.replace(/\D/g, "") || "0"))}`).join(", ") || `${petikGrade} ${petikKg || "0"} kg`}`,
@@ -3590,7 +3594,7 @@ export default function CatatScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Catat Pengamatan Tanaman</Text>
-            {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
+            {hstObs !== null ? <Text style={styles.hstBadge}>{formatHst(hstObs)}</Text> : null}
             <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
             <Text style={styles.label}>Tanggal pengamatan</Text>
             <View style={styles.chipRow}>
@@ -3747,6 +3751,7 @@ export default function CatatScreen({
                     judul: "Konfirmasi Pengamatan",
                     baris: [
                       `Tanggal: ${obsTanggal}`,
+                      hstObs !== null ? `HST: ${formatHst(hstObs)}` : "HST: -",
                       `Petak: ${petakNama}`,
                       `Jenis: ${obsJenis}`,
                       ...(obsJenis === "cuaca"
