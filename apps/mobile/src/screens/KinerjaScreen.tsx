@@ -243,7 +243,10 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
         });
         const terimaModal = bayar.modal + Number(porsiRow?.modal_terbayar ?? 0);
         const terimaLaba = posisiLaba.dibayarLaba;
-        const sisaModalInv = totalSetoran > 0 ? Math.round((sisaModal * setoran) / totalSetoran) : 0;
+        // Penyebut sama dengan rekap: aset + total setoran (bukan setoran saja),
+        // agar sisa modal yang ditampilkan proporsional benar.
+        const modalDenom = Number(sik.aset_nilai ?? 0) + totalSetoran;
+        const sisaModalInv = modalDenom > 0 ? Math.round((sisaModal * setoran) / modalDenom) : 0;
         const sisaKew = Math.max(0, hak.modal - bayar.modal);
         const denomModal = terimaModal + sisaModalInv;
         const progres = denomModal > 0 ? Math.min(100, Math.round((terimaModal / denomModal) * 100)) : modalSelesai ? 100 : 0;

@@ -299,8 +299,11 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         const porsiBps =
           modalDasar > 0 ? Math.round((setoran * 10000) / modalDasar) : 0;
         const labaPorsi = Math.round((hakInvestorTotal * porsiBps) / 10000);
+        // Penyebut sama dengan rekap (modalAktual = aset + total setoran) agar
+        // porsi aset tidak ikut terbagi ke investor.
+        const modalDenom = Number(data.asetNilai ?? 0) + totalSetoran;
         const modalPorsi =
-          totalSetoran > 0 ? Math.round((modalKembaliTotal * setoran) / totalSetoran) : 0;
+          modalDenom > 0 ? Math.round((modalKembaliTotal * setoran) / modalDenom) : 0;
         const sudah = (pbagi ?? []).filter((r) => r.investor_id === inv.id);
         return {
           penutupan_id: pen!.id,
@@ -724,9 +727,17 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
               <Text style={styles.label}>Rincian & Kuitansi per Investor</Text>
               {data.investorList.map((inv) => {
                 const totalSetoranInv = data.investorList.reduce((a, b) => a + b.setoran, 0);
-                const porsi = totalSetoranInv > 0 ? inv.setoran / totalSetoranInv : 0;
-                const porsiPct = Math.round(porsi * 10000) / 100;
-                const hakLaba = Math.round(bagianPemilik40 * porsi);
+                // Porsi sama dengan hitungPorsiPihak: sementara -> kebutuhan_modal,
+                // final -> aset + total setoran.
+                const sementara =
+                  new Date().toISOString().slice(0, 10) < data.batasStatusDana;
+                const modalDasar = sementara
+                  ? data.kebutuhanModal
+                  : data.asetNilai + totalSetoranInv;
+                const porsiBps =
+                  modalDasar > 0 ? Math.round((inv.setoran * 10000) / modalDasar) : 0;
+                const porsiPct = porsiBps / 100;
+                const hakLaba = Math.round((bagianPemilik40 * porsiBps) / 10000);
                 return (
                   <View
                     key={inv.id}
