@@ -36,7 +36,7 @@ import { FormBeliModal } from "../components/FormBeliModal";
 import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
 
 type ModeForm = null | "beli" | "aplikasi" | "pilih_aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran" | "aktivitas_lahan";
-type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun";
+type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun" | "penaburan";
 
 interface CuacaTerakhir {
   tanggal: string;
@@ -278,7 +278,9 @@ export default function CatatScreen({
 
   // Form Pengeluaran Operasional (olah lahan, sewa mesin, dll.)
   const [keluarKategori, setKeluarKategori] = useState<
-    "bibit" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun" | "obat" | "tenaga_kerja" | "lain"
+    | "bibit" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun" | "obat"
+    | "tenaga_kerja" | "penanaman" | "penaburan" | "irigasi" | "pemangkasan"
+    | "penyiangan" | "perawatan" | "transport" | "lain"
   >("lain");
   const [keluarBarang, setKeluarBarang] = useState("");
   const [keluarTotalStr, setKeluarTotalStr] = useState("");
@@ -1201,6 +1203,7 @@ export default function CatatScreen({
             tanggal,
             kategori: b.kat,
             barang_jasa: `${b.nama} (Panen ${petikKg} kg)`,
+            kegiatan: `Petik/Panen — ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "Semua Petak"} (${petikKg} kg)`,
             total: b.nilai,
             sumber_dana: petikSumberDana,
             status_anggaran: "dalam_pagu",
@@ -1678,6 +1681,7 @@ export default function CatatScreen({
             tanggal,
             kategori: "tenaga_kerja",
             barang_jasa: `Upah ${jmlPekerja} org x ${lamaHari} hari (${kegiatanLabel})`,
+            kegiatan: kegiatanLabel,
             total: rincian.totalUpah,
             sumber_dana: keluarSumber,
             status_anggaran: "dalam_pagu",
@@ -1694,6 +1698,7 @@ export default function CatatScreen({
             tanggal,
             kategori: keluarKategori,
             barang_jasa: `Rokok/Makan (${kegiatanLabel})`,
+            kegiatan: kegiatanLabel,
             total: rincian.biayaTambahan,
             sumber_dana: keluarSumber,
             status_anggaran: "dalam_pagu",
@@ -1711,6 +1716,7 @@ export default function CatatScreen({
           tanggal,
           kategori: keluarKategori,
           barang_jasa: kegiatanLabel,
+          kegiatan: kegiatanLabel,
           total: totalManual,
           sumber_dana: keluarSumber,
           status_anggaran: "dalam_pagu",
@@ -2017,23 +2023,19 @@ export default function CatatScreen({
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#B71C1C", backgroundColor: "#FFEBEE" }]}
           onPress={() => bukaDenganCekPetak(() => setMode("pengeluaran"))}
         >
-          <Text style={[styles.menuCardText, { color: "#B71C1C" }]}>Pengeluaran Ops (Olah Lahan / Sewa)</Text>
+          <Text style={[styles.menuCardText, { color: "#B71C1C" }]}>Pengeluaran Ops</Text>
         </TouchableOpacity>
-      </View>
-
-      <Text style={styles.sectionTitle}>Aktivitas Lahan</Text>
-      <View style={styles.chipRow}>
         {(
           [
-            { key: "penyiraman", label: "💧 Penyiraman", warna: "#0277BD" },
-            { key: "pemangkasan", label: "✂️ Pemangkasan", warna: "#6A1B9A" },
-            { key: "penyiangan", label: "🌿 Penyiangan", warna: "#558B2F" },
-            { key: "penanaman", label: "🌱 Penanaman", warna: "#8D6E63" },
+            { key: "penyiraman", label: "Penyiraman", desc: "Irama air & volume", warna: "#0277BD" },
+            { key: "pemangkasan", label: "Pemangkasan", desc: "Pangkas / jarang", warna: "#6A1B9A" },
+            { key: "penyiangan", label: "Penyiangan", desc: "Cabut rumput", warna: "#558B2F" },
+            { key: "penanaman", label: "Penanaman", desc: "Bibit & varietas", warna: "#8D6E63" },
           ] as const
         ).map((a) => (
           <TouchableOpacity
             key={a.key}
-            style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: a.warna, backgroundColor: "#FAFAFA", flex: 1, minWidth: 140 }]}
+            style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: a.warna, backgroundColor: "#FAFAFA" }]}
             onPress={() =>
               bukaDenganCekPetak(() => {
                 setJenisAktivitasLahan(a.key);
@@ -2041,7 +2043,8 @@ export default function CatatScreen({
               })
             }
           >
-            <Text style={[styles.menuCardText, { color: a.warna, fontSize: 13 }]}>{a.label}</Text>
+            <Text style={[styles.menuCardText, { color: a.warna, fontSize: 14 }]}>{a.label}</Text>
+            <Text style={[styles.muted, { fontSize: 11, marginTop: 2 }]}>{a.desc}</Text>
           </TouchableOpacity>
         ))}
       </View>
@@ -2646,6 +2649,7 @@ export default function CatatScreen({
                 { key: "pupuk_dasar", label: "Pupuk Dasar", desc: "Pupuk dasar saat tanam (NPK, ZA, kandang)", warna: "#33691E" },
                 { key: "pupuk_susulan", label: "Pupuk Susulan", desc: "Pupuk susulan berkala (NPK, KNO3, urea)", warna: "#558B2F" },
                 { key: "pupuk_daun", label: "Pupuk Daun", desc: "Pupuk foliar disemprot ke daun", warna: "#7CB342" },
+                { key: "penaburan", label: "Penaburan / Tabur", desc: "Tabur ke tanah: dolomit, kapur, ZA", warna: "#A1887F" },
                 { key: "kocor", label: "Kocor / Fertigasi", desc: "Kocor larut ke akar / fertigasi (pupuk atau obat)", warna: "#00695C" },
                 { key: "semprot", label: "Semprot", desc: "Semprot pestisida / fungisida / nutrisi ke tajuk", warna: "#2E7D32" },
               ] as const
@@ -3821,14 +3825,31 @@ export default function CatatScreen({
               {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
               <Text style={styles.label}>Kategori</Text>
               <View style={styles.chipRow}>
-                {(["lain", "bibit", "pupuk_dasar", "tenaga_kerja"] as const).map((kat) => (
+                {(
+                  [
+                    { k: "lain", l: "Lain-lain" },
+                    { k: "bibit", l: "Bibit" },
+                    { k: "pupuk_dasar", l: "Pupuk dasar" },
+                    { k: "pupuk_susulan", l: "Pupuk susulan" },
+                    { k: "pupuk_daun", l: "Pupuk daun" },
+                    { k: "obat", l: "Obat" },
+                    { k: "penanaman", l: "Penanaman" },
+                    { k: "penaburan", l: "Penaburan" },
+                    { k: "irigasi", l: "Irigasi" },
+                    { k: "pemangkasan", l: "Pemangkasan" },
+                    { k: "penyiangan", l: "Penyiangan" },
+                    { k: "perawatan", l: "Perawatan" },
+                    { k: "transport", l: "Transport" },
+                    { k: "tenaga_kerja", l: "Tenaga kerja" },
+                  ] as const
+                ).map((kat) => (
                   <TouchableOpacity
-                    key={kat}
-                    style={[styles.chip, keluarKategori === kat && styles.chipActive]}
-                    onPress={() => setKeluarKategori(kat)}
+                    key={kat.k}
+                    style={[styles.chip, keluarKategori === kat.k && styles.chipActive]}
+                    onPress={() => setKeluarKategori(kat.k)}
                   >
-                    <Text style={[styles.chipText, keluarKategori === kat && styles.chipTextActive]}>
-                      {kat.replace("_", " ")}
+                    <Text style={[styles.chipText, keluarKategori === kat.k && styles.chipTextActive]}>
+                      {kat.l}
                     </Text>
                   </TouchableOpacity>
                 ))}

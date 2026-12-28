@@ -313,7 +313,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             : Promise.resolve({ data: [] as any[] }),
           supabase
             .from("pengeluaran")
-            .select("tanggal, kategori, barang_jasa, total, sumber_dana")
+            .select("tanggal, kategori, barang_jasa, kegiatan, total, sumber_dana")
             .eq("siklus_id", siklus.id)
             .gte("tanggal", dari)
             .lte("tanggal", sampai)
@@ -338,6 +338,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             tanggal: k.tanggal,
             kategori: k.kategori,
             barang_jasa: k.barang_jasa,
+            kegiatan: k.kegiatan ?? null,
             total: Number(k.total),
             sumber_dana: k.sumber_dana ?? "kas",
           })),

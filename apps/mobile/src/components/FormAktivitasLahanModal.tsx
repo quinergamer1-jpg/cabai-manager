@@ -137,7 +137,6 @@ export function FormAktivitasLahanModal({
         satuan_dosis: null,
         volume_air_liter: perluVolume ? volAir : null,
         jumlah_habis: perluJumlah ? jml : 0,
-        operator_id: pekerjaIds[0],
         cuaca: cuaca,
         catatan: catatanParts.join(" · ") || null,
         created_by: penggunaId,

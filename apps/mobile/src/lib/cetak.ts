@@ -533,6 +533,7 @@ const LABEL_JENIS_APP: Record<string, string> = {
   pupuk_daun: "Pupuk daun",
   kocor: "Kocor / fertigasi",
   semprot: "Semprot",
+  penaburan: "Penaburan",
   penyiraman: "Penyiraman",
   pemangkasan: "Pemangkasan",
   penyiangan: "Penyiangan",
@@ -823,10 +824,18 @@ export function cetakLaporanBiayaAktivitas(params: {
     tanggal: string;
     kategori: string;
     barang_jasa: string;
+    kegiatan?: string | null;
     total: number;
     sumber_dana: string;
   }[];
 }) {
+  const LABEL_KATEGORI: Record<string, string> = {
+    bibit: "Bibit", pupuk_dasar: "Pupuk dasar", pupuk_susulan: "Pupuk susulan",
+    pupuk_daun: "Pupuk daun", obat: "Obat", tenaga_kerja: "Tenaga kerja",
+    penanaman: "Penanaman", penaburan: "Penaburan", irigasi: "Irigasi",
+    pemangkasan: "Pemangkasan", penyiangan: "Penyiangan", perawatan: "Perawatan",
+    transport: "Transport", lain: "Lain-lain",
+  };
   const rowsUpah = params.upahPerKegiatan
     .map(
       (u) =>
@@ -837,7 +846,7 @@ export function cetakLaporanBiayaAktivitas(params: {
     .map(
       (k) =>
         `<tr>
-          <td>${k.tanggal}</td><td>${k.kategori}</td><td>${k.barang_jasa}</td>
+          <td>${k.tanggal}</td><td>${LABEL_KATEGORI[k.kategori] ?? k.kategori}</td><td>${k.barang_jasa}</td>
           <td style="text-align:right">${formatRupiah(k.total)}</td><td>${k.sumber_dana}</td>
         </tr>`,
     )
@@ -847,6 +856,16 @@ export function cetakLaporanBiayaAktivitas(params: {
     perKat.set(k.kategori, (perKat.get(k.kategori) ?? 0) + k.total);
   }
   const katRows = [...perKat.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<tr><td>${LABEL_KATEGORI[k] ?? k}</td><td style="text-align:right">${formatRupiah(v)}</td></tr>`)
+    .join("");
+  // Pengeluaran operasional per kegiatan (kopi/rokok/makan/BBM/upah terikat aktivitas)
+  const perKegiatan = new Map<string, number>();
+  for (const k of params.pengeluaran) {
+    if (!k.kegiatan) continue;
+    perKegiatan.set(k.kegiatan, (perKegiatan.get(k.kegiatan) ?? 0) + k.total);
+  }
+  const kegiatanRows = [...perKegiatan.entries()]
     .sort((a, b) => b[1] - a[1])
     .map(([k, v]) => `<tr><td>${k}</td><td style="text-align:right">${formatRupiah(v)}</td></tr>`)
     .join("");
@@ -869,6 +888,11 @@ export function cetakLaporanBiayaAktivitas(params: {
       <thead><tr><th>Kategori</th><th>Total</th></tr></thead>
       <tbody>${katRows || "<tr><td colspan='2'>-</td></tr>"}</tbody>
     </table>
+    ${kegiatanRows ? `<h3 style="text-align:left;font-size:14px">Biaya operasional per kegiatan (kopi/rokok/makan/BBM/upah)</h3>
+    <table>
+      <thead><tr><th>Kegiatan</th><th>Total</th></tr></thead>
+      <tbody>${kegiatanRows}</tbody>
+    </table>` : ""}
     <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
     <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
   `;

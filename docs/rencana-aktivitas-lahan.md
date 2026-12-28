@@ -93,6 +93,12 @@ File: `supabase/migrations/0031_aktivitas_lahan_lengkap.sql`
 - [x] FormAktivitasLahanModal: cuaca auto-isi dari pengamatan cuaca terakhir
 - [x] Pengamatan cuaca: chip kondisi (cerah/mendung/hujan/angin kencang) → kolom `cuaca`; laporan cuaca menampilkan kolom Kondisi
 - [x] Label jenis diperbarui (kocor = "Kocor / fertigasi", pupuk_daun) di cetak.ts, laporan-ringan, LaporanScreen
+- [x] Migrasi 0033: jenis `penaburan`, kolom `aplikasi.target_serangan`, kolom `pengeluaran.kegiatan`
+- [x] Menu disatukan: grid Catat Cepat memuat Pupuk & Semprot, Petik, Beli, Pengamatan, Pengeluaran Ops + 4 aktivitas lahan; pemilih aplikasi kini 6 jenis (termasuk Penaburan/Tabur)
+- [x] FormAktivitasModal: field Target hama/penyakit (kocor/semprot), takaran per petak (penaburan), multi-petak tercatat di catatan, pekerja wajib
+- [x] Pengeluaran Ops: 14 kategori sesuai migrasi 0031
+- [x] Semua insert pengeluaran kini mengisi `kegiatan` (konteks aktivitas) → laporan Biaya per Aktivitas menampilkan "Biaya operasional per kegiatan" (PDF + Telegram)
+- [x] Fix: `operator_id` (FK ke pengguna) tidak lagi diisi id pekerja — linkage pekerja lewat absensi
 
 ## Belum dikerjakan / catatan
 

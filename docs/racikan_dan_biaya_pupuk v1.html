@@ -1,0 +1,1885 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f6f8">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Clipsmart Pupuk">
+    <title>Kalkulator Pupuk Clipsmart - v1 Pro</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        :root {
+            --bg: #f4f6f8;
+            --card: #ffffff;
+            --text: #1e293b;
+            --muted: #64748b;
+            --border: #e2e8f0;
+            --input-bg: #f8fafc;
+            --input-border: #cbd5e1;
+            --accent: #d97706;
+            --accent-bg: #fffbeb;
+            --green: #16a34a;
+            --green-bg: #f0fdf4;
+            --red: #dc2626;
+            --red-bg: #fef2f2;
+            --blue: #2563eb;
+            --yt: #dc2626;
+            --tt: #0f172a;
+        }
+        * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, sans-serif; }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            margin: 0;
+            padding: 0 0 40px 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        /* POPUP PANDUAN 1 HALAMAN */
+        .welcome-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(15, 23, 42, 0.72); z-index: 9999;
+            display: none; justify-content: center; align-items: center;
+            padding: 15px; overflow-y: auto;
+        }
+        .welcome-overlay.open { display: flex; }
+        .welcome-box {
+            background: var(--card); border: 2px solid var(--accent);
+            border-radius: 15px; width: 100%; max-width: 440px;
+            padding: 22px; color: var(--text); text-align: center;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.25);
+            max-height: 92vh; overflow-y: auto;
+        }
+        .welcome-box h2 { color: var(--accent); margin-top: 0; font-size: 1.25rem; }
+        .welcome-box p, .guide-list { font-size: 13px; line-height: 1.55; color: #334155; text-align: left; margin: 10px 0; }
+        .guide-list { padding-left: 18px; }
+        .guide-list li { margin-bottom: 6px; }
+
+        .welcome-promo {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0;
+        }
+        .welcome-promo a {
+            padding: 11px 5px; border-radius: 8px; text-decoration: none; color: white;
+            font-weight: bold; font-size: 11px; display: flex; align-items: center; justify-content: center; gap: 5px;
+            text-transform: uppercase;
+        }
+        .hide-guide-label {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            font-size: 12px; color: var(--muted); margin: 10px 0 14px 0; cursor: pointer;
+        }
+        .btn-start-app {
+            background: var(--green); color: #fff; border: none; padding: 14px 20px;
+            border-radius: 8px; font-weight: 800; font-size: 14px; cursor: pointer; width: 100%;
+            letter-spacing: 0.5px;
+        }
+
+        /* TAB MENU */
+        .tab-navigation {
+            display: flex;
+            width: 100%;
+            max-width: 480px;
+            background: var(--card);
+            border-bottom: 2px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.04);
+        }
+        .tab-btn {
+            flex: 1;
+            padding: 14px 6px;
+            background: none;
+            border: none;
+            color: var(--muted);
+            font-weight: bold;
+            font-size: 12.5px;
+            cursor: pointer;
+            text-align: center;
+            transition: color 0.2s, border-color 0.2s;
+        }
+        .tab-btn.active {
+            color: var(--text);
+            border-bottom: 4px solid var(--accent);
+            background: var(--accent-bg);
+        }
+
+        .slide-panel { display: none; width: 100%; max-width: 480px; }
+        .slide-panel.active { display: block; }
+
+        /* SLOT BAR (3 RACIKAN) */
+        .slot-bar {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            padding: 12px 15px 0 15px;
+        }
+        .slot-btn {
+            background: var(--card);
+            border: 1.5px solid var(--border);
+            color: var(--muted);
+            padding: 9px 6px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: bold;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+        }
+        .slot-btn.active {
+            border-color: var(--accent);
+            background: var(--accent-bg);
+            color: var(--text);
+        }
+        .slot-sub { font-size: 10px; font-weight: 600; color: var(--muted); }
+        .slot-btn.active .slot-sub { color: var(--accent); }
+
+        /* AREA SCREENSHOT */
+        #captureArea {
+            background: var(--bg);
+            width: 100%;
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            position: relative;
+        }
+
+        header {
+            background: var(--card);
+            color: var(--text);
+            padding: 16px;
+            border-radius: 14px;
+            text-align: center;
+            border: 1px solid var(--border);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+        }
+        .header-top {
+            display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 6px;
+        }
+        .social-group { display: flex; gap: 6px; flex-wrap: wrap; }
+        .social-link {
+            background: var(--input-bg); padding: 7px 10px; border-radius: 8px;
+            text-decoration: none; font-weight: bold; display: flex;
+            align-items: center; gap: 5px; font-size: 10px; color: var(--text);
+            border: 1px solid var(--border);
+        }
+        .btn-guide-mini {
+            background: #1e293b; color: #fff; border: none;
+            padding: 7px 10px; border-radius: 8px; font-size: 10.5px; font-weight: bold; cursor: pointer;
+        }
+
+        .phase-prompt {
+            font-size: 11.5px; color: var(--accent); font-weight: 800; margin: 10px 0 6px 0;
+        }
+        .phase-group { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+        .phase-btn {
+            padding: 11px 6px; border: 1.5px solid var(--input-border); border-radius: 8px;
+            cursor: pointer; font-weight: bold; background: var(--input-bg); color: #475569; font-size: 10.5px;
+        }
+        .phase-btn.active.veg { background: #16a34a !important; color: #fff !important; border-color: #15803d !important; }
+        .phase-btn.active.trans { background: #d97706 !important; color: #fff !important; border-color: #b45309 !important; }
+        .phase-btn.active.gen { background: #dc2626 !important; color: #fff !important; border-color: #b91c1c !important; }
+
+        /* BADGE FASE MENONJOL */
+        .phase-banner {
+            display: none;
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-weight: 900;
+            font-size: 12.5px;
+            text-align: center;
+            letter-spacing: 0.7px;
+            text-transform: uppercase;
+            border: 2px solid;
+        }
+        .phase-banner.veg { display: block; background: var(--green-bg); border-color: var(--green); color: #15803d; }
+        .phase-banner.trans { display: block; background: var(--accent-bg); border-color: var(--accent); color: #b45309; }
+        .phase-banner.gen { display: block; background: var(--red-bg); border-color: var(--red); color: #b91c1c; }
+
+        .phase-lock-notice {
+            background: var(--accent-bg);
+            border: 1.5px dashed var(--accent);
+            color: #b45309;
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 12px;
+        }
+
+        .status-bar {
+            width: 100%; padding: 12px; border-radius: 10px; text-align: center;
+            font-weight: 900; font-size: 14.5px; border: 2px solid;
+            margin-bottom: 12px; position: sticky; top: 50px; z-index: 500;
+        }
+        .status-warn { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+        .status-ok { background: var(--green-bg); border-color: var(--green); color: #15803d; }
+
+        .floating-alert { display: none; background: var(--red); color: white; padding: 10px; border-radius: 8px; text-align: center; font-weight: bold; font-size: 13px; margin-top: 10px; }
+        .main-layout { display: flex; flex-direction: column; gap: 14px; width: 100%; }
+
+        .card {
+            background: var(--card); padding: 16px; border-radius: 14px;
+            border: 1px solid var(--border); position: relative;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+        }
+        h3 { margin: 0 0 12px 0; font-size: 13px; color: var(--accent); text-transform: uppercase; border-left: 4px solid var(--accent); padding-left: 10px; letter-spacing: 0.4px; }
+
+        #hasilAkhirCard { display: none; }
+
+        .input-item { margin-bottom: 9px; padding: 11px 12px; background: var(--input-bg); border-radius: 10px; border: 1px solid var(--border); position: relative; }
+        .input-item.locked { opacity: 0.5; pointer-events: none; }
+        .p-name { border: none; background: transparent; font-weight: 800; font-size: 14.5px; width: 100%; color: var(--text); outline: none; }
+        .p-label { font-size: 10.5px; color: var(--muted); margin-top: 3px; font-weight: 600; }
+
+        .berat-in { width: 92px; padding: 10px; background: #fff; border: 1.5px solid var(--input-border); color: var(--text); border-radius: 8px; text-align: center; font-size: 15px; font-weight: bold; }
+        .berat-in:focus { border-color: var(--accent); outline: none; }
+
+        .hara-editor { display: none; margin-top: 10px; background: var(--accent-bg); padding: 9px; border-radius: 6px; border: 1px dashed var(--accent); }
+        .hara-editor-hint { font-size: 10px; color: #92400e; margin-bottom: 4px; text-align: center; font-weight: 600; }
+        .hara-editor input { width: 100%; border: 1px solid var(--input-border); background: #fff; padding: 6px; border-radius: 4px; font-weight: bold; color: var(--text); text-align: center; font-size: 12px; outline: none; }
+
+        table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 4px; }
+        th { background: #f1f5f9; padding: 9px; text-align: left; color: #475569; border-bottom: 2px solid var(--border); font-size: 11.5px; }
+        td { padding: 9px; border-bottom: 1px solid var(--border); font-weight: 700; color: var(--text); }
+
+        .row-n { background-color: #f0fdf4; color: #15803d; }
+        .row-p { background-color: #fffbeb; color: #b45309; }
+        .row-k { background-color: #fef2f2; color: #b91c1c; }
+        .total-row { background: #f59e0b; }
+        .total-row td { color: #000 !important; font-size: 13.5px; font-weight: 900; }
+
+        .btn-add { background: #0d9488; color: white; width: 100%; padding: 13px; border: none; border-radius: 10px; font-weight: bold; margin: 10px 0; cursor: pointer; font-size: 13px; }
+        .control-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .action-btn { padding: 11px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; color: white; font-size: 12px; }
+        .btn-lock { background: #334155; }
+        .btn-reset { background: #64748b; color: #fff; }
+
+        .tools-stack { padding: 0 15px; display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
+        .btn-ss { background: var(--blue); width: 100%; padding: 15px; border: none; color: white; font-weight: bold; font-size: 13.5px; cursor: pointer; border-radius: 10px; text-transform: uppercase; }
+        .btn-export-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .btn-multi-img { background: #7c3aed; padding: 13px 8px; border: none; border-radius: 10px; color: #fff; font-weight: bold; font-size: 12px; cursor: pointer; }
+        .btn-excel { background: #15803d; padding: 13px 8px; border: none; border-radius: 10px; color: #fff; font-weight: bold; font-size: 12px; cursor: pointer; }
+
+        .btn-nav-next { background: var(--green); color: #fff; width: 100%; padding: 15px; border: none; border-radius: 10px; font-weight: 800; font-size: 13.5px; cursor: pointer; text-transform: uppercase; display: none; }
+
+        .footer-ss { display: none; margin-top: 18px; border-top: 1px solid var(--border); padding-top: 12px; }
+        .ttd-box { display: flex; justify-content: space-between; align-items: flex-end; }
+        .watermark { position: absolute; top: 55%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg); font-size: 68px; font-weight: 900; color: rgba(15,23,42,0.03); pointer-events: none; display: none; text-transform: uppercase; }
+
+        /* BIAYA & PENCAMPURAN AREA */
+        .panel-pad { padding: 15px; }
+        #ss-area, #mix-ss-area {
+            width: 100%; background: var(--card); padding: 16px; border-radius: 14px;
+            box-sizing: border-box; position: relative; border: 1px solid var(--border);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+        }
+        .social-header { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+        .social-btn { display: flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; color: white; font-weight: bold; font-size: 10px; padding: 11px 4px; border-radius: 8px; text-transform: uppercase; }
+        .yt-btn { background: var(--yt); }
+        .tt-btn { background: var(--tt); }
+        .icon-svg { width: 15px; height: 15px; fill: white; }
+
+        .title { text-align: center; font-size: 17px; font-weight: 800; color: var(--accent); margin-bottom: 4px; text-transform: uppercase; }
+        .date { text-align: center; font-size: 12.5px; font-weight: 600; color: var(--muted); margin-bottom: 14px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+
+        .top-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+        .in-box { background: var(--input-bg); padding: 10px 8px; border-radius: 10px; border: 1px solid var(--input-border); }
+        .in-box label { display: block; font-size: 9.5px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; font-weight: bold; }
+        .in-box input { width: 100%; background: transparent; border: none; color: var(--text); font-size: 15px; font-weight: bold; outline: none; }
+
+        .status { text-align: center; padding: 12px; border-radius: 10px; margin-bottom: 14px; font-size: 12.5px; font-weight: bold; border: 1.5px solid; }
+        .warn { background: var(--accent-bg); border-color: var(--accent); color: #b45309; }
+        .ok { background: var(--green-bg); border-color: var(--green); color: #15803d; }
+        .danger { background: var(--red-bg); border-color: var(--red); color: #b91c1c; }
+
+        .row { display: grid; grid-template-columns: 1.8fr 1fr 1.3fr; gap: 8px; margin-bottom: 9px; align-items: center; }
+        .row input { width: 100%; background: var(--input-bg); border: 1px solid var(--input-border); color: var(--text); padding: 11px 8px; border-radius: 8px; font-size: 13px; font-weight: 600; outline: none; }
+        .input-group { position: relative; display: flex; align-items: center; background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; }
+        .input-group input { border: none; background: transparent; flex: 1; text-align: right; padding: 11px 4px; width: 100%; color: var(--text); font-size: 13px; font-weight: 700; outline: none; }
+        .unit-label { padding: 0 5px; font-size: 10.5px; color: var(--muted); pointer-events: none; white-space: nowrap; font-weight: bold; }
+
+        .action-row { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-top: 12px; width: 100%; }
+        .btn-small { padding: 14px 8px; border-radius: 10px; border: none; font-weight: bold; color: white; cursor: pointer; font-size: 13px; text-align: center; }
+        .btn-50 { background: var(--green); color: #fff; font-weight: 800; }
+
+        .report { margin-top: 14px; padding: 14px; background: var(--input-bg); border-radius: 12px; font-size: 12.5px; line-height: 1.6; font-family: monospace; white-space: pre-wrap; color: var(--text); font-weight: 700; border: 1px solid var(--border); border-left: 5px solid var(--green); }
+        .final-tools { width: 100%; margin-top: 12px; display: none; flex-direction: column; gap: 9px; }
+        .btn-big { width: 100%; padding: 14px; border-radius: 10px; border: none; font-weight: bold; color: white; cursor: pointer; background: #7c3aed; font-size: 13.5px; text-transform: uppercase; }
+        .btn-full-img { background: #0f172a; }
+        .btn-copy { background: #334155; }
+
+        /* TAB 3 PENCAMPURAN */
+        .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+        .mode-btn { padding: 11px 8px; border-radius: 10px; border: 1.5px solid var(--border); background: var(--input-bg); color: var(--muted); font-weight: bold; font-size: 12px; cursor: pointer; }
+        .mode-btn.active { background: #eff6ff; border-color: var(--blue); color: #1d4ed8; }
+        .quick-vols { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+        .quick-vols-5 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+        .qvol-btn, .qtong-btn, .qbatch-btn { padding: 9px 4px; border-radius: 8px; border: 1.5px solid var(--input-border); background: #fff; color: var(--text); font-weight: bold; font-size: 11.5px; cursor: pointer; }
+        .qvol-btn.active, .qtong-btn.active, .qbatch-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+        .field-summary-bar { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; padding: 10px 12px; border-radius: 10px; font-size: 12px; font-weight: 700; margin-bottom: 12px; line-height: 1.5; }
+        .btn-goto-tab { background: var(--blue); color: #fff; border: none; padding: 9px 14px; border-radius: 8px; font-weight: bold; font-size: 12px; cursor: pointer; margin-top: 8px; }
+        .mix-box { background: var(--input-bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+        .mix-note-subtle { margin-top: 8px; font-size: 11px; color: var(--muted); line-height: 1.45; }
+
+        /* HIDDEN CAPTURE CONTAINERS */
+        #multiCaptureWrap, #fullReportWrap {
+            position: absolute; left: -9999px; top: 0; width: 480px; background: #ffffff; padding: 18px; color: #0f172a; z-index: -1;
+        }
+        .multi-slot-card, .full-sec-card {
+            background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; margin-bottom: 12px;
+        }
+        .full-sec-title {
+            font-size: 12px; font-weight: 900; color: #b45309; text-transform: uppercase;
+            border-left: 4px solid #d97706; padding-left: 8px; margin: 0 0 8px 0;
+        }
+
+        /* PRINT STYLING AREA */
+        .printing #captureArea { max-width: 480px !important; padding: 20px !important; background: #ffffff !important; }
+        .printing header, .printing .card:first-of-type, .printing .btn-nav-next { display: none !important; }
+        .printing .status-bar { position: relative !important; top: 0 !important; }
+        .printing .btn-del, .printing .btn-add, .printing .control-btns, .printing .hara-editor, .printing .btn-ss, .printing .hide-row, .printing .floating-alert { display: none !important; }
+        .printing .footer-ss, .printing .watermark { display: block !important; }
+        .printing .berat-in { border: none !important; background: transparent !important; text-align: right !important; font-size: 17px !important; }
+
+        #ss-area.printing2 { padding-bottom: 32px !important; background: #ffffff !important; }
+        #ss-area.printing2 .status { display: none !important; }
+        #mix-ss-area.printing2 { padding-bottom: 32px !important; background: #ffffff !important; }
+        .hide-row { display: none !important; }
+    </style>
+</head>
+<body onload="init()">
+
+<!-- MODAL PANDUAN 1 HALAMAN -->
+<div class="welcome-overlay" id="welcomeOverlay">
+    <div class="welcome-box">
+        <h2>🌱 Panduan Singkat Clipsmart v1.2</h2>
+        <div style="font-size: 11px; color: var(--muted); margin-top: -6px; margin-bottom: 8px;">Versi 1.2 • Dibuat: 8 Desember 2026</div>
+        <p>Aplikasi racik formula pupuk (basis 1000g), kalkulasi biaya lahan, hingga takaran pencampuran tangki &amp; larutan induk.</p>
+        <ol class="guide-list">
+            <li><strong>Pilih Slot (1–3) &amp; Fase:</strong> Tentukan <em>Vegetatif</em>, <em>Transisi</em>, atau <em>Generatif</em> sebelum mengisi berat pupuk.</li>
+            <li><strong>Tab FORMULA:</strong> Isi berat pupuk hingga total <strong>PAS 1000g</strong>. Anda bisa menyimpan hingga 3 racikan berbeda di Slot 1–3, lalu ekspor gambar gabungan atau Excel.</li>
+            <li><strong>Tab BIAYA:</strong> Masukkan <em>Total Tanaman</em>, <em>Dosis (gr/Tnm)</em>, dan <em>Vol Air (ml/T)</em> untuk melihat biaya riil lahan.</li>
+            <li><strong>Tab PENCAMPURAN:</strong> Pilih racik langsung per tangki (15L/16L/20L) atau mode <strong>Larutan Induk</strong>. Tersedia tombol <strong>Gambar Lengkap (1-2-3)</strong> untuk mencetak semua acuan dalam 1 gambar.</li>
+        </ol>
+
+        <div class="welcome-promo">
+            <a href="https://youtube.com/@clipsmartt" target="_blank" rel="noopener" style="background: var(--yt);">
+                YouTube Clipsmart
+            </a>
+            <a href="https://www.tiktok.com/@clip.smarts" target="_blank" rel="noopener" style="background: var(--tt);">
+                TikTok Clip Smart
+            </a>
+        </div>
+
+        <label class="hide-guide-label">
+            <input type="checkbox" id="chkHideGuide"> Jangan tampilkan panduan otomatis saat dibuka
+        </label>
+
+        <button class="btn-start-app" onclick="closeWelcomePopup()">OK, MULAI RACIK</button>
+    </div>
+</div>
+
+<!-- NAVIGASI 3 TAB -->
+<div class="tab-navigation" id="navigationTabsBar">
+    <button class="tab-btn active" id="tab1" onclick="switchTab(1)">1. FORMULA</button>
+    <button class="tab-btn" id="tab2-btn" onclick="switchTab(2)">2. BIAYA</button>
+    <button class="tab-btn" id="tab3-btn" onclick="switchTab(3)">3. PENCAMPURAN</button>
+</div>
+
+<!-- PANEL 1: FORMULA -->
+<div id="panel-slide1" class="slide-panel active">
+    <div class="slot-bar" id="slotBar">
+        <button class="slot-btn active" id="slot-btn-0" onclick="selectSlot(0)">
+            <span>RACIKAN 1</span><span class="slot-sub" id="slot-sub-0">Kosong</span>
+        </button>
+        <button class="slot-btn" id="slot-btn-1" onclick="selectSlot(1)">
+            <span>RACIKAN 2</span><span class="slot-sub" id="slot-sub-1">Kosong</span>
+        </button>
+        <button class="slot-btn" id="slot-btn-2" onclick="selectSlot(2)">
+            <span>RACIKAN 3</span><span class="slot-sub" id="slot-sub-2">Kosong</span>
+        </button>
+    </div>
+
+    <div id="captureArea">
+        <div class="watermark">CLIPSMART</div>
+        <header id="headerArea">
+            <div class="header-top">
+                <div class="social-group">
+                    <a href="https://youtube.com/@clipsmartt" target="_blank" rel="noopener" class="social-link">YT Clipsmart</a>
+                    <a href="https://www.tiktok.com/@clip.smarts" target="_blank" rel="noopener" class="social-link">TikTok</a>
+                </div>
+                <button class="btn-guide-mini" onclick="openWelcomePopup()">📖 Panduan</button>
+            </div>
+            <h1 style="margin: 0; font-size: 1.25rem; color: var(--text); letter-spacing: 0.8px;">GRADE CALCULATOR</h1>
+            <div style="font-size: 10.5px; color: var(--muted); font-weight: 600; margin-top: 2px;">Versi 1.2 • 8 Desember 2026</div>
+            <div class="phase-prompt" id="phasePromptText">WAJIB PILIH FASE PERTUMBUHAN:</div>
+            <div class="phase-group" id="phaseGroupBtn">
+                <button class="phase-btn" id="btn-veg" onclick="setPhase('veg')">VEGETATIF</button>
+                <button class="phase-btn" id="btn-trans" onclick="setPhase('trans')">TRANSISI</button>
+                <button class="phase-btn" id="btn-gen" onclick="setPhase('gen')">GENERATIF</button>
+            </div>
+        </header>
+
+        <div id="phaseBannerT1" class="phase-banner"></div>
+
+        <div class="main-layout">
+            <div class="card" id="cardFormula">
+                <h3>📝 FORMULA RACIKAN (TARGET 1000g)</h3>
+                <div id="phaseLockNotice" class="phase-lock-notice">
+                    ⚠️ Pilih fase (Vegetatif / Transisi / Generatif) di atas terlebih dahulu untuk membuka kolom timbangan.
+                </div>
+                <div id="statusSisa" class="status-bar status-warn">SISA: 1000g</div>
+                <div id="inputList"></div>
+
+                <div id="alertLebih" class="floating-alert">⚠️ TOTAL RACIKAN MELEBIHI 1000g! Mohon kurangi gramasi.</div>
+
+                <button class="btn-add" onclick="addNewPupuk()">➕ TAMBAH PUPUK BARU</button>
+                <div class="control-btns">
+                    <button id="masterLock" class="action-btn btn-lock" onclick="toggleMasterLock()">🔓 EDIT HARA</button>
+                    <button class="action-btn btn-reset" onclick="resetFormulaOnly()">🗑️ RESET SLOT INI</button>
+                </div>
+            </div>
+
+            <div class="card" id="hasilAkhirCard">
+                <h3>📊 RINGKASAN &amp; HASIL</h3>
+                <div id="phaseBannerSummary" class="phase-banner" style="margin-bottom:12px;"></div>
+                <table>
+                    <thead><tr><th>PUPUK</th><th>BERAT</th><th>%</th></tr></thead>
+                    <tbody id="rekapBody"></tbody>
+                    <tr class="total-row"><td>TOTAL TARGET</td><td id="totalB">0g</td><td id="totalP">0%</td></tr>
+                </table>
+
+                <h3 style="margin-top: 16px;">🧪 GRADE AKHIR</h3>
+                <table>
+                    <thead><tr><th>HARA</th><th>NILAI</th><th>BERAT</th></tr></thead>
+                    <tbody id="detailBody"></tbody>
+                </table>
+
+                <div class="footer-ss">
+                    <div class="ttd-box">
+                        <div style="font-size: 10px; line-height: 1.4; color: var(--muted);">
+                            <strong>ClipSmart Digital Agriculture</strong><br>
+                            Waktu: <span id="timeText"></span><br>
+                            Status: Verified 100%
+                        </div>
+                        <div style="text-align: center;">
+                            <div style="border-top: 1px solid #94a3b8; width: 140px; margin-top: 36px; padding-top: 5px; font-weight: bold; font-size: 11.5px; color: #334155;">Checked by: ClipSmart</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tools-stack">
+        <button class="btn-ss" id="btnScreenshotT1" onclick="takeScreenshot()">📸 SIMPAN GAMBAR SLOT INI</button>
+        <div class="btn-export-grid">
+            <button class="btn-multi-img" onclick="exportAllSlotsImage()">🖼️ GAMBAR 3 RACIKAN</button>
+            <button class="btn-excel" onclick="exportAllSlotsExcel()">📊 EXPORT EXCEL (.XLS)</button>
+        </div>
+        <button class="btn-nav-next" id="btnNextStep" onclick="switchTab(2)">Lanjut ke 2. Hitung Biaya ➡️</button>
+    </div>
+</div>
+
+<!-- PANEL 2: BIAYA -->
+<div id="panel-slide2" class="slide-panel panel-pad">
+    <div id="ss-area">
+        <div class="social-header">
+            <a href="https://youtube.com/@clipsmartt" target="_blank" rel="noopener" class="social-btn yt-btn">
+                <svg class="icon-svg" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+                Subscribe Clipsmart
+            </a>
+            <a href="https://www.tiktok.com/@clip.smarts" target="_blank" rel="noopener" class="social-btn tt-btn">
+                <svg class="icon-svg" viewBox="0 0 24 24"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.06-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.02 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-1.14-.32-2.4-.3-3.43.27-.77.41-1.35 1.15-1.6 2.01-.25.84-.13 1.76.29 2.5.5.83 1.39 1.43 2.33 1.58.82.13 1.67.03 2.42-.32.78-.36 1.4-1.03 1.69-1.83.25-.68.27-1.41.27-2.13.01-4.32.01-8.64.01-12.96z"/></svg>
+                Follow TikTok
+            </a>
+        </div>
+
+        <div class="title" contenteditable="true">Biaya &amp; Racikan Pupuk</div>
+        <div id="phaseBannerT2" class="phase-banner" style="margin-bottom:10px;"></div>
+        <div id="current-date" class="date"></div>
+
+        <div class="top-grid-3" id="inputsBiayaGroup">
+            <div class="in-box"><label>Total Tanaman</label><input type="text" inputmode="decimal" id="tanaman" placeholder="0" oninput="sanitizeDecimal(this); saveSlotField('tanaman', this.value); validasiS2()"></div>
+            <div class="in-box"><label>Dosis (gr/Tnm)</label><input type="text" inputmode="decimal" id="dosis" placeholder="0" oninput="sanitizeDecimal(this); saveSlotField('dosis', this.value); validasiS2()"></div>
+            <div class="in-box"><label>Vol Air (ml/T)</label><input type="text" inputmode="decimal" id="vol_air" value="200" oninput="sanitizeDecimal(this); saveSlotField('vol_air', this.value); validasiS2()"></div>
+        </div>
+
+        <div id="status" class="status warn">SISA: 1000.0 gr</div>
+        <div id="rows"></div>
+        <div id="report" class="report" style="display:none"></div>
+    </div>
+
+    <div class="action-row">
+        <button id="calc-btn" class="btn-small btn-50" onclick="hitung()">HITUNG BIAYA</button>
+        <button class="btn-small btn-reset" onclick="resetBiayaOnly()">🗑️ Reset</button>
+    </div>
+
+    <div id="tools" class="final-tools">
+        <button id="btn-simpan-img" class="btn-big" onclick="simpan()">📸 Simpan Gambar Laporan Biaya</button>
+        <button class="btn-big btn-copy" onclick="copyReportText('report')">📋 Salin Teks Laporan</button>
+        <button class="btn-nav-next" style="display:block;" onclick="switchTab(3)">Lanjut ke 3. Pencampuran Tangki ➡️</button>
+    </div>
+</div>
+
+<!-- PANEL 3: PENCAMPURAN TANGKI & LARUTAN INDUK -->
+<div id="panel-slide3" class="slide-panel panel-pad">
+    <div id="mix-ss-area">
+        <div class="title">Pencampuran &amp; Kocor</div>
+        <div id="phaseBannerT3" class="phase-banner" style="margin-bottom:10px;"></div>
+        <div id="mix-date" class="date"></div>
+
+        <div id="mixGuard" class="status warn" style="display:none;">
+            <div id="mixGuardText"></div>
+            <button id="mixGuardBtn" class="btn-goto-tab" style="display:none;" onclick="goToMissingTab()"></button>
+        </div>
+
+        <div id="mixMainWrap">
+            <div id="fieldSummaryBar" class="field-summary-bar" style="display:none;"></div>
+
+            <div class="mode-switch">
+                <button class="mode-btn active" id="modeDirectBtn" onclick="setMixMode('direct')">🚿 Mode A: Langsung Siap Kocor</button>
+                <button class="mode-btn" id="modeStockBtn" onclick="setMixMode('stock')">🧪 Mode B: Jadi Larutan Induk</button>
+            </div>
+
+            <div class="mix-box">
+                <!-- MODE A: LANGSUNG SIAP KOCOR (TANGKI ATAU DRUM 200L) -->
+                <div id="directBox">
+                    <label style="display:block; font-size:11px; color:var(--muted); font-weight:bold; margin-bottom:6px;">KAPASITAS TANGKI / TONG / DRUM SIAP KOCOR (LITER)</label>
+                    <div class="quick-vols-5">
+                        <button class="qtong-btn" data-dvol="15" onclick="setDirectVol(15)">15 L</button>
+                        <button class="qtong-btn" data-dvol="16" onclick="setDirectVol(16)">16 L</button>
+                        <button class="qtong-btn active" data-dvol="20" onclick="setDirectVol(20)">20 L</button>
+                        <button class="qtong-btn" data-dvol="100" onclick="setDirectVol(100)">100 L (Drum)</button>
+                        <button class="qtong-btn" data-dvol="200" onclick="setDirectVol(200)">200 L (Drum)</button>
+                        <div class="input-group" style="padding:0 4px;">
+                            <input type="text" inputmode="decimal" id="directVolCustom" value="20" style="padding:7px 2px; font-size:12px;" oninput="sanitizeDecimal(this); onCustomDirectVol(this.value)">
+                            <span class="unit-label">L</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- MODE B: LARUTAN INDUK ADAPTIF BERDASARKAN TONG MAKS & TANGKI KOCOR -->
+                <div id="stockVolBox" style="display:none;">
+                    <label style="display:block; font-size:11px; color:var(--accent); font-weight:bold; margin-bottom:6px;">1. KAPASITAS MAKSIMAL TONG INDUK ANDA (LITER)</label>
+                    <div class="quick-vols-5">
+                        <button class="qvol-btn" data-tong="20" onclick="setTongMax(20)">20 L</button>
+                        <button class="qvol-btn" data-tong="50" onclick="setTongMax(50)">50 L</button>
+                        <button class="qvol-btn active" data-tong="70" onclick="setTongMax(70)">70 L</button>
+                        <button class="qvol-btn" data-tong="100" onclick="setTongMax(100)">100 L</button>
+                        <button class="qvol-btn" data-tong="200" onclick="setTongMax(200)">200 L</button>
+                        <div class="input-group" style="padding:0 4px;">
+                            <input type="text" inputmode="decimal" id="tongMaxCustom" value="70" style="padding:7px 2px; font-size:12px;" oninput="sanitizeDecimal(this); onCustomTongMax(this.value)">
+                            <span class="unit-label">L</span>
+                        </div>
+                    </div>
+
+                    <label style="display:block; font-size:11px; color:var(--muted); font-weight:bold; margin:10px 0 6px 0;">2. UKURAN EMBER / TANGKI KOCOR (LITER)</label>
+                    <div class="quick-vols">
+                        <button class="qvol-btn" data-vol="15" onclick="setTankVol(15)">15 L</button>
+                        <button class="qvol-btn" data-vol="16" onclick="setTankVol(16)">16 L</button>
+                        <button class="qvol-btn active" data-vol="20" onclick="setTankVol(20)">20 L</button>
+                        <div class="input-group" style="padding:0 4px;">
+                            <input type="text" inputmode="decimal" id="tankVolCustom" value="20" style="padding:7px 2px; font-size:12px;" oninput="sanitizeDecimal(this); onCustomTankVol(this.value)">
+                            <span class="unit-label">L</span>
+                        </div>
+                    </div>
+
+                    <label style="display:block; font-size:11px; color:var(--muted); font-weight:bold; margin:10px 0 6px 0;">3. DIBUAT BERAPA KALI RACIKAN INDUK (BATCH)?</label>
+                    <div class="quick-vols" style="grid-template-columns: repeat(5, 1fr);">
+                        <button class="qbatch-btn active" data-batch="auto" onclick="setBatchMode('auto')">Oto</button>
+                        <button class="qbatch-btn" data-batch="1" onclick="setBatchMode('1')">1x</button>
+                        <button class="qbatch-btn" data-batch="2" onclick="setBatchMode('2')">2x</button>
+                        <button class="qbatch-btn" data-batch="3" onclick="setBatchMode('3')">3x</button>
+                        <button class="qbatch-btn" data-batch="4" onclick="setBatchMode('4')">4x</button>
+                    </div>
+
+                    <div id="stockConcBadge" class="status ok" style="display:none; margin-top:8px; margin-bottom:0; font-size:11.5px; padding:8px;"></div>
+                </div>
+            </div>
+
+            <div id="mixWarningCa" class="status danger" style="display:none; text-align:left; font-size:12px; line-height:1.45;"></div>
+            <div id="mixReport" class="report" style="display:none;"></div>
+            <div id="mixSubtleNote" class="mix-note-subtle" style="display:none;"></div>
+        </div>
+    </div>
+
+    <div class="tools-stack" style="padding:0; margin-top:12px;">
+        <button class="btn-big btn-full-img" onclick="exportCompleteReportImage()">🖼️ SIMPAN GAMBAR LENGKAP (1-2-3)</button>
+        <button class="btn-big" onclick="saveMixImage()">📸 Simpan Gambar Pencampuran Saja</button>
+        <button class="btn-big btn-copy" onclick="copyReportText('mixReport')">📋 Salin Teks Pencampuran</button>
+    </div>
+</div>
+
+<!-- CONTAINER TERSEMBUNYI UNTUK RENDER GAMBAR -->
+<div id="multiCaptureWrap"></div>
+<div id="fullReportWrap"></div>
+
+<script>
+    const labels = ['N', 'P2O5', 'K2O', 'CaO', 'MgO', 'S', 'B', 'SiO2'];
+    const phaseMeta = {
+        veg: { label: 'FASE: VEGETATIF', short: 'VEG', cls: 'veg' },
+        trans: { label: 'FASE: TRANSISI', short: 'TRANS', cls: 'trans' },
+        gen: { label: 'FASE: GENERATIF', short: 'GEN', cls: 'gen' }
+    };
+
+    const defaultData = [
+        { n: "Urea", h: "46,0,0,0,0,0,0,0", harga: 9400 },
+        { n: "MKP", h: "0,52,34,0,0,0,0,0", harga: 50000 },
+        { n: "MgS", h: "0,0,0,0,16,13,0,0", harga: 12000 },
+        { n: "KCL", h: "0,0,60,0,0,0,0,0", harga: 10500 },
+        { n: "Malika", h: "0,0,0,87,1,1,3,0", harga: 35000 },
+        { n: "Karate", h: "15.5,0,0,26,0,0,0.3,0", harga: 12000 },
+        { n: "KNO3", h: "13,0,46,0,0,0,0,0", harga: 36000 },
+        { n: "Fertiphos", h: "0,20,0,15,0.5,1,0.5,10", harga: 4000 },
+        { n: "Phonska", h: "15,10,12,0,0,10,0,0", harga: 3000 },
+        { n: "Ultradap", h: "12,60,0,0,0,0,0,0", harga: 55000 },
+        { n: "SOP", h: "0,0,50,0,0,18,0,0", harga: 25000 },
+        { n: "Grower", h: "15,9,20,0,2,2,0.005,0", harga: 18000 },
+        { n: "NPK 16", h: "16,16,16,5.15,1,0.09,0.003,0", harga: 17000 }
+    ];
+
+    let masterUnlocked = false;
+    let activeSlot = 0;
+    let mixMode = 'direct';
+    let missingTabTarget = 1;
+    let slots = [createEmptySlot(), createEmptySlot(), createEmptySlot()];
+
+    function createEmptySlot() {
+        return { phase: '', weights: {}, tanaman: '', dosis: '', vol_air: '200', directVol: '20', tongMax: '70', tankVol: '20', stockBatch: 'auto' };
+    }
+
+    function sanitizeDecimal(el) {
+        let val = el.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+        const parts = val.split('.');
+        if (parts.length > 2) val = parts[0] + '.' + parts.slice(1).join('');
+        el.value = val;
+    }
+
+    function openWelcomePopup() {
+        document.getElementById('chkHideGuide').checked = localStorage.getItem('cs_hide_welcome') === '1';
+        document.getElementById('welcomeOverlay').classList.add('open');
+    }
+
+    function closeWelcomePopup() {
+        const hide = document.getElementById('chkHideGuide').checked;
+        localStorage.setItem('cs_hide_welcome', hide ? '1' : '0');
+        document.getElementById('welcomeOverlay').classList.remove('open');
+    }
+
+    function loadSlotsStorage() {
+        try {
+            const raw = localStorage.getItem('cs_v1_slots');
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed) && parsed.length === 3) {
+                    slots = parsed.map(s => Object.assign(createEmptySlot(), s));
+                }
+            }
+            const savedSlotIdx = parseInt(localStorage.getItem('cs_v1_active_slot'), 10);
+            if (!isNaN(savedSlotIdx) && savedSlotIdx >= 0 && savedSlotIdx < 3) activeSlot = savedSlotIdx;
+        } catch (e) {
+            slots = [createEmptySlot(), createEmptySlot(), createEmptySlot()];
+        }
+    }
+
+    function saveSlotsStorage() {
+        localStorage.setItem('cs_v1_slots', JSON.stringify(slots));
+        localStorage.setItem('cs_v1_active_slot', String(activeSlot));
+        updateSlotIndicators();
+    }
+
+    function saveSlotField(field, value) {
+        slots[activeSlot][field] = value;
+        saveSlotsStorage();
+    }
+
+    function init() {
+        loadSlotsStorage();
+
+        let extraList = [];
+        try {
+            const savedExtra = localStorage.getItem('cs_extra_pupuk');
+            extraList = savedExtra ? JSON.parse(savedExtra) : [];
+        } catch (e) { extraList = []; }
+
+        defaultData.forEach(p => createRow(p.n, p.h, false));
+        extraList.forEach(p => createRow(p.n, p.h, true));
+
+        const dateStr = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        document.getElementById('current-date').innerText = dateStr;
+        document.getElementById('mix-date').innerText = dateStr;
+
+        applyActiveSlotToUI();
+
+        if (localStorage.getItem('cs_hide_welcome') !== '1') {
+            openWelcomePopup();
+        }
+    }
+
+    function selectSlot(idx) {
+        activeSlot = idx;
+        saveSlotsStorage();
+        applyActiveSlotToUI();
+        if (document.getElementById('panel-slide2').classList.contains('active')) sinkronisasiKeSlide2();
+        else if (document.getElementById('panel-slide3').classList.contains('active')) renderMixing();
+    }
+
+    function applyActiveSlotToUI() {
+        const slot = slots[activeSlot];
+        document.querySelectorAll('.slot-btn').forEach((b, i) => b.classList.toggle('active', i === activeSlot));
+
+        document.querySelectorAll('.phase-btn').forEach(b => b.classList.remove('active', 'veg', 'trans', 'gen'));
+        if (slot.phase && phaseMeta[slot.phase]) {
+            document.getElementById('btn-' + slot.phase).classList.add('active', slot.phase);
+        }
+        updatePhaseBanners(slot.phase);
+
+        document.querySelectorAll('.input-item').forEach(row => {
+            const n = row.querySelector('.p-name').value;
+            const wInput = row.querySelector('.berat-in');
+            wInput.value = slot.weights[n] !== undefined ? slot.weights[n] : '';
+            wInput.disabled = !slot.phase;
+            row.classList.toggle('locked', !slot.phase);
+        });
+
+        document.getElementById('tanaman').value = slot.tanaman || '';
+        document.getElementById('dosis').value = slot.dosis || '';
+        document.getElementById('vol_air').value = slot.vol_air || '200';
+        document.getElementById('directVolCustom').value = slot.directVol || '20';
+        document.getElementById('tongMaxCustom').value = slot.tongMax || '70';
+        document.getElementById('tankVolCustom').value = slot.tankVol || '20';
+        updateDirectVolButtons(parseFloat(slot.directVol) || 20);
+        updateTongMaxButtons(parseFloat(slot.tongMax) || 70);
+        updateQuickVolButtons(parseFloat(slot.tankVol) || 20);
+        updateBatchButtons(slot.stockBatch || 'auto');
+
+        document.getElementById('report').style.display = 'none';
+        document.getElementById('tools').style.display = 'none';
+
+        calculate();
+    }
+
+    function updatePhaseBanners(phase) {
+        const notice = document.getElementById('phaseLockNotice');
+        const prompt = document.getElementById('phasePromptText');
+        const ids = ['phaseBannerT1', 'phaseBannerSummary', 'phaseBannerT2', 'phaseBannerT3'];
+
+        if (phase && phaseMeta[phase]) {
+            const meta = phaseMeta[phase];
+            notice.style.display = 'none';
+            prompt.innerText = 'FASE TERPILIH (DAPAT DIUBAH):';
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                el.className = 'phase-banner ' + meta.cls;
+                el.innerText = meta.label + ' — SLOT ' + (activeSlot + 1);
+            });
+        } else {
+            notice.style.display = 'block';
+            prompt.innerText = 'WAJIB PILIH FASE PERTUMBUHAN:';
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                el.className = 'phase-banner';
+                el.innerText = '';
+            });
+        }
+    }
+
+    function updateSlotIndicators() {
+        slots.forEach((s, i) => {
+            const sub = document.getElementById('slot-sub-' + i);
+            let total = 0;
+            Object.values(s.weights || {}).forEach(v => { total += parseFloat(v) || 0; });
+            const pTxt = s.phase && phaseMeta[s.phase] ? phaseMeta[s.phase].short + ' • ' : '';
+            if (total > 0) sub.innerText = pTxt + Number(total.toFixed(1)) + 'g';
+            else if (s.phase && phaseMeta[s.phase]) sub.innerText = phaseMeta[s.phase].short + ' (0g)';
+            else sub.innerText = 'Kosong';
+        });
+    }
+
+    function createRow(nama, hara, isRemovable) {
+        const list = document.getElementById('inputList');
+        const div = document.createElement('div');
+        div.className = 'input-item';
+
+        if (isRemovable) {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn-del';
+            delBtn.textContent = '×';
+            delBtn.style.cssText = 'position:absolute; right:6px; top:6px; background:#dc2626; color:white; border:none; border-radius:50%; width:22px; height:22px; cursor:pointer; font-weight:bold;';
+            delBtn.addEventListener('click', () => {
+                div.remove();
+                saveExtraPupukList();
+                calculate();
+            });
+            div.appendChild(delBtn);
+        }
+
+        const topFlex = document.createElement('div');
+        topFlex.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px;';
+
+        const leftWrap = document.createElement('div');
+        leftWrap.style.flex = '1';
+
+        const nameInput = document.createElement('input');
+        nameInput.type = 'text';
+        nameInput.className = 'p-name';
+        nameInput.value = nama;
+        if (!isRemovable) {
+            nameInput.readOnly = true;
+        } else {
+            let prevName = nama;
+            nameInput.addEventListener('focus', () => { prevName = nameInput.value; });
+            nameInput.addEventListener('blur', () => {
+                const clean = nameInput.value.trim() || 'Pupuk Baru';
+                if (clean !== prevName && isDuplicateName(clean, nameInput)) {
+                    alert('Nama pupuk "' + clean + '" sudah ada. Gunakan nama lain agar data tidak tertimpa.');
+                    nameInput.value = prevName;
+                    return;
+                }
+                if (clean !== prevName) {
+                    slots.forEach(s => {
+                        if (s.weights[prevName] !== undefined) {
+                            s.weights[clean] = s.weights[prevName];
+                            delete s.weights[prevName];
+                        }
+                    });
+                    prevName = clean;
+                    saveSlotsStorage();
+                }
+                nameInput.value = clean;
+                saveExtraPupukList();
+                calculate();
+            });
+        }
+
+        const labelDiv = document.createElement('div');
+        labelDiv.className = 'p-label';
+
+        leftWrap.append(nameInput, labelDiv);
+
+        const weightInput = document.createElement('input');
+        weightInput.type = 'text';
+        weightInput.inputMode = 'decimal';
+        weightInput.className = 'berat-in';
+        weightInput.placeholder = '0';
+        weightInput.addEventListener('input', () => {
+            sanitizeDecimal(weightInput);
+            calculate();
+        });
+
+        topFlex.append(leftWrap, weightInput);
+
+        const haraBox = document.createElement('div');
+        haraBox.className = 'hara-editor';
+        haraBox.style.display = masterUnlocked ? 'block' : 'none';
+
+        const haraHint = document.createElement('div');
+        haraHint.className = 'hara-editor-hint';
+        haraHint.textContent = 'Format: N, P2O5, K2O, CaO, MgO, S, B, SiO2';
+
+        const haraInput = document.createElement('input');
+        haraInput.type = 'text';
+        haraInput.value = hara;
+        haraInput.addEventListener('input', () => {
+            updateLabel(haraInput);
+            saveExtraPupukList();
+            calculate();
+        });
+
+        haraBox.append(haraHint, haraInput);
+        div.append(topFlex, haraBox);
+        list.appendChild(div);
+        updateLabel(haraInput);
+    }
+
+    function isDuplicateName(candidate, ignoreEl) {
+        const target = candidate.toLowerCase();
+        let found = false;
+        document.querySelectorAll('.p-name').forEach(el => {
+            if (el !== ignoreEl && el.value.trim().toLowerCase() === target) found = true;
+        });
+        return found;
+    }
+
+    function updateLabel(input) {
+        const h = input.value.split(',').map(v => v.trim());
+        const label = input.closest('.input-item').querySelector('.p-label');
+        const txt = [];
+        h.forEach((v, i) => {
+            if (labels[i] && parseFloat(v) > 0) txt.push(`${labels[i]} ${v}%`);
+        });
+        label.textContent = txt.join(' | ');
+    }
+
+    function saveExtraPupukList() {
+        const extra = [];
+        document.querySelectorAll('.input-item').forEach(row => {
+            if (row.querySelector('.btn-del')) {
+                const n = row.querySelector('.p-name').value.trim() || 'Pupuk Baru';
+                const h = row.querySelector('.hara-editor input').value;
+                extra.push({ n, h });
+            }
+        });
+        localStorage.setItem('cs_extra_pupuk', JSON.stringify(extra));
+    }
+
+    function calculate() {
+        let totalW = 0;
+        const sums = [0, 0, 0, 0, 0, 0, 0, 0];
+        const rekapBody = document.getElementById('rekapBody');
+        rekapBody.innerHTML = '';
+
+        const currentWeights = {};
+        document.querySelectorAll('.input-item').forEach(row => {
+            const n = row.querySelector('.p-name').value;
+            const rawVal = row.querySelector('.berat-in').value;
+            const w = parseFloat(rawVal) || 0;
+            const h = row.querySelector('.hara-editor input').value.split(',').map(v => parseFloat(v) || 0);
+            if (rawVal !== '') currentWeights[n] = rawVal;
+            if (w > 0) {
+                totalW += w;
+                h.forEach((v, i) => { if (sums[i] !== undefined) sums[i] += (w * v / 100); });
+                const tr = document.createElement('tr');
+                const tdN = document.createElement('td'); tdN.textContent = n;
+                const tdW = document.createElement('td'); tdW.textContent = Number(w.toFixed(2)) + 'g';
+                const tdP = document.createElement('td'); tdP.textContent = (w / 10).toFixed(1) + '%';
+                tr.append(tdN, tdW, tdP);
+                rekapBody.appendChild(tr);
+            }
+        });
+
+        slots[activeSlot].weights = currentWeights;
+        saveSlotsStorage();
+
+        document.getElementById('hasilAkhirCard').style.display = totalW > 0 ? 'block' : 'none';
+
+        const sisa = 1000 - totalW;
+        const isPas = Math.abs(sisa) < 0.1 && totalW > 0;
+        const statusEl = document.getElementById('statusSisa');
+        const alertLebih = document.getElementById('alertLebih');
+
+        if (isPas) {
+            statusEl.innerText = '⚖️ FORMULA RACIKAN: PAS 1000g (Siap hitung biaya)';
+            statusEl.className = 'status-bar status-ok';
+        } else {
+            statusEl.innerText = sisa >= 0 ? `⚖️ SISA TARGET: ${Number(sisa.toFixed(1))}g` : `⚠️ LEBIH: ${Number(Math.abs(sisa).toFixed(1))}g`;
+            statusEl.className = 'status-bar status-warn';
+        }
+        alertLebih.style.display = sisa < -0.05 ? 'block' : 'none';
+
+        document.getElementById('totalB').innerText = Number(totalW.toFixed(2)) + 'g';
+        document.getElementById('totalP').innerText = (totalW / 10).toFixed(1) + '%';
+
+        const detailBody = document.getElementById('detailBody');
+        detailBody.innerHTML = '';
+        sums.forEach((v, i) => {
+            const p = totalW > 0 ? (v / totalW * 100).toFixed(2) : '0.00';
+            const tr = document.createElement('tr');
+            if (i === 0) tr.className = 'row-n';
+            else if (i === 1) tr.className = 'row-p';
+            else if (i === 2) tr.className = 'row-k';
+            const tdH = document.createElement('td'); tdH.textContent = labels[i];
+            const tdP = document.createElement('td'); tdP.textContent = p + '%';
+            const tdV = document.createElement('td'); tdV.textContent = v.toFixed(2) + 'g';
+            tr.append(tdH, tdP, tdV);
+            detailBody.appendChild(tr);
+        });
+
+        document.getElementById('btnNextStep').style.display = isPas ? 'block' : 'none';
+    }
+
+    function setPhase(id) {
+        slots[activeSlot].phase = id;
+        saveSlotsStorage();
+        applyActiveSlotToUI();
+    }
+
+    function addNewPupuk() {
+        let idx = 1;
+        const baseName = 'Pupuk Baru';
+        while (isDuplicateName(baseName + ' ' + idx, null)) idx++;
+        createRow(baseName + ' ' + idx, '0,0,0,0,0,0,0,0', true);
+        saveExtraPupukList();
+        toggleMasterLock(true);
+        applyActiveSlotToUI();
+    }
+
+    function toggleMasterLock(forceUnlock) {
+        if (forceUnlock === true) {
+            masterUnlocked = true;
+        } else {
+            if (!masterUnlocked) {
+                if (!confirm('Peringatan: Menu ini digunakan untuk mengubah kandungan kimia pupuk. Lanjutkan?')) return;
+            }
+            masterUnlocked = !masterUnlocked;
+        }
+        document.querySelectorAll('.hara-editor').forEach(e => { e.style.display = masterUnlocked ? 'block' : 'none'; });
+        document.getElementById('masterLock').innerText = masterUnlocked ? '🔒 KUNCI HARA' : '🔓 EDIT HARA';
+    }
+
+    function switchTab(slideNum) {
+        document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+        document.querySelectorAll('.slide-panel').forEach(panel => panel.classList.remove('active'));
+        if (slideNum === 1) document.getElementById('tab1').classList.add('active');
+        else if (slideNum === 2) document.getElementById('tab2-btn').classList.add('active');
+        else document.getElementById('tab3-btn').classList.add('active');
+
+        document.getElementById('panel-slide' + slideNum).classList.add('active');
+        window.scrollTo(0, 0);
+
+        if (slideNum === 2) sinkronisasiKeSlide2();
+        if (slideNum === 3) renderMixing();
+    }
+
+    function resetFormulaOnly() {
+        if (!confirm('Hapus timbangan, fase, dan data biaya pada Slot ' + (activeSlot + 1) + '?')) return;
+        slots[activeSlot] = createEmptySlot();
+        saveSlotsStorage();
+        applyActiveSlotToUI();
+        sinkronisasiKeSlide2();
+    }
+
+    function resetBiayaOnly() {
+        if (!confirm('Hapus data Total Tanaman, Dosis, dan Laporan Biaya di Slot ' + (activeSlot + 1) + '?')) return;
+        slots[activeSlot].tanaman = '';
+        slots[activeSlot].dosis = '';
+        slots[activeSlot].vol_air = '200';
+        saveSlotsStorage();
+        document.getElementById('tanaman').value = '';
+        document.getElementById('dosis').value = '';
+        document.getElementById('vol_air').value = '200';
+        document.getElementById('report').style.display = 'none';
+        document.getElementById('tools').style.display = 'none';
+        validasiS2();
+    }
+
+    function getStoredPrice(namaPupuk, hargaBawaan) {
+        const key = 'cs_price_' + namaPupuk.toLowerCase();
+        const savedPrice = localStorage.getItem(key);
+        return savedPrice !== null ? (parseFloat(savedPrice) || 0) : hargaBawaan;
+    }
+
+    function saveCustomPrice(namaPupuk, hargaBaru) {
+        const key = 'cs_price_' + namaPupuk.toLowerCase();
+        localStorage.setItem(key, hargaBaru);
+    }
+
+    function sinkronisasiKeSlide2() {
+        const rowsContainer = document.getElementById('rows');
+        rowsContainer.innerHTML = '';
+
+        document.querySelectorAll('.input-item').forEach(row => {
+            const n = row.querySelector('.p-name').value;
+            const g = parseFloat(row.querySelector('.berat-in').value) || 0;
+            if (g <= 0) return;
+
+            const dbMatch = defaultData.find(item => item.n.toLowerCase() === n.toLowerCase());
+            const hargaBawaan = dbMatch ? dbMatch.harga : 0;
+            const hargaFinal = getStoredPrice(n, hargaBawaan);
+
+            const d = document.createElement('div');
+            d.className = 'row';
+
+            const nameEl = document.createElement('input');
+            nameEl.type = 'text';
+            nameEl.value = n;
+            nameEl.readOnly = true;
+
+            const gGroup = document.createElement('div');
+            gGroup.className = 'input-group';
+            const gInput = document.createElement('input');
+            gInput.type = 'text';
+            gInput.className = 'g';
+            gInput.value = Number(g.toFixed(2));
+            gInput.readOnly = true;
+            const gUnit = document.createElement('span');
+            gUnit.className = 'unit-label';
+            gUnit.textContent = 'g';
+            gGroup.append(gInput, gUnit);
+
+            const pGroup = document.createElement('div');
+            pGroup.className = 'input-group';
+            const rpUnit = document.createElement('span');
+            rpUnit.className = 'unit-label';
+            rpUnit.textContent = 'Rp';
+            const pInput = document.createElement('input');
+            pInput.type = 'text';
+            pInput.inputMode = 'decimal';
+            pInput.className = 'p';
+            pInput.value = hargaFinal;
+            pInput.addEventListener('input', () => {
+                sanitizeDecimal(pInput);
+                saveCustomPrice(n, pInput.value);
+                validasiS2();
+            });
+            const kgUnit = document.createElement('span');
+            kgUnit.className = 'unit-label';
+            kgUnit.textContent = '/kg';
+            pGroup.append(rpUnit, pInput, kgUnit);
+
+            d.append(nameEl, gGroup, pGroup);
+            rowsContainer.appendChild(d);
+        });
+        validasiS2();
+    }
+
+    function validasiS2() {
+        let total = 0;
+        document.querySelectorAll('#rows .g').forEach(i => { total += parseFloat(i.value) || 0; });
+        const sisa = 1000 - total;
+        const s = document.getElementById('status');
+        const b = document.getElementById('calc-btn');
+        const t = parseFloat(document.getElementById('tanaman').value) || 0;
+        const d = parseFloat(document.getElementById('dosis').value) || 0;
+
+        if (Math.abs(sisa) < 0.1 && total > 0) {
+            s.innerText = 'FORMULA RACIKAN: PAS 1000 gr';
+            s.className = 'status ok';
+            b.style.display = (t > 0 && d > 0) ? 'block' : 'none';
+        } else {
+            s.innerText = sisa >= 0 ? 'FORMULA SISA: ' + sisa.toFixed(1) + ' gr (Lengkapi di Tab Formula)' : 'FORMULA LEBIH: ' + Math.abs(sisa).toFixed(1) + ' gr';
+            s.className = 'status warn';
+            b.style.display = 'none';
+        }
+    }
+
+    function hitung() {
+        const t = parseFloat(document.getElementById('tanaman').value) || 0;
+        const d = parseFloat(document.getElementById('dosis').value) || 0;
+        const vAir = parseFloat(document.getElementById('vol_air').value) || 0;
+        if (t <= 0 || d <= 0) return;
+
+        const f = (t * d) / 1000;
+        const totalAirLiter = (t * vAir) / 1000;
+        const phase = slots[activeSlot].phase;
+        const phaseTxt = phase && phaseMeta[phase] ? phaseMeta[phase].label : 'FASE: -';
+
+        let res = `LAPORAN RACIKAN LAHAN (SLOT ${activeSlot + 1})\n${phaseTxt}\n${t.toLocaleString('id-ID')} Tanaman | @${d} gr/Tanaman\n--------------------------\n`;
+        let totalBiaya = 0;
+
+        document.querySelectorAll('#rows .row').forEach(r => {
+            const n = r.querySelectorAll('input')[0].value || 'Pupuk';
+            const g = parseFloat(r.querySelector('.g').value) || 0;
+            const p = parseFloat(r.querySelector('.p').value) || 0;
+            if (g > 0) {
+                const bth = Math.round(g * f);
+                const rp = Math.round((bth / 1000) * p);
+                res += `- ${n}: ${bth.toLocaleString('id-ID')} gr (Rp ${rp.toLocaleString('id-ID')})\n`;
+                totalBiaya += rp;
+            }
+        });
+
+        const h_gram = totalBiaya / (t * d);
+        const h_dosis = totalBiaya / t;
+        res += `--------------------------\n💧 TOTAL AIR KOCOR LAHAN: ${totalAirLiter.toLocaleString('id-ID', { maximumFractionDigits: 2 })} LITER\n💰 TOTAL BIAYA RIEL: Rp ${totalBiaya.toLocaleString('id-ID')}\nBiaya/gr: Rp ${h_gram.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} | Per Tanaman: Rp ${Math.round(h_dosis).toLocaleString('id-ID')}`;
+
+        const rep = document.getElementById('report');
+        rep.innerText = res;
+        rep.style.display = 'block';
+        document.getElementById('tools').style.display = 'flex';
+    }
+
+    /* TAB 3: PENCAMPURAN ADAPTIF (MODE A: SIAP KOCOR & MODE B: LARUTAN INDUK) */
+    function goToMissingTab() {
+        switchTab(missingTabTarget);
+    }
+
+    function setMixMode(mode) {
+        mixMode = mode;
+        document.getElementById('modeDirectBtn').classList.toggle('active', mode === 'direct');
+        document.getElementById('modeStockBtn').classList.toggle('active', mode === 'stock');
+        document.getElementById('directBox').style.display = mode === 'direct' ? 'block' : 'none';
+        document.getElementById('stockVolBox').style.display = mode === 'stock' ? 'block' : 'none';
+        renderMixing();
+    }
+
+    function setDirectVol(vol) {
+        document.getElementById('directVolCustom').value = String(vol);
+        saveSlotField('directVol', String(vol));
+        updateDirectVolButtons(vol);
+        renderMixing();
+    }
+    function onCustomDirectVol(val) {
+        saveSlotField('directVol', val);
+        updateDirectVolButtons(parseFloat(val) || 0);
+        renderMixing();
+    }
+    function updateDirectVolButtons(vol) {
+        document.querySelectorAll('.qtong-btn').forEach(btn => {
+            btn.classList.toggle('active', parseFloat(btn.dataset.dvol) === vol);
+        });
+    }
+
+    function setTongMax(vol) {
+        document.getElementById('tongMaxCustom').value = String(vol);
+        saveSlotField('tongMax', String(vol));
+        updateTongMaxButtons(vol);
+        renderMixing();
+    }
+    function onCustomTongMax(val) {
+        saveSlotField('tongMax', val);
+        updateTongMaxButtons(parseFloat(val) || 0);
+        renderMixing();
+    }
+    function updateTongMaxButtons(vol) {
+        document.querySelectorAll('[data-tong]').forEach(btn => {
+            btn.classList.toggle('active', parseFloat(btn.dataset.tong) === vol);
+        });
+    }
+
+    function setTankVol(vol) {
+        document.getElementById('tankVolCustom').value = String(vol);
+        saveSlotField('tankVol', String(vol));
+        updateQuickVolButtons(vol);
+        renderMixing();
+    }
+    function onCustomTankVol(val) {
+        saveSlotField('tankVol', val);
+        updateQuickVolButtons(parseFloat(val) || 0);
+        renderMixing();
+    }
+    function updateQuickVolButtons(vol) {
+        document.querySelectorAll('.qvol-btn').forEach(btn => {
+            btn.classList.toggle('active', parseFloat(btn.dataset.vol) === vol);
+        });
+    }
+
+    function setBatchMode(mode) {
+        saveSlotField('stockBatch', mode);
+        updateBatchButtons(mode);
+        renderMixing();
+    }
+    function updateBatchButtons(mode) {
+        document.querySelectorAll('.qbatch-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.batch === mode);
+        });
+    }
+
+    function getActiveFormulaItemsWithHara() {
+        const items = [];
+        let totalW = 0;
+        const sums = [0, 0, 0, 0, 0, 0, 0, 0];
+        let hasCa = false, hasPS = false;
+        const caNames = [], psNames = [];
+
+        document.querySelectorAll('.input-item').forEach(row => {
+            const n = row.querySelector('.p-name').value;
+            const g = parseFloat(row.querySelector('.berat-in').value) || 0;
+            const h = row.querySelector('.hara-editor input').value.split(',').map(v => parseFloat(v) || 0);
+            if (g > 0) {
+                items.push({ n, g, h });
+                totalW += g;
+                h.forEach((v, i) => { if (sums[i] !== undefined) sums[i] += (g * v / 100); });
+                if ((h[3] || 0) > 0) { hasCa = true; caNames.push(n); }
+                if ((h[1] || 0) > 0 || (h[5] || 0) > 0) { hasPS = true; psNames.push(n); }
+            }
+        });
+        return { items, totalW, sums, hasCa, hasPS, caNames, psNames };
+    }
+
+    function computeMixingData() {
+        const { items, totalW, sums, hasCa, hasPS, caNames, psNames } = getActiveFormulaItemsWithHara();
+        const t = parseFloat(slots[activeSlot].tanaman) || 0;
+        const d = parseFloat(slots[activeSlot].dosis) || 0;
+        const vAir = parseFloat(slots[activeSlot].vol_air) || 0;
+        const vDirect = parseFloat(document.getElementById('directVolCustom').value) || 0;
+        const vTongMax = parseFloat(document.getElementById('tongMaxCustom').value) || 0;
+        const vTangki = parseFloat(document.getElementById('tankVolCustom').value) || 0;
+        const stockBatch = slots[activeSlot].stockBatch || 'auto';
+        const hasFieldData = (t > 0 && d > 0 && vAir > 0);
+
+        return { items, totalW, sums, hasCa, hasPS, caNames, psNames, t, d, vAir, vDirect, vTongMax, vTangki, stockBatch, hasFieldData };
+    }
+
+    function findBestStockPlan(batches, vTongMax, vTangki, totalAirLahan, totalPupukLahan) {
+        const airPerBatch = totalAirLahan / batches;
+        const pupukPerBatch = totalPupukLahan / batches;
+        const tanksPerBatch = airPerBatch / vTangki;
+        // Kandidat takaran bulat per 1 tangki kocor (dalam Liter)
+        const takeCandidates = [10, 5, 4, 3, 2.5, 2, 1.5, 1, 0.75, 0.5, 0.25, 0.2, 0.1];
+
+        let chosenTakeL = 0;
+        let chosenTongFillL = 0;
+
+        for (let i = 0; i < takeCandidates.length; i++) {
+            const takeL = takeCandidates[i];
+            if (takeL >= vTangki) continue;
+            const fillL = takeL * tanksPerBatch;
+            if (fillL <= vTongMax && fillL < airPerBatch && fillL >= 1) {
+                chosenTakeL = takeL;
+                chosenTongFillL = fillL;
+                break;
+            }
+        }
+
+        if (chosenTongFillL <= 0) {
+            chosenTongFillL = Math.min(vTongMax, airPerBatch * 0.5);
+            chosenTakeL = (chosenTongFillL / airPerBatch) * vTangki;
+        }
+
+        const kepekatan = pupukPerBatch / chosenTongFillL;
+        return { batches, airPerBatch, pupukPerBatch, tanksPerBatch, chosenTakeL, chosenTongFillL, kepekatan };
+    }
+
+    function renderMixing() {
+        const guard = document.getElementById('mixGuard');
+        const guardText = document.getElementById('mixGuardText');
+        const guardBtn = document.getElementById('mixGuardBtn');
+        const mainWrap = document.getElementById('mixMainWrap');
+        const summaryBar = document.getElementById('fieldSummaryBar');
+        const rep = document.getElementById('mixReport');
+        const warnCa = document.getElementById('mixWarningCa');
+        const concBadge = document.getElementById('stockConcBadge');
+        const subtleNote = document.getElementById('mixSubtleNote');
+
+        const data = computeMixingData();
+        const { items, totalW, hasCa, hasPS, caNames, psNames, t, d, vAir, vDirect, vTongMax, vTangki, stockBatch, hasFieldData } = data;
+
+        warnCa.style.display = 'none';
+        concBadge.style.display = 'none';
+        subtleNote.style.display = 'none';
+        guardBtn.style.display = 'none';
+
+        if (Math.abs(1000 - totalW) >= 0.1 || totalW <= 0) {
+            guard.style.display = 'block';
+            guardText.innerText = '⚠️ Racikan di Tab 1. FORMULA belum lengkap (harus PAS 1000g) agar Tab Pencampuran bisa digunakan.';
+            missingTabTarget = 1;
+            guardBtn.innerText = '← Kembali ke Tab 1. FORMULA';
+            guardBtn.style.display = 'inline-block';
+            mainWrap.style.display = 'none';
+            rep.innerText = '';
+            rep.style.display = 'none';
+            return;
+        }
+
+        if (!hasFieldData) {
+            guard.style.display = 'block';
+            guardText.innerText = '⚠️ Lengkapi Total Tanaman, Dosis (gr/Tnm), & Vol Air (ml/T) di Tab 2. BIAYA terlebih dahulu.';
+            missingTabTarget = 2;
+            guardBtn.innerText = '← Lengkapi Tab 2. BIAYA';
+            guardBtn.style.display = 'inline-block';
+            mainWrap.style.display = 'none';
+            rep.innerText = '';
+            rep.style.display = 'none';
+            return;
+        }
+
+        mainWrap.style.display = 'block';
+
+        const phase = slots[activeSlot].phase;
+        const phaseTxt = phase && phaseMeta[phase] ? phaseMeta[phase].label : 'FASE: -';
+        const literPerTanaman = vAir / 1000;
+        const totalAirLahan = t * literPerTanaman;
+        const totalPupukLahan = t * d;
+
+        summaryBar.style.display = 'block';
+        summaryBar.innerHTML = `Kebutuhan Lahan: <strong>${t.toLocaleString('id-ID')} Tanaman</strong> • Total Pupuk: <strong>${Number(totalPupukLahan.toFixed(1)).toLocaleString('id-ID')} gr</strong> (${(totalPupukLahan / 1000).toFixed(2)} kg) • Total Air Kocor Lahan: <strong>${Number(totalAirLahan.toFixed(1)).toLocaleString('id-ID')} Liter</strong>`;
+
+        let txt = '';
+        let activeVesselSize = vDirect;
+
+        if (mixMode === 'direct') {
+            if (vDirect <= 0) {
+                guard.style.display = 'block';
+                guardText.innerText = '⚠️ Isi kapasitas wadah / tangki / drum (Liter).';
+                rep.innerText = '';
+                rep.style.display = 'none';
+                return;
+            }
+            guard.style.display = 'none';
+
+            const grPerLiter = d / literPerTanaman;
+            txt += `MODE A: LANGSUNG SIAP KOCOR\n${phaseTxt} (SLOT ${activeSlot + 1})\n`;
+
+            if (totalAirLahan <= vDirect) {
+                txt += `Wadah: Kapasitas ${vDirect} L (Cukup 1x Larut untuk Seluruh Lahan!)\n`;
+                txt += `Total Air: ${Number(totalAirLahan.toFixed(2))} L | Kepekatan: ${Number(grPerLiter.toFixed(2))} gr/L\n`;
+                txt += `--------------------------\n`;
+                txt += `LARUTKAN SEKALIGUS KE ${Number(totalAirLahan.toFixed(2))} L AIR:\n`;
+                items.forEach(it => {
+                    const grProd = (it.g / 1000) * totalPupukLahan;
+                    txt += `- ${it.n}: ${Number(grProd.toFixed(1))} gr\n`;
+                });
+                txt += `Total pupuk: ${Number(totalPupukLahan.toFixed(1))} gr (Siap kocor semua tanaman)`;
+            } else {
+                const fullTongs = Math.floor(totalAirLahan / vDirect);
+                const remAir = totalAirLahan - (fullTongs * vDirect);
+                const hasPartial = remAir > 0.05 && remAir < (vDirect - 0.05);
+                const grPerTong = grPerLiter * vDirect;
+                const tnmPerTong = vDirect / literPerTanaman;
+
+                txt += `Wadah: ${vDirect} L | ±${Number(tnmPerTong.toFixed(1))} Tanaman/Wadah\n`;
+                txt += `Kebutuhan Lahan: ${fullTongs}x isi penuh`;
+                if (hasPartial) txt += ` + 1x sisa (${Number(remAir.toFixed(2))} L)`;
+                txt += `\n--------------------------\n`;
+                txt += `TAKARAN PER 1 WADAH PENUH (${vDirect} L):\n`;
+                items.forEach(it => {
+                    const grProd = (it.g / 1000) * grPerTong;
+                    txt += `- ${it.n}: ${Number(grProd.toFixed(2))} gr\n`;
+                });
+                txt += `Total per wadah: ${Number(grPerTong.toFixed(2))} gr`;
+
+                if (hasPartial) {
+                    const grSisa = grPerLiter * remAir;
+                    const tnmSisa = remAir / literPerTanaman;
+                    txt += `\n--------------------------\n`;
+                    txt += `WADAH TERAKHIR / SISA (${Number(remAir.toFixed(2))} L | ±${Number(tnmSisa.toFixed(1))} Tnm):\n`;
+                    items.forEach(it => {
+                        const grProdSisa = (it.g / 1000) * grSisa;
+                        txt += `- ${it.n}: ${Number(grProdSisa.toFixed(2))} gr\n`;
+                    });
+                    txt += `Total wadah sisa: ${Number(grSisa.toFixed(2))} gr`;
+                }
+            }
+        } else {
+            activeVesselSize = vTangki;
+            if (vTongMax <= 0 || vTangki <= 0) {
+                guard.style.display = 'block';
+                guardText.innerText = '⚠️ Isi kapasitas maksimal Tong Induk & ukuran Tangki Kocor (Liter).';
+                rep.innerText = '';
+                rep.style.display = 'none';
+                return;
+            }
+            if (vTangki >= totalAirLahan) {
+                guard.style.display = 'block';
+                guardText.innerText = `⚠️ Total air kocor lahan (${Number(totalAirLahan.toFixed(1))} L) tidak lebih besar dari 1 tangki (${vTangki} L). Gunakan Mode A (Langsung Siap Kocor).`;
+                rep.innerText = '';
+                rep.style.display = 'none';
+                return;
+            }
+            guard.style.display = 'none';
+
+            let plan = null;
+            let autoReason = '';
+            if (stockBatch === 'auto') {
+                for (let b = 1; b <= 4; b++) {
+                    const cand = findBestStockPlan(b, vTongMax, vTangki, totalAirLahan, totalPupukLahan);
+                    plan = cand;
+                    if (cand.kepekatan <= 200) {
+                        if (b > 1) autoReason = ` (Otomatis dibagi ${b}x racikan agar kepekatan aman ≤200 gr/L)`;
+                        break;
+                    }
+                }
+            } else {
+                const b = parseInt(stockBatch, 10) || 1;
+                plan = findBestStockPlan(b, vTongMax, vTangki, totalAirLahan, totalPupukLahan);
+            }
+
+            const { batches, airPerBatch, pupukPerBatch, tanksPerBatch, chosenTakeL, chosenTongFillL, kepekatan } = plan;
+
+            concBadge.style.display = 'block';
+            if (kepekatan <= 200) {
+                concBadge.className = 'status ok';
+                concBadge.innerText = `✅ Rekomendasi Isi Tong: ${Number(chosenTongFillL.toFixed(1))} L (dari maks ${vTongMax} L) • Kepekatan: ${kepekatan.toFixed(1)} gr/L (Aman)${autoReason}`;
+            } else if (kepekatan <= 300) {
+                concBadge.className = 'status warn';
+                concBadge.innerText = `⚠️ Isi Tong: ${Number(chosenTongFillL.toFixed(1))} L • Kepekatan: ${kepekatan.toFixed(1)} gr/L (Agak pekat — pertimbangkan pecah batch ${Math.min(4, batches + 1)}x)`;
+            } else {
+                concBadge.className = 'status danger';
+                concBadge.innerText = `🚨 Terlalu Pekat: ${kepekatan.toFixed(1)} gr/L (Risiko mengendap! Tambah jumlah batch atau perbesar tong)`;
+            }
+
+            if (hasCa && hasPS) {
+                warnCa.style.display = 'block';
+                warnCa.innerText = `⚠️ POTENSI ENDAPAN (Ca vs P/S): Racikan mengandung Kalsium (${caNames.join(', ')}) dan Fosfat/Sulfat (${psNames.join(', ')}). Jangan dicampur dalam 1 tong induk pekat! Pisahkan Induk A (Ca) & Induk B (P/S), lalu gabungkan di tangki kocor berisi air bersih.`;
+            }
+
+            const airBersihL = vTangki - chosenTakeL;
+            const tanamanPerTangki = vTangki / literPerTanaman;
+            const fullTanksPerBatch = Math.floor(tanksPerBatch);
+            const remAirBatch = airPerBatch - (fullTanksPerBatch * vTangki);
+            const hasPartial = remAirBatch > 0.05 && remAirBatch < (vTangki - 0.05);
+
+            txt += `MODE B: LARUTAN INDUK ADAPTIF\n${phaseTxt} (SLOT ${activeSlot + 1})\n`;
+            txt += `Tong Maks: ${vTongMax} L → Diisi: ${Number(chosenTongFillL.toFixed(2))} L | Dibuat: ${batches}x Racikan (Batch)\n`;
+            txt += `Kepekatan: ${kepekatan.toFixed(1)} gr/L\n`;
+            txt += `--------------------------\n`;
+            txt += `1. BUAT PER 1x RACIKAN INDUK (${Number(chosenTongFillL.toFixed(2))} L AIR):\n`;
+            items.forEach(it => {
+                const grBatch = (it.g / 1000) * pupukPerBatch;
+                txt += `   - ${it.n}: ${Number(grBatch.toFixed(1))} gr\n`;
+            });
+            txt += `   Total per batch: ${Number(pupukPerBatch.toFixed(1))} gr (untuk ${Number(tanksPerBatch.toFixed(1))} tangki)\n`;
+
+            if (fullTanksPerBatch > 0) {
+                txt += `--------------------------\n`;
+                txt += `2. TAKARAN KE TANGKI KOCOR (${vTangki} L — ${fullTanksPerBatch}x/batch):\n`;
+                txt += `   🧪 Larutan Induk: ${Number(chosenTakeL.toFixed(2))} L (${Math.round(chosenTakeL * 1000).toLocaleString('id-ID')} ml)\n`;
+                txt += `   💧 Air Bersih   : ${Number(airBersihL.toFixed(2))} L\n`;
+                txt += `   ✅ Cukup ±${Number(tanamanPerTangki.toFixed(1))} tanaman/tangki`;
+            }
+
+            if (hasPartial) {
+                const indukSisaL = (chosenTongFillL / airPerBatch) * remAirBatch;
+                const airSisaL = remAirBatch - indukSisaL;
+                const tnmSisa = remAirBatch / literPerTanaman;
+                txt += `\n--------------------------\n`;
+                txt += `3. TANGKI TERAKHIR / SISA (${Number(remAirBatch.toFixed(2))} L — ±${Number(tnmSisa.toFixed(1))} Tnm):\n`;
+                txt += `   🧪 Larutan Induk: ${Number(indukSisaL.toFixed(2))} L (${Math.round(indukSisaL * 1000).toLocaleString('id-ID')} ml)\n`;
+                txt += `   💧 Air Bersih   : ${Number(airSisaL.toFixed(2))} L`;
+            }
+
+            if (batches > 1) {
+                txt += `\n--------------------------\n🔄 Ulangi langkah 1 & 2 sebanyak ${batches}x batch untuk seluruh lahan.`;
+            }
+        }
+
+        rep.innerText = txt;
+        rep.style.display = 'block';
+        subtleNote.innerText = `Urutan: isi ½ wadah air bersih → tuang larutan induk/pupuk → aduk rata → penuhi air hingga ${activeVesselSize} L.`;
+        subtleNote.style.display = 'block';
+    }
+
+    /* EXPORT GAMBAR LENGKAP 1-2-3 DALAM 1 FILE */
+    function exportCompleteReportImage() {
+        if (!checkHtml2Canvas()) return;
+        const data = computeMixingData();
+        if (Math.abs(1000 - data.totalW) >= 0.1 || data.totalW <= 0) {
+            alert('Lengkapi dulu racikan di Tab 1. FORMULA hingga pas 1000g.');
+            return;
+        }
+
+        const wrap = document.getElementById('fullReportWrap');
+        wrap.innerHTML = '';
+
+        const phase = slots[activeSlot].phase;
+        const phaseTxt = phase && phaseMeta[phase] ? phaseMeta[phase].label : 'FASE: -';
+        const phaseColor = phase === 'veg' ? '#16a34a' : (phase === 'trans' ? '#d97706' : (phase === 'gen' ? '#dc2626' : '#475569'));
+
+        // Header
+        const head = document.createElement('div');
+        head.style.cssText = 'text-align:center; border-bottom:2px solid #e2e8f0; padding-bottom:10px; margin-bottom:12px;';
+        head.innerHTML = `
+            <div style="font-size:17px; font-weight:900; color:#0f172a;">ACUAN LENGKAP RACIKAN &amp; APLIKASI</div>
+            <div style="font-size:11px; color:#64748b; margin-top:2px;">ClipSmart Digital Agriculture • ${new Date().toLocaleString('id-ID')}</div>
+            <div style="margin-top:8px; display:inline-block; padding:5px 14px; border-radius:20px; background:${phaseColor}; color:#fff; font-weight:900; font-size:12px;">
+                ${phaseTxt} (SLOT ${activeSlot + 1})
+            </div>
+        `;
+        wrap.appendChild(head);
+
+        // Bagian 1: Formula & Grade NPK
+        const sec1 = document.createElement('div');
+        sec1.className = 'full-sec-card';
+        const npkRatio = data.sums.slice(0, 3).map((v, i) => `${labels[i]} ${(v / data.totalW * 100).toFixed(1)}%`).join(' | ');
+        let rowsHtml = '';
+        data.items.forEach(it => {
+            rowsHtml += `<tr><td>${escapeHtml(it.n)}</td><td>${Number(it.g).toFixed(1)}g</td><td>${(it.g / 10).toFixed(1)}%</td></tr>`;
+        });
+        let haraHtml = '';
+        data.sums.forEach((v, i) => {
+            if (v > 0) haraHtml += `<span style="display:inline-block; margin-right:8px;"><strong>${labels[i]}:</strong> ${(v / data.totalW * 100).toFixed(2)}%</span>`;
+        });
+        sec1.innerHTML = `
+            <div class="full-sec-title">1. Komposisi Racikan (1000g) &amp; Grade Hara</div>
+            <table style="font-size:11.5px; margin-bottom:8px;">
+                <thead><tr><th>Pupuk</th><th>Berat</th><th>%</th></tr></thead>
+                <tbody>${rowsHtml}</tbody>
+            </table>
+            <div style="background:#fffbeb; border:1px solid #f59e0b; border-radius:6px; padding:7px 9px; font-size:11.5px; font-weight:800; color:#92400e;">
+                Rasio NPK: ${npkRatio}
+            </div>
+            <div style="font-size:10.5px; color:#334155; margin-top:6px; line-height:1.5;">${haraHtml}</div>
+        `;
+        wrap.appendChild(sec1);
+
+        // Bagian 2: Kebutuhan Total & Biaya Lahan
+        const sec2 = document.createElement('div');
+        sec2.className = 'full-sec-card';
+        if (data.hasFieldData) {
+            const f = (data.t * data.d) / 1000;
+            const totalAirL = (data.t * data.vAir) / 1000;
+            let totalBiaya = 0;
+            let biayaLines = '';
+            data.items.forEach(it => {
+                const dbMatch = defaultData.find(dItem => dItem.n.toLowerCase() === it.n.toLowerCase());
+                const harga = getStoredPrice(it.n, dbMatch ? dbMatch.harga : 0);
+                const bth = Math.round(it.g * f);
+                const rp = Math.round((bth / 1000) * harga);
+                totalBiaya += rp;
+                biayaLines += `<div>• ${escapeHtml(it.n)}: <strong>${bth.toLocaleString('id-ID')} gr</strong> (Rp ${rp.toLocaleString('id-ID')})</div>`;
+            });
+            const hGram = totalBiaya / (data.t * data.d);
+            const hTanaman = totalBiaya / data.t;
+            sec2.innerHTML = `
+                <div class="full-sec-title">2. Kebutuhan Lahan &amp; Biaya Riel</div>
+                <div style="font-size:11.5px; color:#1e293b; line-height:1.55;">
+                    <div><strong>Populasi:</strong> ${data.t.toLocaleString('id-ID')} Tanaman | <strong>Dosis:</strong> ${data.d} gr/Tnm | <strong>Air:</strong> ${data.vAir} ml/Tnm</div>
+                    <div><strong>Total Pupuk:</strong> ${(data.t * data.d).toLocaleString('id-ID')} gr (${((data.t * data.d)/1000).toFixed(2)} kg) | <strong>Total Air:</strong> ${totalAirL.toLocaleString('id-ID', { maximumFractionDigits: 2 })} Liter</div>
+                    <div style="margin:6px 0; padding-left:4px; border-left:2px solid #cbd5e1;">${biayaLines}</div>
+                    <div style="background:#f0fdf4; border:1px solid #16a34a; border-radius:6px; padding:7px 9px; font-weight:800; color:#15803d;">
+                        Total Biaya: Rp ${totalBiaya.toLocaleString('id-ID')} • Rp ${hGram.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/gr • Rp ${Math.round(hTanaman).toLocaleString('id-ID')}/tanaman
+                    </div>
+                </div>
+            `;
+        } else {
+            sec2.innerHTML = `
+                <div class="full-sec-title">2. Kebutuhan Lahan &amp; Biaya</div>
+                <div style="font-size:11px; color:#64748b;">Data Total Tanaman &amp; Dosis belum diisi (menggunakan Mode Cepat per Tangki).</div>
+            `;
+        }
+        wrap.appendChild(sec2);
+
+        // Bagian 3: Panduan Pencampuran
+        renderMixing();
+        const mixReportEl = document.getElementById('mixReport');
+        if (mixReportEl.style.display === 'none') {
+            alert(document.getElementById('mixGuardText').innerText || 'Lengkapi data pencampuran terlebih dahulu.');
+            return;
+        }
+        const mixText = mixReportEl.innerText;
+        const warnText = document.getElementById('mixWarningCa').style.display !== 'none' ? document.getElementById('mixWarningCa').innerText : '';
+        const noteText = document.getElementById('mixSubtleNote').innerText;
+        const sec3 = document.createElement('div');
+        sec3.className = 'full-sec-card';
+        sec3.innerHTML = `
+            <div class="full-sec-title">3. Panduan Pencampuran &amp; Kocor</div>
+            ${warnText ? `<div style="background:#fef2f2; border:1px solid #dc2626; color:#b91c1c; padding:7px; border-radius:6px; font-size:10.5px; font-weight:bold; margin-bottom:7px;">${escapeHtml(warnText)}</div>` : ''}
+            <pre style="margin:0; font-family:monospace; font-size:11px; white-space:pre-wrap; color:#0f172a; line-height:1.5;">${escapeHtml(mixText)}</pre>
+            <div style="margin-top:6px; font-size:10px; color:#64748b;">${escapeHtml(noteText)}</div>
+        `;
+        wrap.appendChild(sec3);
+
+        setTimeout(() => {
+            html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2.5, useCORS: true }).then(canvas => {
+                downloadCanvas(canvas, `Acuan_Lengkap_Slot${activeSlot + 1}_Clipsmart.png`);
+            });
+        }, 300);
+    }
+
+    /* EXPORT GAMBAR & EXCEL LAINNYA */
+    function checkHtml2Canvas() {
+        if (typeof html2canvas === 'undefined') {
+            alert('Fitur simpan gambar membutuhkan library html2canvas (sedang offline atau gagal dimuat). Gunakan fitur Salin Teks atau Export Excel.');
+            return false;
+        }
+        return true;
+    }
+
+    function takeScreenshot() {
+        if (!checkHtml2Canvas()) return;
+        const area = document.getElementById('captureArea');
+        const items = document.querySelectorAll('.input-item');
+        document.getElementById('timeText').innerText = new Date().toLocaleString('id-ID');
+
+        items.forEach(item => { if ((parseFloat(item.querySelector('.berat-in').value) || 0) <= 0) item.classList.add('hide-row'); });
+        document.body.classList.add('printing');
+        window.scrollTo(0, 0);
+        setTimeout(() => {
+            html2canvas(area, { backgroundColor: '#ffffff', scale: 3, width: 480, windowWidth: 480, logging: false, useCORS: true }).then(canvas => {
+                downloadCanvas(canvas, `Laporan-Racikan-Slot${activeSlot + 1}-ClipSmart.png`);
+                document.body.classList.remove('printing');
+                items.forEach(item => item.classList.remove('hide-row'));
+            });
+        }, 400);
+    }
+
+    function simpan() {
+        if (!checkHtml2Canvas()) return;
+        const target = document.getElementById('ss-area');
+        const rows = document.querySelectorAll('#rows .row');
+        rows.forEach(r => { if ((parseFloat(r.querySelector('.g').value) || 0) <= 0) r.classList.add('hide-row'); });
+        target.classList.add('printing2');
+        setTimeout(() => {
+            html2canvas(target, { backgroundColor: '#ffffff', scale: 3, scrollY: -window.scrollY, useCORS: true }).then(canvas => {
+                downloadCanvas(canvas, `Laporan_Biaya_Slot${activeSlot + 1}_Clipsmart.png`);
+                target.classList.remove('printing2');
+                rows.forEach(r => r.classList.remove('hide-row'));
+            });
+        }, 400);
+    }
+
+    function saveMixImage() {
+        if (!checkHtml2Canvas()) return;
+        const target = document.getElementById('mix-ss-area');
+        target.classList.add('printing2');
+        setTimeout(() => {
+            html2canvas(target, { backgroundColor: '#ffffff', scale: 3, scrollY: -window.scrollY, useCORS: true }).then(canvas => {
+                downloadCanvas(canvas, `Laporan_Pencampuran_Slot${activeSlot + 1}_Clipsmart.png`);
+                target.classList.remove('printing2');
+            });
+        }, 400);
+    }
+
+    function getAllPupukDefs() {
+        const defs = [];
+        document.querySelectorAll('.input-item').forEach(row => {
+            const n = row.querySelector('.p-name').value;
+            const h = row.querySelector('.hara-editor input').value.split(',').map(v => parseFloat(v) || 0);
+            defs.push({ n, h });
+        });
+        return defs;
+    }
+
+    function computeSlotSummary(slot, defs) {
+        let totalW = 0;
+        const sums = [0, 0, 0, 0, 0, 0, 0, 0];
+        const items = [];
+        defs.forEach(def => {
+            const w = parseFloat((slot.weights || {})[def.n]) || 0;
+            if (w > 0) {
+                totalW += w;
+                def.h.forEach((v, i) => { if (sums[i] !== undefined) sums[i] += (w * v / 100); });
+                items.push({ n: def.n, w, pct: (w / 10).toFixed(1) });
+            }
+        });
+        return { totalW, sums, items };
+    }
+
+    function exportAllSlotsImage() {
+        if (!checkHtml2Canvas()) return;
+        const defs = getAllPupukDefs();
+        const wrap = document.getElementById('multiCaptureWrap');
+        wrap.innerHTML = '';
+
+        const header = document.createElement('div');
+        header.style.cssText = 'text-align:center; margin-bottom:14px; border-bottom:2px solid #e2e8f0; padding-bottom:10px;';
+        header.innerHTML = `<div style="color:#d97706; font-weight:900; font-size:17px;">RINGKASAN 3 RACIKAN CLIPSMART</div><div style="font-size:11px; color:#64748b;">${new Date().toLocaleString('id-ID')}</div>`;
+        wrap.appendChild(header);
+
+        let filledCount = 0;
+        slots.forEach((slot, idx) => {
+            const { totalW, sums, items } = computeSlotSummary(slot, defs);
+            if (totalW <= 0) return;
+            filledCount++;
+
+            const card = document.createElement('div');
+            card.className = 'multi-slot-card';
+            const pMeta = slot.phase && phaseMeta[slot.phase] ? phaseMeta[slot.phase].label : 'FASE: -';
+
+            const titleEl = document.createElement('div');
+            titleEl.style.cssText = 'font-weight:900; font-size:13px; color:#15803d; margin-bottom:6px;';
+            titleEl.textContent = `RACIKAN ${idx + 1} — ${pMeta} (${Number(totalW.toFixed(1))}g)`;
+            card.appendChild(titleEl);
+
+            const tbl = document.createElement('table');
+            tbl.style.fontSize = '11.5px';
+            items.forEach(it => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = '<td></td><td></td><td></td>';
+                tr.children[0].textContent = it.n;
+                tr.children[1].textContent = Number(it.w.toFixed(2)) + 'g';
+                tr.children[2].textContent = it.pct + '%';
+                tbl.appendChild(tr);
+            });
+            card.appendChild(tbl);
+
+            const gradeLine = document.createElement('div');
+            gradeLine.style.cssText = 'margin-top:8px; font-size:11px; color:#b45309; font-weight:bold;';
+            const npk = sums.slice(0, 3).map((v, i) => `${labels[i]}: ${(v / totalW * 100).toFixed(1)}%`).join(' | ');
+            gradeLine.textContent = 'Grade NPK: ' + npk;
+            card.appendChild(gradeLine);
+
+            wrap.appendChild(card);
+        });
+
+        if (filledCount === 0) {
+            alert('Belum ada racikan yang terisi di Slot 1–3.');
+            return;
+        }
+
+        setTimeout(() => {
+            html2canvas(wrap, { backgroundColor: '#ffffff', scale: 2.5, useCORS: true }).then(canvas => {
+                downloadCanvas(canvas, 'Ringkasan_3_Racikan_Clipsmart.png');
+            });
+        }, 300);
+    }
+
+    function escapeHtml(str) {
+        return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function exportAllSlotsExcel() {
+        const defs = getAllPupukDefs();
+        let html = '<html><head><meta charset="UTF-8"></head><body>';
+        html += '<h2>Laporan Racikan Pupuk Clipsmart</h2>';
+        let filledCount = 0;
+
+        slots.forEach((slot, idx) => {
+            const { totalW, sums, items } = computeSlotSummary(slot, defs);
+            if (totalW <= 0) return;
+            filledCount++;
+
+            const pLabel = slot.phase && phaseMeta[slot.phase] ? phaseMeta[slot.phase].label : 'FASE: -';
+            html += `<h3>Slot ${idx + 1} (${escapeHtml(pLabel)}) - Total: ${Number(totalW.toFixed(2))} g</h3>`;
+            html += '<table border="1" cellspacing="0" cellpadding="4"><tr><th>Pupuk</th><th>Berat (g)</th><th>Persentase (%)</th></tr>';
+            items.forEach(it => {
+                html += `<tr><td>${escapeHtml(it.n)}</td><td>${Number(it.w.toFixed(2))}</td><td>${it.pct}%</td></tr>`;
+            });
+            html += '</table><br>';
+
+            html += '<table border="1" cellspacing="0" cellpadding="4"><tr><th>Hara</th><th>Kadar (%)</th><th>Berat (g)</th></tr>';
+            sums.forEach((v, i) => {
+                const p = totalW > 0 ? (v / totalW * 100).toFixed(2) : '0.00';
+                html += `<tr><td>${labels[i]}</td><td>${p}%</td><td>${v.toFixed(2)}</td></tr>`;
+            });
+            html += '</table><br><hr>';
+        });
+
+        if (filledCount === 0) {
+            alert('Belum ada racikan yang terisi di Slot 1–3.');
+            return;
+        }
+        html += '</body></html>';
+
+        const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'Racikan_Pupuk_Clipsmart.xls';
+        link.click();
+        URL.revokeObjectURL(url);
+    }
+
+    function downloadCanvas(canvas, filename) {
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+    }
+
+    function copyReportText(elementId) {
+        const el = document.getElementById(elementId);
+        if (!el || el.style.display === 'none') {
+            alert('Belum ada laporan untuk disalin.');
+            return;
+        }
+        const text = el.innerText;
+        if (!text) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text)
+                .then(() => alert('Teks Laporan Berhasil Disalin!'))
+                .catch(() => fallbackCopyText(text));
+        } else {
+            fallbackCopyText(text);
+        }
+    }
+
+    function fallbackCopyText(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+            document.execCommand('copy');
+            alert('Teks Laporan Berhasil Disalin!');
+        } catch (e) {
+            alert('Gagal menyalin otomatis. Silakan salin manual dari kotak laporan.');
+        }
+        document.body.removeChild(ta);
+    }
+</script>
+</body>
+</html>

@@ -25,6 +25,7 @@ const LABEL_JENIS: Record<string, string> = {
   pupuk_daun: "Pupuk daun",
   kocor: "Kocor / fertigasi",
   semprot: "Semprot",
+  penaburan: "Penaburan",
   penyiraman: "Penyiraman",
   pemangkasan: "Pemangkasan",
   penyiangan: "Penyiangan",
@@ -203,7 +204,7 @@ Deno.serve(async (req: Request) => {
         pekerjaIds.length
           ? supabase.from("absensi").select("kegiatan, jumlah_hari, upah").in("pekerja_id", pekerjaIds).gte("tanggal", dari).lte("tanggal", sampai)
           : Promise.resolve({ data: [] as any[] }),
-        supabase.from("pengeluaran").select("tanggal, kategori, barang_jasa, total").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai),
+        supabase.from("pengeluaran").select("tanggal, kategori, barang_jasa, kegiatan, total").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai),
       ]);
       const perKeg = new Map<string, { upah: number; hari: number }>();
       for (const a of abs ?? []) {
@@ -223,6 +224,17 @@ Deno.serve(async (req: Request) => {
       baris.push("", `Pengeluaran lain: ${formatRp(totKeluar)}`);
       for (const [k, v] of [...perKat.entries()].sort((a, b) => b[1] - a[1])) {
         baris.push(`• ${k}: ${formatRp(v)}`);
+      }
+      const perKegiatan = new Map<string, number>();
+      for (const k of keluar ?? []) {
+        if (!k.kegiatan) continue;
+        perKegiatan.set(k.kegiatan, (perKegiatan.get(k.kegiatan) ?? 0) + Number(k.total));
+      }
+      if (perKegiatan.size > 0) {
+        baris.push("", "Biaya operasional per kegiatan:");
+        for (const [k, v] of [...perKegiatan.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)) {
+          baris.push(`• ${k}: ${formatRp(v)}`);
+        }
       }
     } else if (jenis === "kas") {
       const [{ data: akun }, { data: km }, { data: kk }] = await Promise.all([
