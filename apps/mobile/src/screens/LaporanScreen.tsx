@@ -70,7 +70,13 @@ interface SiklusRingkas {
   target_omzet: number | null;
 }
 
-export default function LaporanScreen({ onBack }: { onBack: () => void }) {
+export default function LaporanScreen({
+  onBack,
+  onBukaBiayaBerjalan,
+}: {
+  onBack: () => void;
+  onBukaBiayaBerjalan?: () => void;
+}) {
   const [loading, setLoading] = useState(true);
   const [siklus, setSiklus] = useState<SiklusRingkas | null>(null);
   const [jenis, setJenis] = useState<JenisLaporan>("aktivitas");
@@ -764,6 +770,17 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
         <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
       </TouchableOpacity>
       <Text style={styles.sectionTitle}>Laporan</Text>
+      {onBukaBiayaBerjalan ? (
+        <TouchableOpacity
+          style={[styles.card, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
+          onPress={onBukaBiayaBerjalan}
+        >
+          <Text style={[styles.label, { color: "#1B5E20" }]}>📊 Biaya Berjalan & Konversi ke kg →</Text>
+          <Text style={styles.muted}>
+            Rincian biaya siklus berjalan, konversi rupiah ke kg cabai, dan riwayat pengeluaran.
+          </Text>
+        </TouchableOpacity>
+      ) : null}
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color="#1B5E20" />

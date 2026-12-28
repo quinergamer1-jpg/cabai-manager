@@ -35,11 +35,15 @@ export default function BerandaScreen({
   onCatat,
   onBukaPetak,
   onBukaModal,
+  onBukaSimulasi,
+  onBukaBiayaBerjalan,
   siklusId,
 }: {
   onCatat: () => void;
   onBukaPetak: () => void;
   onBukaModal: () => void;
+  onBukaSimulasi: () => void;
+  onBukaBiayaBerjalan: () => void;
   siklusId: string | null;
 }) {
   const [loading, setLoading] = useState(true);
@@ -319,8 +323,8 @@ export default function BerandaScreen({
         </Text>
       </View>
       {data.proyeksi ? (
-        <View style={styles.card}>
-          <Text style={styles.label}>Proyeksi berjalan (estimasi)</Text>
+        <TouchableOpacity style={styles.card} onPress={onBukaBiayaBerjalan} activeOpacity={0.7}>
+          <Text style={styles.label}>Proyeksi berjalan (estimasi) — ketuk untuk detail biaya →</Text>
           <Text style={styles.muted}>
             Omzet: {formatRupiah(data.proyeksi.omzet)} ({data.proyeksi.kgPanen} kg)
             {data.targetKg && data.targetKg > 0
@@ -338,8 +342,18 @@ export default function BerandaScreen({
           <Text style={styles.valueBig}>
             Estimasi laba {formatRupiah(data.proyeksi.labaEstimasi)} · ROI {data.proyeksi.roiPersen}%
           </Text>
-        </View>
+        </TouchableOpacity>
       ) : null}
+      <TouchableOpacity
+        style={[styles.card, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
+        onPress={onBukaSimulasi}
+        activeOpacity={0.7}
+      >
+        <Text style={[styles.label, { color: "#4A148C" }]}>🧮 Simulasi Panen</Text>
+        <Text style={styles.muted}>
+          What-if harga jual, kg per petikan & jumlah pekerja — lihat laba & titik impas.
+        </Text>
+      </TouchableOpacity>
       <View style={styles.card}>
         <Text style={styles.label}>Petikan terakhir</Text>
         {data.petikanTerakhir ? (

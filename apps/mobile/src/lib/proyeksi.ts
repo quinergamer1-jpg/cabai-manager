@@ -20,6 +20,8 @@ export interface ProyeksiBerjalan {
   biayaProdukTerpakai: number;
   /** Estimasi nilai persediaan = total beli − terpakai (FIFO). */
   nilaiStokEstimasi: number;
+  /** Rincian nilai terpakai per produk (FIFO) untuk analisa konversi kg. */
+  produkTerpakai: { produk_id: string; qtyTerpakai: number; nilaiTerpakai: number }[];
   biayaTotal: number;
   labaEstimasi: number;
 }
@@ -42,7 +44,11 @@ interface AppRow {
 export function hitungBiayaProdukFifo(
   beli: BeliRow[],
   app: AppRow[],
-): { terpakai: number; totalBeli: number } {
+): {
+  terpakai: number;
+  totalBeli: number;
+  perProduk: { produk_id: string; qtyTerpakai: number; nilaiTerpakai: number }[];
+} {
   const totalBeli = beli.reduce((a, b) => a + Number(b.total ?? 0), 0);
 
   // Lot per produk, urut tanggal beli (FIFO).
@@ -65,6 +71,13 @@ export function hitungBiayaProdukFifo(
   }
 
   let terpakai = 0;
+  const perProdukMap = new Map<string, { qtyTerpakai: number; nilaiTerpakai: number }>();
+  const tambahTerpakai = (produkId: string, qty: number, nilai: number) => {
+    const cur = perProdukMap.get(produkId) ?? { qtyTerpakai: 0, nilaiTerpakai: 0 };
+    cur.qtyTerpakai += qty;
+    cur.nilaiTerpakai += nilai;
+    perProdukMap.set(produkId, cur);
+  };
   const appUrut = [...app].sort(
     (a, b) =>
       a.tanggal.localeCompare(b.tanggal) ||
@@ -80,16 +93,29 @@ export function hitungBiayaProdukFifo(
       if (lot.sisa <= 0) continue;
       const ambil = Math.min(lot.sisa, sisaPakai);
       terpakai += ambil * lot.hargaSatuan;
+      tambahTerpakai(a.produk_id, ambil, ambil * lot.hargaSatuan);
       lot.sisa -= ambil;
       sisaPakai -= ambil;
     }
     // Pemakaian melebihi stok tercatat: fallback harga rata-rata produk.
     if (sisaPakai > 0) {
       const avg = avgMap.get(a.produk_id);
-      if (avg && avg.qty > 0) terpakai += sisaPakai * (avg.nilai / avg.qty);
+      if (avg && avg.qty > 0) {
+        const nilai = sisaPakai * (avg.nilai / avg.qty);
+        terpakai += nilai;
+        tambahTerpakai(a.produk_id, sisaPakai, nilai);
+      }
     }
   }
-  return { terpakai: Math.round(terpakai), totalBeli };
+  return {
+    terpakai: Math.round(terpakai),
+    totalBeli,
+    perProduk: [...perProdukMap.entries()].map(([produk_id, v]) => ({
+      produk_id,
+      qtyTerpakai: v.qtyTerpakai,
+      nilaiTerpakai: Math.round(v.nilaiTerpakai),
+    })),
+  };
 }
 
 /**
@@ -147,7 +173,8 @@ export async function hitungProyeksiBerjalan(
   const utangPembelian = utangRows.filter((u: any) => u.jenis === "pembelian").reduce((a, u: any) => a + sisaUtang(u), 0);
   const utangBelum = utangRows.filter((u: any) => u.jenis !== "pembelian").reduce((a, u: any) => a + sisaUtang(u), 0);
 
-  const { terpakai: biayaProdukTerpakai, totalBeli: totalBeliProduk } = hitungBiayaProdukFifo(
+  const { terpakai: biayaProdukTerpakai, totalBeli: totalBeliProduk, perProduk: produkTerpakai } =
+    hitungBiayaProdukFifo(
     (beli.data ?? []) as BeliRow[],
     (app.data ?? []) as AppRow[],
   );
@@ -169,6 +196,7 @@ export async function hitungProyeksiBerjalan(
     totalBeliProduk,
     biayaProdukTerpakai,
     nilaiStokEstimasi: Math.max(0, totalBeliProduk - biayaProdukTerpakai),
+    produkTerpakai,
     biayaTotal,
     labaEstimasi: omzet - biayaTotal,
   };

@@ -25,6 +25,8 @@ import AkunDanaScreen from "./src/screens/AkunDanaScreen";
 import PenutupanBayarScreen from "./src/screens/PenutupanBayarScreen";
 import KinerjaScreen from "./src/screens/KinerjaScreen";
 import LaporanScreen from "./src/screens/LaporanScreen";
+import SimulasiScreen from "./src/screens/SimulasiScreen";
+import BiayaBerjalanScreen from "./src/screens/BiayaBerjalanScreen";
 import { PengingatBell } from "./src/components/PengingatBell";
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
@@ -34,7 +36,7 @@ export default function App() {
   const [memuatSesi, setMemuatSesi] = useState(true);
   const [tab, setTab] = useState<TabKey>("beranda");
   const [subLainnya, setSubLainnya] = useState<
-    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik" | "akun_dana" | "penutupan_bayar" | "kinerja" | "laporan"
+    null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik" | "akun_dana" | "penutupan_bayar" | "kinerja" | "laporan" | "simulasi" | "biaya_berjalan"
   >(null);
   const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
   const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
@@ -272,6 +274,14 @@ export default function App() {
               setSubLainnya("petak");
             }}
             onBukaModal={() => setTab("modal")}
+            onBukaSimulasi={() => {
+              setTab("lainnya");
+              setSubLainnya("simulasi");
+            }}
+            onBukaBiayaBerjalan={() => {
+              setTab("lainnya");
+              setSubLainnya("biaya_berjalan");
+            }}
             siklusId={selectedSiklusId}
           />
         )}
@@ -343,7 +353,18 @@ export default function App() {
         )}
 
         {tab === "lainnya" && subLainnya === "laporan" && (
-          <LaporanScreen onBack={() => setSubLainnya(null)} />
+          <LaporanScreen
+            onBack={() => setSubLainnya(null)}
+            onBukaBiayaBerjalan={() => setSubLainnya("biaya_berjalan")}
+          />
+        )}
+
+        {tab === "lainnya" && subLainnya === "simulasi" && (
+          <SimulasiScreen onBack={() => setSubLainnya(null)} />
+        )}
+
+        {tab === "lainnya" && subLainnya === "biaya_berjalan" && (
+          <BiayaBerjalanScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === null && (
@@ -392,6 +413,18 @@ export default function App() {
               onPress={() => setSubLainnya("laporan")}
             >
               <Text style={[styles.menuCardText, { color: "#263238" }]}>Laporan (PDF & Telegram)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
+              onPress={() => setSubLainnya("biaya_berjalan")}
+            >
+              <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Biaya Berjalan & Konversi kg</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
+              onPress={() => setSubLainnya("simulasi")}
+            >
+              <Text style={[styles.menuCardText, { color: "#4A148C" }]}>Simulasi Panen</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
