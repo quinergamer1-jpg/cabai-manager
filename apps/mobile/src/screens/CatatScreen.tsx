@@ -2672,6 +2672,8 @@ export default function CatatScreen({
         jenis={jenisAktivitasLahan}
         petakList={petakList}
         pekerjaList={pekerjaList}
+        produkList={produkList}
+        stokMap={stokMap}
         onClose={() => setMode(null)}
         onSaved={muatData}
         cuacaTerakhir={cuacaTerakhir}

@@ -56,6 +56,8 @@ interface Props {
   jenis: JenisAktivitasLahan;
   petakList: Array<{ id: string; nama: string }>;
   pekerjaList: Array<{ id: string; nama: string; upah_default?: number }>;
+  produkList?: Array<{ id: string; nama: string; satuan_default: string; jenis: string }>;
+  stokMap?: Record<string, number>;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
   cuacaTerakhir?: CuacaTerakhirInfo | null;
@@ -69,6 +71,8 @@ export function FormAktivitasLahanModal({
   jenis,
   petakList,
   pekerjaList,
+  produkList = [],
+  stokMap = {},
   onClose,
   onSaved,
   cuacaTerakhir = null,
@@ -85,6 +89,9 @@ export function FormAktivitasLahanModal({
   const [volumeAir, setVolumeAir] = useState("");
   const [jumlah, setJumlah] = useState("");
   const [varietas, setVarietas] = useState("");
+  const [cariProduk, setCariProduk] = useState("");
+  const [herbiId, setHerbiId] = useState("");
+  const [herbiDosis, setHerbiDosis] = useState("");
   const [saving, setSaving] = useState(false);
 
   const label = LABEL_JENIS[jenis];
@@ -105,6 +112,15 @@ export function FormAktivitasLahanModal({
   const perluVolume = jenis === "penyiraman" || jenis === "pembersihan";
   const perluVarietas = jenis === "penanaman";
   const tampilJumlahOpsional = jenis === "pascapanen";
+  const bisaHerbisida = jenis === "pembersihan";
+  const pakaiHerbisida = bisaHerbisida && herbiId !== "";
+
+  const produkTerfilter = useMemo(() => {
+    const q = cariProduk.trim().toLowerCase();
+    const list = produkList.filter((p) => p.jenis === "semprot" || p.jenis === "lain");
+    if (!q) return list;
+    return list.filter((p) => p.nama.toLowerCase().includes(q));
+  }, [produkList, cariProduk]);
 
   const pekerjaTerfilter = useMemo(() => {
     const q = cariPekerja.trim().toLowerCase();
@@ -136,6 +152,32 @@ export function FormAktivitasLahanModal({
     }
     const jml = jumlah.trim() ? Number(jumlah.replace(/\D/g, "")) : 0;
     const volAir = volumeAir.trim() ? Number(volumeAir.replace(/\D/g, "")) : null;
+    const herbi = pakaiHerbisida ? produkList.find((p) => p.id === herbiId) ?? null : null;
+    const herbiDosisNum = herbiDosis.trim() ? Number(herbiDosis.replace(",", ".")) : 0;
+    let jumlahHabisHerbi = 0;
+    if (pakaiHerbisida) {
+      if (!herbi) {
+        Alert.alert("Validasi", "Produk herbisida tidak ditemukan.");
+        return;
+      }
+      if (!Number.isFinite(herbiDosisNum) || herbiDosisNum <= 0) {
+        Alert.alert("Validasi", "Dosis herbisida per liter wajib diisi (> 0).");
+        return;
+      }
+      if (volAir == null || volAir <= 0) {
+        Alert.alert("Validasi", "Volume larutan (liter) wajib diisi untuk herbisida.");
+        return;
+      }
+      jumlahHabisHerbi = Number((volAir * herbiDosisNum).toFixed(3));
+      const stok = stokMap[herbi.id] ?? 0;
+      if (jumlahHabisHerbi > stok) {
+        Alert.alert(
+          "Stok Kurang",
+          `${herbi.nama}: butuh ${jumlahHabisHerbi} ${herbi.satuan_default}, sisa stok hanya ${stok} ${herbi.satuan_default}.`,
+        );
+        return;
+      }
+    }
     if (perluJumlah && jml <= 0) {
       Alert.alert("Validasi", `Jumlah ${jenis === "penanaman" ? "bibit" : "tanaman"} wajib diisi.`);
       return;
@@ -155,6 +197,9 @@ export function FormAktivitasLahanModal({
         keterangan.trim(),
         perluVarietas && varietas.trim() ? `Varietas: ${varietas.trim()}` : "",
         perluJumlah || tampilJumlahOpsional ? `Jumlah: ${jml}` : "",
+        herbi
+          ? `Herbisida: ${herbi.nama} ${herbiDosisNum} per L × ${volAir}L = ${jumlahHabisHerbi} ${herbi.satuan_default}`
+          : "",
       ].filter(Boolean);
 
       const { error: errApp } = await supabase.from("aplikasi").insert({
@@ -163,13 +208,13 @@ export function FormAktivitasLahanModal({
         tanggal,
         jenis,
         petak_id: petakId,
-        produk_id: null,
-        dosis: null,
-        satuan_dosis: null,
+        produk_id: herbi?.id ?? null,
+        dosis: herbi ? herbiDosisNum : null,
+        satuan_dosis: herbi ? "per L" : null,
         waktu: waktu.trim() ? `${waktu.trim()}:00` : null,
         pekerja_ids: pekerjaIds,
         volume_air_liter: perluVolume ? volAir : null,
-        jumlah_habis: perluJumlah || tampilJumlahOpsional ? jml : 0,
+        jumlah_habis: herbi ? jumlahHabisHerbi : perluJumlah || tampilJumlahOpsional ? jml : 0,
         cuaca: cuaca,
         catatan: catatanParts.join(" · ") || null,
         created_by: penggunaId,
@@ -206,6 +251,9 @@ export function FormAktivitasLahanModal({
       setVolumeAir("");
       setJumlah("");
       setVarietas("");
+      setCariProduk("");
+      setHerbiId("");
+      setHerbiDosis("");
       onClose();
       await onSaved();
     } catch (e) {
@@ -281,7 +329,7 @@ export function FormAktivitasLahanModal({
             {perluVolume ? (
               <>
                 <Text style={styles.label}>
-                  {jenis === "pembersihan" ? "Volume larutan herbisida (liter, opsional)" : "Volume air (liter)"}
+                  {jenis === "pembersihan" ? "Volume larutan (liter)" : "Volume air (liter)"}
                 </Text>
                 <TextInput
                   style={styles.input}
@@ -290,6 +338,59 @@ export function FormAktivitasLahanModal({
                   placeholder="Contoh: 200"
                   keyboardType="numeric"
                 />
+                {jenis === "pembersihan" ? (
+                  <Text style={styles.muted}>
+                    Isi jika memakai herbisida; kosongkan untuk pembersihan manual.
+                  </Text>
+                ) : null}
+              </>
+            ) : null}
+            {bisaHerbisida ? (
+              <>
+                <Text style={styles.label}>Produk herbisida (opsional)</Text>
+                {produkList.length > 4 ? (
+                  <TextInput
+                    style={styles.input}
+                    value={cariProduk}
+                    onChangeText={setCariProduk}
+                    placeholder="Cari nama produk..."
+                  />
+                ) : null}
+                <ScrollView style={{ maxHeight: 120 }} nestedScrollEnabled>
+                  <View style={styles.chipRow}>
+                    {produkTerfilter.map((p) => (
+                      <TouchableOpacity
+                        key={p.id}
+                        style={[styles.chip, herbiId === p.id && styles.chipActive]}
+                        onPress={() => setHerbiId(herbiId === p.id ? "" : p.id)}
+                      >
+                        <Text style={[styles.chipText, herbiId === p.id && styles.chipTextActive]}>
+                          {p.nama}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                    {produkTerfilter.length === 0 ? (
+                      <Text style={styles.muted}>
+                        Tidak ada produk semprot/lain — daftarkan dulu di menu Beli.
+                      </Text>
+                    ) : null}
+                  </View>
+                </ScrollView>
+                {pakaiHerbisida ? (
+                  <>
+                    <Text style={styles.label}>
+                      Dosis per liter — sisa stok: {stokMap[herbiId] ?? 0}{" "}
+                      {produkList.find((p) => p.id === herbiId)?.satuan_default ?? ""}
+                    </Text>
+                    <TextInput
+                      style={styles.input}
+                      value={herbiDosis}
+                      onChangeText={setHerbiDosis}
+                      placeholder="Contoh: 2 (ml atau gr per liter)"
+                      keyboardType="decimal-pad"
+                    />
+                  </>
+                ) : null}
               </>
             ) : null}
             {perluJumlah || tampilJumlahOpsional ? (
