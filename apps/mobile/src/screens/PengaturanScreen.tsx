@@ -27,6 +27,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
   const [jadwalSemprotNutrisi, setJadwalSemprotNutrisi] = useState("10");
   const [jadwalPupukSusulan, setJadwalPupukSusulan] = useState("7");
   const [jadwalPetik, setJadwalPetik] = useState("5");
+  const [jadwalPenyiraman, setJadwalPenyiraman] = useState("");
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -40,8 +41,9 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         jadwal_semprot_nutrisi_hari: number | null;
         jadwal_pupuk_susulan_hari: number | null;
         jadwal_petik_hari: number;
+        jadwal_penyiraman_hari: number | null;
       }>(
-        "id, pct_cadangan, batas_cadangan, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari",
+        "id, pct_cadangan, batas_cadangan, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari, jadwal_penyiraman_hari",
       );
       if (s) {
         setSiklusId(s.id);
@@ -52,6 +54,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         setJadwalSemprotNutrisi(s.jadwal_semprot_nutrisi_hari ? String(s.jadwal_semprot_nutrisi_hari) : "10");
         setJadwalPupukSusulan(s.jadwal_pupuk_susulan_hari ? String(s.jadwal_pupuk_susulan_hari) : "7");
         setJadwalPetik(String(s.jadwal_petik_hari ?? 5));
+        setJadwalPenyiraman(s.jadwal_penyiraman_hari ? String(s.jadwal_penyiraman_hari) : "");
       }
     } catch (e) {
       setFeedback({ jenis: "gagal", pesan: `Gagal memuat pengaturan: ${getErrMsg(e, "Terjadi kesalahan.")}` });
@@ -79,7 +82,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
     }
     konfirmasiSimpan(
       "Simpan Pengaturan Siklus",
-      `Dana cadangan: ${pct}% (maks ${formatRupiah(batas)})\nJadwal: kocor ${jadwalKocor || "7"}h · semprot darurat ${jadwalSemprotDarurat || "3"}h · semprot nutrisi ${jadwalSemprotNutrisi || "10"}h · pupuk susulan ${jadwalPupukSusulan || "7"}h · panen ${intervalPetik}h`,
+      `Dana cadangan: ${pct}% (maks ${formatRupiah(batas)})\nJadwal: kocor ${jadwalKocor || "7"}h · semprot darurat ${jadwalSemprotDarurat || "3"}h · semprot nutrisi ${jadwalSemprotNutrisi || "10"}h · pupuk susulan ${jadwalPupukSusulan || "7"}h · panen ${intervalPetik}h${jadwalPenyiraman ? ` · siram ${jadwalPenyiraman}h` : ""}`,
       async () => {
         setSaving(true);
         setFeedback(null);
@@ -94,6 +97,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           jadwal_semprot_nutrisi_hari: Number(jadwalSemprotNutrisi) > 0 ? Number(jadwalSemprotNutrisi) : null,
           jadwal_pupuk_susulan_hari: Number(jadwalPupukSusulan) > 0 ? Number(jadwalPupukSusulan) : null,
           jadwal_petik_hari: intervalPetik,
+          jadwal_penyiraman_hari: Number(jadwalPenyiraman) > 0 ? Number(jadwalPenyiraman) : null,
         })
         .eq("id", siklusId);
       if (error) throw error;
@@ -226,6 +230,23 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
           />
           <Text style={styles.muted}>
             Setiap {jadwalPetik || "5"} hari (default: 5). Pengingat mulai setelah petikan pertama tercatat.
+          </Text>
+
+          <Text style={styles.label}>Penyiraman / Irigasi (hari, opsional)</Text>
+          <TextInput
+            style={styles.input}
+            value={jadwalPenyiraman}
+            onChangeText={(value) => {
+              setJadwalPenyiraman(value.replace(/\D/g, ""));
+              setFeedback(null);
+            }}
+            keyboardType="numeric"
+            placeholder="Kosongkan untuk nonaktif"
+          />
+          <Text style={styles.muted}>
+            {jadwalPenyiraman
+              ? `Setiap ${jadwalPenyiraman} hari — diingat bila sudah lewat jadwal.`
+              : "Nonaktif. Isi jumlah hari untuk mengaktifkan pengingat penyiraman."}
           </Text>
 
           <TouchableOpacity

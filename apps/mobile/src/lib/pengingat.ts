@@ -2,7 +2,7 @@
 // Logika pengingat aktivitas lapangan berbasis jadwal & aktivitas terakhir.
 
 export interface PengingatItem {
-  jenis: "kocor" | "semprot_darurat" | "semprot_nutrisi" | "pupuk_susulan" | "dana_investor";
+  jenis: "kocor" | "semprot_darurat" | "semprot_nutrisi" | "pupuk_susulan" | "penyiraman" | "dana_investor";
   pesan: string;
   tanggalTarget: string;
   sudahDilakukan: boolean;
@@ -23,6 +23,7 @@ export interface JadwalPengingat {
   semprotDarurat?: number | null;
   semprotNutrisi?: number | null;
   pupukSusulan?: number | null;
+  penyiraman?: number | null;
 }
 
 export interface AktivitasTerakhir {
@@ -39,6 +40,7 @@ const SARAN_PER_JENIS: Record<string, string> = {
   semprot_darurat: "Cek pengamatan hama/penyakit terakhir. Semprot sesuai gejala, lalu catat gejala & hasilnya.",
   semprot_nutrisi: "Semprot nutrisi sesuai takaran produk. Catat cuaca dan kondisi tanaman.",
   pupuk_susulan: "Cek stok pupuk susulan & takaran. Catat jumlah yang dipakai per petak.",
+  penyiraman: "Siram sesuai kebutuhan tanaman & cuaca. Catat volume air per petak.",
 };
 
 export function hitungPengingatCerdas(params: {
@@ -62,11 +64,16 @@ export function hitungPengingatCerdas(params: {
     { jenis: "semprot_darurat", kunci: "semprotDarurat", label: "⚠️ Semprot Darurat" },
     { jenis: "semprot_nutrisi", kunci: "semprotNutrisi", label: "🌿 Semprot Nutrisi" },
     { jenis: "pupuk_susulan", kunci: "pupukSusulan", label: "💊 Pupuk Susulan" },
+    // Penyiraman opt-in: hanya diingat bila interval diatur (>0), tanpa default.
+    { jenis: "penyiraman", kunci: "penyiraman", label: "💧 Penyiraman" },
   ];
 
   for (const item of jenisList) {
     const interval = Number(jadwal?.[item.kunci]) > 0 ? Number(jadwal?.[item.kunci]) : null;
-    const jadwalHari = interval ?? JADWAL_DEFAULT[item.kunci as keyof typeof JADWAL_DEFAULT];
+    const defaultHari = JADWAL_DEFAULT[item.kunci as keyof typeof JADWAL_DEFAULT];
+    // Aktivitas tanpa default (mis. penyiraman) nonaktif bila interval kosong.
+    if (interval == null && defaultHari == null) continue;
+    const jadwalHari = interval ?? defaultHari;
     const jenisAktivitas = (j: string) =>
       j === "semprot_darurat" || j === "semprot_nutrisi" ? "semprot" : j;
     const aktivitasTerakhir = aplikasiList.find((a) => jenisAktivitas(a.jenis) === jenisAktivitas(item.jenis));

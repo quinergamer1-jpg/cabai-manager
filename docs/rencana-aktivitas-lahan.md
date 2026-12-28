@@ -111,6 +111,8 @@ File: `supabase/migrations/0031_aktivitas_lahan_lengkap.sql`
 - [x] Laporan Aktivitas: kolom Operator kini nama pekerja (`pekerja_ids`), fallback `operator_id`; tanggal menampilkan jam
 - [x] Grade petikan ditambah SD & SP (DEFAULT_GRADES)
 - [x] Proyeksi biaya berjalan kini memasukkan **biaya produk terpakai** (estimasi: rata-rata harga beli × jumlah aplikasi), memo total dibeli/estimasi sisa stok/utang pembelian — konsisten di PDF, investor-view, dan Telegram. Utang jenis `pembelian` tidak dihitung dobel.
+- [x] Migrasi 0035: `siklus.jadwal_penyiraman_hari` — jadwal irigasi opt-in (tanpa default); pengingat di PengingatBell, badge kartu Penyiraman di Catat, field di Pengaturan, cek di Beranda
+- [x] Fix: BerandaScreen memakai `.is("deleted_at")` pada `aplikasi` (tabel tanpa kolom itu) → query error & pengingat jadwal Beranda selalu kosong; filter dihapus
 
 ## Belum dikerjakan / catatan
 

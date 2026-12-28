@@ -97,12 +97,11 @@ export default function BerandaScreen({
             .from("aplikasi")
             .select("jenis, tanggal")
             .eq("siklus_id", s.id)
-            .is("deleted_at", null)
             .order("tanggal", { ascending: false })
             .limit(30),
           supabase
             .from("siklus")
-            .select("jadwal_kocor_hari, jadwal_pupuk_susulan_hari, jadwal_semprot_nutrisi_hari, jadwal_semprot_darurat_hari")
+            .select("jadwal_kocor_hari, jadwal_pupuk_susulan_hari, jadwal_semprot_nutrisi_hari, jadwal_semprot_darurat_hari, jadwal_penyiraman_hari")
             .eq("id", s.id)
             .limit(1),
         ]);
@@ -149,6 +148,7 @@ export default function BerandaScreen({
       cekJadwal("Kocor", "kocor", j?.jadwal_kocor_hari);
       cekJadwal("Pupuk susulan", "pupuk_susulan", j?.jadwal_pupuk_susulan_hari);
       cekJadwal("Semprot", "semprot", j?.jadwal_semprot_nutrisi_hari);
+      cekJadwal("Penyiraman", "penyiraman", j?.jadwal_penyiraman_hari);
 
       setPengingatJadwal(pengingatList);
 

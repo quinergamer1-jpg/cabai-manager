@@ -40,7 +40,7 @@ export function PengingatBell({
     try {
       const { data: s } = await supabase
         .from("siklus")
-        .select("id, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari")
+        .select("id, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_penyiraman_hari")
         .eq("id", siklusId)
         .is("ditutup_at", null)
         .limit(1);
@@ -88,6 +88,7 @@ export function PengingatBell({
           semprotDarurat: sik.jadwal_semprot_darurat_hari,
           semprotNutrisi: sik.jadwal_semprot_nutrisi_hari,
           pupukSusulan: sik.jadwal_pupuk_susulan_hari,
+          penyiraman: sik.jadwal_penyiraman_hari,
         },
       });
       setPengingat(daftar);

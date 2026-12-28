@@ -163,7 +163,8 @@ export default function CatatScreen({
     semprotNutrisi: number | null;
     pupukSusulan: number | null;
     petik: number | null;
-  }>({ kocor: null, semprotNutrisi: null, pupukSusulan: null, petik: 5 });
+    penyiraman: number | null;
+  }>({ kocor: null, semprotNutrisi: null, pupukSusulan: null, petik: 5, penyiraman: null });
   const [terakhirApp, setTerakhirApp] = useState<Record<string, string>>({});
 
   const [mode, setMode] = useState<ModeForm>(null);
@@ -326,9 +327,10 @@ export default function CatatScreen({
         jadwal_semprot_nutrisi_hari: number | null;
         jadwal_pupuk_susulan_hari: number | null;
         jadwal_petik_hari: number;
+        jadwal_penyiraman_hari: number | null;
       } | null = null;
       const KOL_SIKLUS_JADWAL =
-        "id, nama, tanggal_mulai, jadwal_kocor_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari";
+        "id, nama, tanggal_mulai, jadwal_kocor_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari, jadwal_penyiraman_hari";
       if (siklusIdProp) {
         const { data: siklusList } = await supabase
           .from("siklus")
@@ -347,6 +349,7 @@ export default function CatatScreen({
           jadwal_semprot_nutrisi_hari: number | null;
           jadwal_pupuk_susulan_hari: number | null;
           jadwal_petik_hari: number;
+          jadwal_penyiraman_hari: number | null;
         }>(KOL_SIKLUS_JADWAL);
       }
       const aktifId = aktif?.id ?? null;
@@ -359,6 +362,7 @@ export default function CatatScreen({
         semprotNutrisi: aktif?.jadwal_semprot_nutrisi_hari ?? null,
         pupukSusulan: aktif?.jadwal_pupuk_susulan_hari ?? null,
         petik: aktif?.jadwal_petik_hari ?? 5,
+        penyiraman: aktif?.jadwal_penyiraman_hari ?? null,
       });
 
       const { data: prodData, error: errP } = await supabase
@@ -522,6 +526,7 @@ export default function CatatScreen({
     cekJadwal("semprot", "semprot", jadwal.semprotNutrisi);
     cekJadwal("kocor", "kocor", jadwal.kocor);
     cekJadwal("pupuk", "pupuk_susulan", jadwal.pupukSusulan);
+    cekJadwal("penyiraman", "penyiraman", jadwal.penyiraman);
     const badgePetik = hitungBadgePanen(
       petikanList[0]?.tanggal ?? null,
       jadwal.petik,
@@ -2085,6 +2090,11 @@ export default function CatatScreen({
           >
             <Text style={[styles.menuCardText, { color: a.warna, fontSize: 14 }]}>{a.label}</Text>
             <Text style={[styles.muted, { fontSize: 11, marginTop: 2 }]}>{a.desc}</Text>
+            {badgeMenu[a.key] ? (
+              <View style={styles.badgeKetinggalan}>
+                <Text style={styles.badgeKetinggalanText}>{badgeMenu[a.key]}</Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
         ))}
       </View>
