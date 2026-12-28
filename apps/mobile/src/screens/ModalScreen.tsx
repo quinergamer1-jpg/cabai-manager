@@ -699,10 +699,17 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               : ""}
           </Text>
           <Text style={styles.muted}>
-            Biaya berjalan: {formatRupiah(estimasiProyeksi.biayaTotal)} (op{" "}
-            {formatRupiah(estimasiProyeksi.biayaOperasional)} + produk terpakai{" "}
-            {formatRupiah(estimasiProyeksi.biayaProdukTerpakai)})
+            Biaya berjalan: {formatRupiah(estimasiProyeksi.biayaTotal)} = op{" "}
+            {formatRupiah(estimasiProyeksi.biayaOperasional)} + upah belum{" "}
+            {formatRupiah(estimasiProyeksi.upahBelum)} + utang belum{" "}
+            {formatRupiah(estimasiProyeksi.utangBelum)} + produk terpakai{" "}
+            {formatRupiah(estimasiProyeksi.biayaProdukTerpakai)}
           </Text>
+          {estimasiProyeksi.upahBelum > 0 || estimasiProyeksi.utangBelum > 0 ? (
+            <Text style={[styles.muted, { fontSize: 12, color: "#E65100" }]}>
+              Ada upah/utang belum tercatat — rinciannya di menu Lainnya → Biaya Berjalan.
+            </Text>
+          ) : null}
           {estimasiProyeksi.totalBeliProduk > 0 ? (
             <Text style={[styles.muted, { fontSize: 12 }]}>
               Produk: beli {formatRupiah(estimasiProyeksi.totalBeliProduk)} · sisa stok

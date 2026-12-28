@@ -332,8 +332,10 @@ export default function BerandaScreen({
               : ""}
           </Text>
           <Text style={styles.muted}>
-            Biaya berjalan: {formatRupiah(data.proyeksi.biayaTotal)} — op{" "}
-            {formatRupiah(data.proyeksi.biayaOperasional)} + produk terpakai{" "}
+            Biaya berjalan: {formatRupiah(data.proyeksi.biayaTotal)} = op{" "}
+            {formatRupiah(data.proyeksi.biayaOperasional)} + upah belum{" "}
+            {formatRupiah(data.proyeksi.upahBelum)} + utang belum{" "}
+            {formatRupiah(data.proyeksi.utangBelum)} + produk{" "}
             {formatRupiah(data.proyeksi.biayaProdukTerpakai)}
             {data.proyeksi.totalBeliProduk > 0
               ? ` (beli ${formatRupiah(data.proyeksi.totalBeliProduk)}, sisa stok ±${formatRupiah(data.proyeksi.nilaiStokEstimasi)})`
