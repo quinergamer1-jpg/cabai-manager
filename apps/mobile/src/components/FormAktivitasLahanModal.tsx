@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Modal,
@@ -27,6 +27,13 @@ const LABEL_JENIS: Record<JenisAktivitasLahan, string> = {
 
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
 
+interface CuacaTerakhirInfo {
+  tanggal: string;
+  cuaca: string | null;
+  curah_hujan_mm: number | null;
+  keterangan_cuaca: string | null;
+}
+
 interface Props {
   visible: boolean;
   siklusId: string;
@@ -35,6 +42,7 @@ interface Props {
   pekerjaList: Array<{ id: string; nama: string; upah_default?: number }>;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
+  cuacaTerakhir?: CuacaTerakhirInfo | null;
 }
 
 export function FormAktivitasLahanModal({
@@ -45,6 +53,7 @@ export function FormAktivitasLahanModal({
   pekerjaList,
   onClose,
   onSaved,
+  cuacaTerakhir = null,
 }: Props) {
   const [petakId, setPetakId] = useState<string | null>(null); // null = Semua Petak
   const [pekerjaIds, setPekerjaIds] = useState<string[]>([]);
@@ -57,6 +66,18 @@ export function FormAktivitasLahanModal({
   const [saving, setSaving] = useState(false);
 
   const label = LABEL_JENIS[jenis];
+
+  // Sinkron cuaca dari pengamatan cuaca terakhir (bila ada)
+  useEffect(() => {
+    if (!visible) return;
+    if (!cuacaTerakhir) return;
+    const c = cuacaTerakhir.cuaca;
+    if (c === "cerah" || c === "mendung" || c === "hujan" || c === "angin_kencang") {
+      setCuaca(c);
+    } else if (cuacaTerakhir.curah_hujan_mm != null && cuacaTerakhir.curah_hujan_mm > 0) {
+      setCuaca("hujan");
+    }
+  }, [visible, cuacaTerakhir]);
   const perluJumlah = jenis === "pemangkasan" || jenis === "penanaman";
   const perluVolume = jenis === "penyiraman";
   const perluVarietas = jenis === "penanaman";
@@ -259,7 +280,14 @@ export function FormAktivitasLahanModal({
                 />
               </>
             ) : null}
-            <Text style={styles.label}>Cuaca saat aktivitas (opsional)</Text>
+            <Text style={styles.label}>Cuaca saat aktivitas</Text>
+            {cuacaTerakhir ? (
+              <Text style={styles.muted}>
+                Mengikuti pengamatan cuaca {cuacaTerakhir.tanggal}
+                {cuacaTerakhir.curah_hujan_mm != null ? ` · ${cuacaTerakhir.curah_hujan_mm} mm` : ""}
+                {cuacaTerakhir.cuaca ? ` · ${cuacaTerakhir.cuaca.replace("_", " ")}` : ""}
+              </Text>
+            ) : null}
             <View style={styles.chipRow}>
               {(["cerah", "mendung", "hujan", "angin_kencang"] as Cuaca[]).map((c) => (
                 <TouchableOpacity

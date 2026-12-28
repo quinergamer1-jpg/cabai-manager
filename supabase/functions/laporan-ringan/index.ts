@@ -22,7 +22,8 @@ function formatRp(n: number): string {
 const LABEL_JENIS: Record<string, string> = {
   pupuk_dasar: "Pupuk dasar",
   pupuk_susulan: "Pupuk susulan",
-  kocor: "Kocor",
+  pupuk_daun: "Pupuk daun",
+  kocor: "Kocor / fertigasi",
   semprot: "Semprot",
   penyiraman: "Penyiraman",
   pemangkasan: "Pemangkasan",
@@ -327,7 +328,7 @@ Deno.serve(async (req: Request) => {
     } else if (jenis === "cuaca") {
       const [{ data: petak }, { data: obs }] = await Promise.all([
         supabase.from("petak").select("id, nama").eq("siklus_id", siklusId),
-        supabase.from("pengamatan").select("tanggal, petak_id, curah_hujan_mm, tindakan, keterangan_cuaca").eq("siklus_id", siklusId).eq("jenis", "cuaca").gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("pengamatan").select("tanggal, petak_id, cuaca, curah_hujan_mm, tindakan, keterangan_cuaca").eq("siklus_id", siklusId).eq("jenis", "cuaca").gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
       ]);
       const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
       const rows = obs ?? [];
@@ -345,7 +346,7 @@ Deno.serve(async (req: Request) => {
       baris.push(`Rentetan kemarau terpanjang: ${kemarauMax} hari`);
       baris.push("", "*Catatan terakhir:*" );
       for (const o of rows.slice(-10).reverse()) {
-        baris.push(`• ${o.tanggal} ${o.petak_id ? pMap.get(o.petak_id) ?? "" : "Umum"} — ${o.keterangan_cuaca ?? o.tindakan ?? "-"}${o.curah_hujan_mm != null ? ` · ${o.curah_hujan_mm} mm` : ""}`);
+        baris.push(`• ${o.tanggal} ${o.petak_id ? pMap.get(o.petak_id) ?? "" : "Umum"} — ${o.cuaca ? `${o.cuaca.replace("_", " ")} · ` : ""}${o.keterangan_cuaca ?? o.tindakan ?? "-"}${o.curah_hujan_mm != null ? ` · ${o.curah_hujan_mm} mm` : ""}`);
       }
     } else if (jenis === "lahan") {
       // Lintas siklus: ringkas per siklus (petak dirinci di PDF)

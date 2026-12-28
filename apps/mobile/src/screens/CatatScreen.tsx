@@ -35,8 +35,15 @@ import {
 import { FormBeliModal } from "../components/FormBeliModal";
 import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
 
-type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran" | "aktivitas_lahan";
-type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
+type ModeForm = null | "beli" | "aplikasi" | "pilih_aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran" | "aktivitas_lahan";
+type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun";
+
+interface CuacaTerakhir {
+  tanggal: string;
+  cuaca: string | null;
+  curah_hujan_mm: number | null;
+  keterangan_cuaca: string | null;
+}
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
 
 const PILIHAN_SATUAN = ["ml", "liter", "gr", "kg", "botol", "pcs"] as const;
@@ -266,6 +273,8 @@ export default function CatatScreen({
   const [obsTindakan, setObsTindakan] = useState("");
   const [obsJumlahMati, setObsJumlahMati] = useState("");
   const [obsBukti, setObsBukti] = useState("");
+  const [obsCuaca, setObsCuaca] = useState<"cerah" | "mendung" | "hujan" | "angin_kencang" | null>(null);
+  const [cuacaTerakhir, setCuacaTerakhir] = useState<CuacaTerakhir | null>(null);
 
   // Form Pengeluaran Operasional (olah lahan, sewa mesin, dll.)
   const [keluarKategori, setKeluarKategori] = useState<
@@ -354,7 +363,7 @@ export default function CatatScreen({
 
       if (!aktifId) return;
 
-      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData }, { data: pekData }, { data: appSemua }] =
+      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData }, { data: pekData }, { data: appSemua }, { data: cuacaData }] =
         await Promise.all([
           supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", aktifId),
           supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
@@ -388,6 +397,13 @@ export default function CatatScreen({
             .select("jenis, tanggal")
             .eq("siklus_id", aktifId)
             .order("tanggal", { ascending: false }),
+          supabase
+            .from("pengamatan")
+            .select("tanggal, cuaca, curah_hujan_mm, keterangan_cuaca")
+            .eq("siklus_id", aktifId)
+            .eq("jenis", "cuaca")
+            .order("tanggal", { ascending: false })
+            .limit(1),
         ]);
 
       const masukMap: Record<string, number> = {};
@@ -444,6 +460,19 @@ export default function CatatScreen({
         if (!terakhir[a.jenis]) terakhir[a.jenis] = a.tanggal;
       }
       setTerakhirApp(terakhir);
+      const cuacaRow = cuacaData?.[0] as
+        | { tanggal: string; cuaca: string | null; curah_hujan_mm: number | null; keterangan_cuaca: string | null }
+        | undefined;
+      setCuacaTerakhir(
+        cuacaRow
+          ? {
+              tanggal: cuacaRow.tanggal,
+              cuaca: cuacaRow.cuaca,
+              curah_hujan_mm: cuacaRow.curah_hujan_mm != null ? Number(cuacaRow.curah_hujan_mm) : null,
+              keterangan_cuaca: cuacaRow.keterangan_cuaca,
+            }
+          : null,
+      );
       setPetakList(ptkData ?? []);
       setPekerjaList(
         (pekData ?? []).map((p: any) => ({
@@ -1553,6 +1582,7 @@ export default function CatatScreen({
         jenis: obsJenis,
         tingkat: obsJenis === "cuaca" ? null : obsTingkat,
         tindakan: obsJenis === "cuaca" ? obsKeteranganCuaca.trim() || null : obsTindakan.trim() || null,
+        cuaca: obsJenis === "cuaca" ? obsCuaca : null,
         curah_hujan_mm:
           obsJenis === "cuaca" && obsCurahHujan.trim()
             ? Number(obsCurahHujan.replace(",", "."))
@@ -1573,6 +1603,7 @@ export default function CatatScreen({
       setObsBukti("");
       setObsCurahHujan("");
       setObsKeteranganCuaca("");
+      setObsCuaca(null);
       setObsPetakId(null);
       setMode(null);
       await muatData();
@@ -1930,50 +1961,19 @@ export default function CatatScreen({
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
           onPress={() =>
             bukaDenganCekPetak(() => {
-              setJenisAplikasi("semprot");
-              if (produkList[0]) setAppProdukId(produkList[0].id);
-              setMode("aplikasi");
+              setMode("pilih_aplikasi");
             })
           }
         >
-          <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Semprot</Text>
-          {badgeMenu.semprot ? (
+          <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Pupuk & Semprot</Text>
+          <Text style={[styles.muted, { fontSize: 11, marginTop: 2 }]}>
+            Dasar · Susulan · Daun · Kocor · Semprot
+          </Text>
+          {Math.max(badgeMenu.semprot ?? 0, badgeMenu.kocor ?? 0, badgeMenu.pupuk ?? 0) > 0 ? (
             <View style={styles.badgeKetinggalan}>
-              <Text style={styles.badgeKetinggalanText}>{badgeMenu.semprot}</Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#00695C", backgroundColor: "#E0F2F1" }]}
-          onPress={() =>
-            bukaDenganCekPetak(() => {
-              setJenisAplikasi("kocor");
-              if (produkList[0]) setAppProdukId(produkList[0].id);
-              setMode("aplikasi");
-            })
-          }
-        >
-          <Text style={[styles.menuCardText, { color: "#004D40" }]}>Kocor</Text>
-          {badgeMenu.kocor ? (
-            <View style={styles.badgeKetinggalan}>
-              <Text style={styles.badgeKetinggalanText}>{badgeMenu.kocor}</Text>
-            </View>
-          ) : null}
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#33691E", backgroundColor: "#F1F8E9" }]}
-          onPress={() =>
-            bukaDenganCekPetak(() => {
-              setJenisAplikasi("pupuk_susulan");
-              if (produkList[0]) setAppProdukId(produkList[0].id);
-              setMode("aplikasi");
-            })
-          }
-        >
-          <Text style={[styles.menuCardText, { color: "#33691E" }]}>Pupuk</Text>
-          {badgeMenu.pupuk ? (
-            <View style={styles.badgeKetinggalan}>
-              <Text style={styles.badgeKetinggalanText}>{badgeMenu.pupuk}</Text>
+              <Text style={styles.badgeKetinggalanText}>
+                {Math.max(badgeMenu.semprot ?? 0, badgeMenu.kocor ?? 0, badgeMenu.pupuk ?? 0)}
+              </Text>
             </View>
           ) : null}
         </TouchableOpacity>
@@ -2619,6 +2619,7 @@ export default function CatatScreen({
         onClose={() => setMode(null)}
         onBukaBeli={() => setMode("beli")}
         onSaved={muatData}
+        cuacaTerakhir={cuacaTerakhir}
       />
 
       <FormAktivitasLahanModal
@@ -2629,7 +2630,46 @@ export default function CatatScreen({
         pekerjaList={pekerjaList}
         onClose={() => setMode(null)}
         onSaved={muatData}
+        cuacaTerakhir={cuacaTerakhir}
       />
+
+      {/* Pilih jenis aplikasi: pupuk dasar/susulan/daun, kocor/fertigasi, semprot */}
+      <Modal visible={mode === "pilih_aplikasi"} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Pilih Jenis Aplikasi</Text>
+            <Text style={styles.muted}>
+              Pupuk ke tanah/akar, kocor fertigasi, atau semprot ke tajuk.
+            </Text>
+            {(
+              [
+                { key: "pupuk_dasar", label: "Pupuk Dasar", desc: "Pupuk dasar saat tanam (NPK, ZA, kandang)", warna: "#33691E" },
+                { key: "pupuk_susulan", label: "Pupuk Susulan", desc: "Pupuk susulan berkala (NPK, KNO3, urea)", warna: "#558B2F" },
+                { key: "pupuk_daun", label: "Pupuk Daun", desc: "Pupuk foliar disemprot ke daun", warna: "#7CB342" },
+                { key: "kocor", label: "Kocor / Fertigasi", desc: "Kocor larut ke akar / fertigasi (pupuk atau obat)", warna: "#00695C" },
+                { key: "semprot", label: "Semprot", desc: "Semprot pestisida / fungisida / nutrisi ke tajuk", warna: "#2E7D32" },
+              ] as const
+            ).map((o) => (
+              <TouchableOpacity
+                key={o.key}
+                style={[styles.card, { borderLeftWidth: 5, borderLeftColor: o.warna }]}
+                onPress={() => {
+                  setJenisAplikasi(o.key);
+                  setMode("aplikasi");
+                }}
+              >
+                <Text style={[styles.value, { color: o.warna }]}>{o.label}</Text>
+                <Text style={styles.muted}>{o.desc}</Text>
+              </TouchableOpacity>
+            ))}
+            <View style={styles.rowBtns}>
+              <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Modal Aplikasi Lama (dinonaktifkan, diganti FormAktivitasModal di atas) */}
       <Modal visible={false} animationType="slide" transparent>
@@ -3525,6 +3565,27 @@ export default function CatatScreen({
             </View>
             {obsJenis === "cuaca" ? (
               <>
+                <Text style={styles.label}>Kondisi cuaca</Text>
+                <View style={styles.chipRow}>
+                  {(
+                    [
+                      { key: "cerah", label: "Cerah" },
+                      { key: "mendung", label: "Mendung" },
+                      { key: "hujan", label: "Hujan" },
+                      { key: "angin_kencang", label: "Angin Kencang" },
+                    ] as const
+                  ).map((c) => (
+                    <TouchableOpacity
+                      key={c.key}
+                      style={[styles.chip, obsCuaca === c.key && styles.chipActive]}
+                      onPress={() => setObsCuaca(obsCuaca === c.key ? null : c.key)}
+                    >
+                      <Text style={[styles.chipText, obsCuaca === c.key && styles.chipTextActive]}>
+                        {c.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
                 <Text style={styles.label}>Curah hujan (mm, opsional — isi 0 bila tidak hujan)</Text>
                 <TextInput
                   style={styles.input}
@@ -3605,6 +3666,7 @@ export default function CatatScreen({
                       `Jenis: ${obsJenis}`,
                       ...(obsJenis === "cuaca"
                         ? [
+                            `Kondisi: ${obsCuaca ? obsCuaca.replace("_", " ") : "-"}`,
                             `Curah hujan: ${obsCurahHujan.trim() ? `${obsCurahHujan.trim()} mm` : "-"}`,
                             `Keterangan: ${obsKeteranganCuaca.trim() || "-"}`,
                           ]

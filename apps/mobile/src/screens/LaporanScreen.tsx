@@ -509,7 +509,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           namaPetakMap(),
           supabase
             .from("pengamatan")
-            .select("tanggal, petak_id, curah_hujan_mm, tindakan, keterangan_cuaca")
+            .select("tanggal, petak_id, cuaca, curah_hujan_mm, tindakan, keterangan_cuaca")
             .eq("siklus_id", siklus.id)
             .eq("jenis", "cuaca")
             .gte("tanggal", dari)
@@ -519,6 +519,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
         const rows = (obs ?? []).map((o: any) => ({
           tanggal: o.tanggal,
           petak: o.petak_id ? petakMap.get(o.petak_id) ?? "-" : "Umum",
+          kondisi: o.cuaca ?? null,
           keterangan: o.keterangan_cuaca ?? o.tindakan ?? "",
           curah: o.curah_hujan_mm != null ? Number(o.curah_hujan_mm) : null,
         }));

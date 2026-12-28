@@ -87,6 +87,12 @@ File: `supabase/migrations/0031_aktivitas_lahan_lengkap.sql`
 - [x] laporan-ringan: jenis cuaca + lahan + label aktivitas baru
 - [x] investor-view + InvestorViewScreen: varietas/target/fase di halaman investor
 - [x] Laporan Riwayat Lahan (lintas siklus, cocok by nama petak)
+- [x] Migrasi 0032: jenis `pupuk_daun` + kolom `pengamatan.cuaca` terstruktur
+- [x] Menu "Pupuk & Semprot" tunggal → pemilih jenis: Pupuk Dasar / Susulan / Daun / Kocor-Fertigasi / Semprot
+- [x] FormAktivitasModal: "Kegunaan" per jenis (pupuk=nutrisi tetap; kocor & semprot punya opsi sendiri), pekerja wajib, cuaca auto-isi dari pengamatan cuaca terakhir
+- [x] FormAktivitasLahanModal: cuaca auto-isi dari pengamatan cuaca terakhir
+- [x] Pengamatan cuaca: chip kondisi (cerah/mendung/hujan/angin kencang) → kolom `cuaca`; laporan cuaca menampilkan kolom Kondisi
+- [x] Label jenis diperbarui (kocor = "Kocor / fertigasi", pupuk_daun) di cetak.ts, laporan-ringan, LaporanScreen
 
 ## Belum dikerjakan / catatan
 

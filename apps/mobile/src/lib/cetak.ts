@@ -530,7 +530,8 @@ function kepalaLaporan(judul: string, sub: string): string {
 const LABEL_JENIS_APP: Record<string, string> = {
   pupuk_dasar: "Pupuk dasar",
   pupuk_susulan: "Pupuk susulan",
-  kocor: "Kocor",
+  pupuk_daun: "Pupuk daun",
+  kocor: "Kocor / fertigasi",
   semprot: "Semprot",
   penyiraman: "Penyiraman",
   pemangkasan: "Pemangkasan",
@@ -1086,6 +1087,7 @@ export function cetakLaporanCuaca(params: {
   baris: {
     tanggal: string;
     petak: string;
+    kondisi: string | null;
     keterangan: string;
     curah: number | null;
   }[];
@@ -1103,7 +1105,7 @@ export function cetakLaporanCuaca(params: {
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.petak}</td><td>${b.keterangan || "-"}</td>
+          <td>${b.tanggal}</td><td>${b.petak}</td><td>${b.kondisi ? b.kondisi.replace("_", " ") : "-"}</td><td>${b.keterangan || "-"}</td>
           <td style="text-align:right">${b.curah != null ? `${b.curah} mm` : "-"}</td>
         </tr>`,
     )
@@ -1119,8 +1121,8 @@ export function cetakLaporanCuaca(params: {
       <div>Klasifikasi periode: <strong>${a.klasifikasi}</strong></div>
     </div>
     <table>
-      <thead><tr><th>Tanggal</th><th>Petak</th><th>Keterangan</th><th>Curah Hujan</th></tr></thead>
-      <tbody>${rows || "<tr><td colspan='4'>Belum ada catatan cuaca.</td></tr>"}</tbody>
+      <thead><tr><th>Tanggal</th><th>Petak</th><th>Kondisi</th><th>Keterangan</th><th>Curah Hujan</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='5'>Belum ada catatan cuaca.</td></tr>"}</tbody>
     </table>
     <p style="font-size:12px;color:#666">Klasifikasi: Kemarau = tanpa hujan ≥14 hari · Curah rendah &lt;50 mm/minggu · Sedang 50–150 mm/minggu · Tinggi &gt;150 mm/minggu.</p>
     <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>

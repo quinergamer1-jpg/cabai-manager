@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Modal,
@@ -15,8 +15,31 @@ import { type AkunDana } from "../lib/akun";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
-type JenisAktivitas = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
+type JenisAktivitas = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun";
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
+
+export interface CuacaTerakhirInfo {
+  tanggal: string;
+  cuaca: string | null;
+  curah_hujan_mm: number | null;
+  keterangan_cuaca: string | null;
+}
+
+const LABEL_JENIS: Record<JenisAktivitas, string> = {
+  pupuk_dasar: "Pupuk Dasar",
+  pupuk_susulan: "Pupuk Susulan",
+  pupuk_daun: "Pupuk Daun",
+  kocor: "Kocor / Fertigasi",
+  semprot: "Semprot",
+};
+
+const OPSI_KEGUNAAN: Record<JenisAktivitas, string[] | null> = {
+  pupuk_dasar: null,
+  pupuk_susulan: null,
+  pupuk_daun: null,
+  kocor: ["Pupuk / Fertigasi (Nutrisi)", "Hama / Penyakit", "Pencegahan"],
+  semprot: ["Hama", "Penyakit", "Nutrisi Daun", "Pencegahan"],
+};
 type MetodeBayar = "tunai" | "transfer" | "cadangan" | "hutang";
 
 export interface FormAktivitasModalProps {
@@ -39,6 +62,7 @@ export interface FormAktivitasModalProps {
   onClose: () => void;
   onBukaBeli: () => void;
   onSaved: () => Promise<void> | void;
+  cuacaTerakhir?: CuacaTerakhirInfo | null;
 }
 
 interface MixItem {
@@ -86,16 +110,17 @@ export function FormAktivitasModal({
   onClose,
   onBukaBeli,
   onSaved,
+  cuacaTerakhir = null,
 }: FormAktivitasModalProps) {
   // Accordion state
   const [bukaLapangan, setBukaLapangan] = useState(true);
   const [bukaProduk, setBukaProduk] = useState(true);
-  const [bukaPekerja, setBukaPekerja] = useState(false);
+  const [bukaPekerja, setBukaPekerja] = useState(true);
   const [bukaBiaya, setBukaBiaya] = useState(false);
 
   // 1. Lapangan & Waktu
   const [petakIds, setPetakIds] = useState<string[]>([]);
-  const [tujuan, setTujuan] = useState<"nutrisi" | "hama_penyakit">("nutrisi");
+  const [kegunaan, setKegunaan] = useState<string | null>(null);
   const [cuaca, setCuaca] = useState<Cuaca>("cerah");
   const [catatan, setCatatan] = useState("");
 
@@ -127,6 +152,21 @@ export function FormAktivitasModal({
 
   const [saving, setSaving] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+
+  // Sinkron cuaca dari pengamatan cuaca terakhir (bila ada)
+  useEffect(() => {
+    if (!visible) return;
+    const opsiKegunaan = OPSI_KEGUNAAN[jenis];
+    setKegunaan(opsiKegunaan ? opsiKegunaan[0] : null);
+    if (cuacaTerakhir) {
+      const c = cuacaTerakhir.cuaca;
+      if (c === "cerah" || c === "mendung" || c === "hujan" || c === "angin_kencang") {
+        setCuaca(c);
+      } else if (cuacaTerakhir.curah_hujan_mm != null && cuacaTerakhir.curah_hujan_mm > 0) {
+        setCuaca("hujan");
+      }
+    }
+  }, [visible, jenis, cuacaTerakhir]);
 
   const rekeningList = useMemo(
     () =>
@@ -211,6 +251,14 @@ export function FormAktivitasModal({
       Alert.alert("Validasi", "Tambahkan minimal 1 produk ke daftar mix.");
       return;
     }
+    if (pekerjaIds.length === 0) {
+      Alert.alert("Validasi", "Pilih minimal 1 pekerja yang melakukan aktivitas ini.");
+      return;
+    }
+    if (OPSI_KEGUNAAN[jenis] && !kegunaan) {
+      Alert.alert("Validasi", "Pilih kegunaan aktivitas (hama/penyakit/nutrisi).");
+      return;
+    }
     setShowConfirm(true);
   }
 
@@ -220,7 +268,8 @@ export function FormAktivitasModal({
       const penggunaId = await getPenggunaId();
       const tanggal = todayIso();
       const petakTarget = petakIds.length > 0 ? petakIds : [null];
-      const ket = `[${tujuan === "nutrisi" ? "Nutrisi" : "Hama/Penyakit"}] ${volumeAir}L air${catatan.trim() ? ` · ${catatan.trim()}` : ""}`;
+      const ketLabel = kegunaan ?? (jenis.startsWith("pupuk") ? "Nutrisi" : "Aplikasi");
+      const ket = `[${ketLabel}] ${volumeAir}L air${catatan.trim() ? ` · ${catatan.trim()}` : ""}`;
 
       // 1. Insert aplikasi untuk tiap item mix
       const appRows = mixList.map((m) => ({
@@ -251,7 +300,7 @@ export function FormAktivitasModal({
             id: makeUuid(),
             pekerja_id: pid,
             tanggal,
-            kegiatan: `${jenis.replace("_", " ")} (${volumeAir}L)`,
+            kegiatan: `${LABEL_JENIS[jenis]} (${volumeAir}L)`,
             jumlah_hari: h > 0 ? h : 0.5,
             upah,
             status_bayar: metodePekerja === "hutang" ? "belum" : "lunas",
@@ -267,7 +316,7 @@ export function FormAktivitasModal({
             siklus_id: siklusId,
             tanggal,
             kategori: "tenaga_kerja",
-            barang_jasa: `Upah ${jenis} (${pekerjaIds.length} org, ${metodePekerja})`,
+            barang_jasa: `Upah ${LABEL_JENIS[jenis]} (${pekerjaIds.length} org, ${metodePekerja})`,
             total: totalUpahPekerja,
             sumber_dana: metodePekerja === "cadangan" ? "cadangan" : "kas",
             status_anggaran: "dalam_pagu",
@@ -290,7 +339,7 @@ export function FormAktivitasModal({
             siklus_id: siklusId,
             tanggal,
             kategori: "lain",
-            barang_jasa: `${p.nama} (${jenis}) [${p.metode.toUpperCase()}]`,
+            barang_jasa: `${p.nama} (${LABEL_JENIS[jenis]}) [${p.metode.toUpperCase()}]`,
             total: p.nilai,
             sumber_dana: p.metode === "cadangan" ? "cadangan" : "kas",
             status_anggaran: "dalam_pagu",
@@ -324,7 +373,7 @@ export function FormAktivitasModal({
           <View style={styles.headerRow}>
             <View>
               <Text style={styles.title}>
-                Catat {jenis.replace("_", " ").toUpperCase()}
+                Catat {LABEL_JENIS[jenis]}
               </Text>
               {hst !== null ? (
                 <Text style={styles.hstBadge}>{formatHst(hst)}</Text>
@@ -338,8 +387,8 @@ export function FormAktivitasModal({
           <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
             {/* 1. Lapangan & Waktu */}
             <CollapsibleHeader
-              judul="1. Lapangan, Tujuan & Cuaca"
-              ringkasan={`${petakIds.length} petak · ${cuaca} · ${tujuan === "nutrisi" ? "Nutrisi" : "Hama/Penyakit"}`}
+              judul="1. Lapangan, Kegunaan & Cuaca"
+              ringkasan={`${petakIds.length} petak · ${cuaca} · ${kegunaan ?? (jenis.startsWith("pupuk") ? "Nutrisi" : "-")}`}
               terbuka={bukaLapangan}
               onToggle={() => setBukaLapangan((v) => !v)}
             />
@@ -387,27 +436,44 @@ export function FormAktivitasModal({
                   })}
                 </View>
 
-                <Text style={styles.label}>Tujuan</Text>
-                <View style={styles.chipRow}>
-                  {(
-                    [
-                      { key: "nutrisi", label: "Nutrisi / Pencegahan" },
-                      { key: "hama_penyakit", label: "Hama / Penyakit" },
-                    ] as const
-                  ).map((t) => (
-                    <TouchableOpacity
-                      key={t.key}
-                      style={[styles.chip, tujuan === t.key && styles.chipActive]}
-                      onPress={() => setTujuan(t.key)}
-                    >
-                      <Text style={[styles.chipText, tujuan === t.key && styles.chipTextActive]}>
-                        {t.label}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                {OPSI_KEGUNAAN[jenis] ? (
+                  <>
+                    <Text style={styles.label}>Kegunaan</Text>
+                    <View style={styles.chipRow}>
+                      {OPSI_KEGUNAAN[jenis]!.map((k) => (
+                        <TouchableOpacity
+                          key={k}
+                          style={[styles.chip, kegunaan === k && styles.chipActive]}
+                          onPress={() => setKegunaan(k)}
+                        >
+                          <Text style={[styles.chipText, kegunaan === k && styles.chipTextActive]}>
+                            {k}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </>
+                ) : (
+                  <Text style={styles.accSub}>
+                    Kegunaan: Nutrisi (pupuk ke tanah/akar).
+                  </Text>
+                )}
 
                 <Text style={styles.label}>Cuaca</Text>
+                {cuacaTerakhir ? (
+                  <Text style={[styles.accSub, { marginBottom: 4 }]}>
+                    Mengikuti pengamatan cuaca {cuacaTerakhir.tanggal}
+                    {cuacaTerakhir.curah_hujan_mm != null
+                      ? ` · ${cuacaTerakhir.curah_hujan_mm} mm`
+                      : ""}
+                    {cuacaTerakhir.cuaca ? ` · ${cuacaTerakhir.cuaca.replace("_", " ")}` : ""}
+                    {" — ubah bila kondisi saat ini berbeda."}
+                  </Text>
+                ) : (
+                  <Text style={[styles.accSub, { marginBottom: 4 }]}>
+                    Belum ada pengamatan cuaca — catat dulu di menu Pengamatan agar laporan cuaca lengkap.
+                  </Text>
+                )}
                 <View style={styles.chipRow}>
                   {(["cerah", "mendung", "hujan", "angin_kencang"] as const).map((c) => (
                     <TouchableOpacity
@@ -764,7 +830,9 @@ export function FormAktivitasModal({
           <View style={styles.card}>
             <Text style={styles.title}>Konfirmasi Akhir (Double Check)</Text>
             <ScrollView style={{ maxHeight: 320 }}>
-              <Text style={styles.confirmItem}>• Tujuan: {tujuan === "nutrisi" ? "Nutrisi / Pencegahan" : "Hama / Penyakit"}</Text>
+              <Text style={styles.confirmItem}>
+                • Kegunaan: {kegunaan ?? (jenis.startsWith("pupuk") ? "Nutrisi" : "-")}
+              </Text>
               <Text style={styles.confirmItem}>• Cuaca: {cuaca} · Volume air: {volumeAir} L</Text>
               <Text style={styles.confirmItem}>• Produk ({mixList.length}): {mixList.map((m) => `${m.nama} ${m.jumlahHabis}${m.satuan}`).join(", ")}</Text>
               <Text style={styles.confirmItem}>• Pekerja ({pekerjaIds.length}): {formatRupiah(totalUpahPekerja)} [{metodePekerja}]</Text>
