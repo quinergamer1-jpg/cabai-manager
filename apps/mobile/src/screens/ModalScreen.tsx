@@ -594,11 +594,33 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       </View>
 
       <View style={styles.card}>
+        <Text style={styles.label}>Uang Sementara Investor (Pasal 4)</Text>
+        <Text style={styles.value}>{formatRupiah(totalSetoranDiterima)}</Text>
+        <Text style={styles.muted}>
+          dari kebutuhan dana tunai {formatRupiah(kebutuhanTunai)} — sisa {formatRupiah(Math.max(0, kebutuhanTunai - totalSetoranDiterima))}
+        </Text>
+        <View style={styles.progressTrack}>
+          <View
+            style={[
+              styles.progressFill,
+              {
+                width: `${Math.min(100, Number(statusDana.persenTerkumpulBps) / 100)}%`,
+                backgroundColor:
+                  statusDana.status === "penuh"
+                    ? "#1B5E20"
+                    : statusDana.status === "cukup_minimum"
+                      ? "#F9A825"
+                      : "#C62828",
+              },
+            ]}
+          />
+        </View>
+        <Text style={styles.muted}>{formatPersenBps(statusDana.persenTerkumpulBps)} terkumpul</Text>
+      </View>
+
+      <View style={styles.card}>
         <Text style={styles.label}>Status dana (MoU Pasal 4)</Text>
         <Text style={styles.value}>{labelStatusDana}</Text>
-        <Text style={styles.muted}>
-          Terkumpul {formatRupiah(totalSetoranDiterima)} ({formatPersenBps(statusDana.persenTerkumpulBps)})
-        </Text>
         <Text style={styles.muted}>
           Batas minimum {persenMinimumDana}: {formatRupiah(statusDana.batasMinimum)}
         </Text>
@@ -1171,6 +1193,14 @@ const styles = StyleSheet.create({
     borderColor: "#E0E0E0",
   },
   readonlyCard: { backgroundColor: "#EEEEEE" },
+  progressTrack: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: "#E0E0E0",
+    marginTop: 10,
+    overflow: "hidden",
+  },
+  progressFill: { height: "100%", borderRadius: 5 },
   sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
   label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
   value: { fontSize: 18, fontWeight: "600", color: "#212121" },

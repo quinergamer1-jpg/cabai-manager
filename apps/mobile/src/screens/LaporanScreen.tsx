@@ -13,18 +13,24 @@ import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, todayIso } from "../lib/utils";
 import {
   cetakLaporanAktivitas,
+  cetakLaporanArusKasAkun,
+  cetakLaporanBiayaAktivitas,
   cetakLaporanModal,
   cetakLaporanPanen,
   cetakLaporanStokPembelian,
+  cetakLaporanUtangPiutang,
 } from "../lib/cetak";
 
-type JenisLaporan = "aktivitas" | "panen" | "stok" | "modal";
+type JenisLaporan = "aktivitas" | "panen" | "stok" | "modal" | "utang" | "biaya" | "kas";
 
 const JENIS_LABEL: Record<JenisLaporan, string> = {
-  aktivitas: "Aktivitas Lapangan",
+  aktivitas: "Aktivitas",
   panen: "Panen",
-  stok: "Pembelian & Stok",
+  stok: "Stok & Pembelian",
   modal: "Penerimaan Modal",
+  utang: "Utang & Piutang",
+  biaya: "Biaya per Aktivitas",
+  kas: "Arus Kas per Akun",
 };
 
 interface SiklusRingkas {
@@ -74,8 +80,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
     const { data } = await supabase
       .from("petak")
       .select("id, nama")
-      .eq("siklus_id", siklus!.id)
-      .is("deleted_at", null);
+      .eq("siklus_id", siklus!.id);
     return new Map((data ?? []).map((p: any) => [p.id, p.nama]));
   }
 
@@ -161,8 +166,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             supabase
               .from("aplikasi")
               .select("produk_id, jumlah_habis")
-              .eq("siklus_id", siklus.id)
-              .is("deleted_at", null),
+              .eq("siklus_id", siklus.id),
             supabase
               .from("pembelian")
               .select("produk_id, jumlah")
@@ -201,6 +205,168 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             sumber_dana: b.sumber_dana,
           })),
           stok: stokRows,
+        });
+      } else if (jenis === "utang") {
+        const [{ data: piu }, { data: piuPel }, { data: ut }, { data: utPel }] =
+          await Promise.all([
+            supabase
+              .from("penjualan_piutang")
+              .select("id, pembeli, jumlah, jatuh_tempo, status, created_at"),
+            supabase
+              .from("penjualan_piutang_pelunasan")
+              .select("piutang_id, jumlah")
+              .is("deleted_at", null),
+            supabase
+              .from("utang")
+              .select("id, tanggal, pihak, jenis, barang_jasa, jumlah, status")
+              .eq("siklus_id", siklus.id)
+              .gte("tanggal", dari)
+              .lte("tanggal", sampai)
+              .is("deleted_at", null),
+            supabase
+              .from("utang_pelunasan")
+              .select("utang_id, jumlah")
+              .eq("siklus_id", siklus.id)
+              .is("deleted_at", null),
+          ]);
+        const pelPiu = new Map<string, number>();
+        for (const p of piuPel ?? []) {
+          pelPiu.set(p.piutang_id, (pelPiu.get(p.piutang_id) ?? 0) + Number(p.jumlah));
+        }
+        const pelUt = new Map<string, number>();
+        for (const p of utPel ?? []) {
+          pelUt.set(p.utang_id, (pelUt.get(p.utang_id) ?? 0) + Number(p.jumlah));
+        }
+        cetakLaporanUtangPiutang({
+          siklusNama: siklus.nama,
+          dari,
+          sampai,
+          piutang: (piu ?? [])
+            .filter((p: any) => (p.created_at ?? "").slice(0, 10) >= dari && (p.created_at ?? "").slice(0, 10) <= sampai)
+            .map((p: any) => ({
+              pembeli: p.pembeli,
+              jumlah: Number(p.jumlah),
+              terbayar: pelPiu.get(p.id) ?? 0,
+              jatuh_tempo: p.jatuh_tempo ?? "",
+              status: p.status,
+            })),
+          utang: (ut ?? []).map((u: any) => ({
+            tanggal: u.tanggal,
+            pihak: u.pihak,
+            jenis: u.jenis,
+            barang_jasa: u.barang_jasa ?? "",
+            jumlah: Number(u.jumlah),
+            terbayar: pelUt.get(u.id) ?? 0,
+            status: u.status,
+          })),
+        });
+      } else if (jenis === "biaya") {
+        const { data: pekerja } = await supabase
+          .from("pekerja")
+          .select("id")
+          .eq("siklus_id", siklus.id)
+          .is("deleted_at", null);
+        const pekerjaIds = (pekerja ?? []).map((p: any) => p.id);
+        const [{ data: abs }, { data: keluar }] = await Promise.all([
+          pekerjaIds.length
+            ? supabase
+                .from("absensi")
+                .select("tanggal, kegiatan, jumlah_hari, upah")
+                .in("pekerja_id", pekerjaIds)
+                .gte("tanggal", dari)
+                .lte("tanggal", sampai)
+            : Promise.resolve({ data: [] as any[] }),
+          supabase
+            .from("pengeluaran")
+            .select("tanggal, kategori, barang_jasa, total, sumber_dana")
+            .eq("siklus_id", siklus.id)
+            .gte("tanggal", dari)
+            .lte("tanggal", sampai)
+            .order("tanggal", { ascending: true }),
+        ]);
+        const perKeg = new Map<string, { upah: number; hari: number }>();
+        for (const a of abs ?? []) {
+          const k = (a.kegiatan ?? "").trim() || "Lainnya";
+          const cur = perKeg.get(k) ?? { upah: 0, hari: 0 };
+          cur.upah += Number(a.upah);
+          cur.hari += Number(a.jumlah_hari);
+          perKeg.set(k, cur);
+        }
+        cetakLaporanBiayaAktivitas({
+          siklusNama: siklus.nama,
+          dari,
+          sampai,
+          upahPerKegiatan: [...perKeg.entries()]
+            .map(([kegiatan, v]) => ({ kegiatan, upah: v.upah, hari: v.hari }))
+            .sort((a, b) => b.upah - a.upah),
+          pengeluaran: (keluar ?? []).map((k: any) => ({
+            tanggal: k.tanggal,
+            kategori: k.kategori,
+            barang_jasa: k.barang_jasa,
+            total: Number(k.total),
+            sumber_dana: k.sumber_dana ?? "kas",
+          })),
+        });
+      } else if (jenis === "kas") {
+        const { data: akun } = await supabase
+          .from("akun_dana")
+          .select("id, nama, jenis, saldo_awal, aktif")
+          .eq("aktif", true);
+        const akunIds = (akun ?? []).map((a: any) => a.id);
+        const invIds = await (async () => {
+          const { data: invs } = await supabase
+            .from("investor")
+            .select("id")
+            .eq("siklus_id", siklus.id)
+            .is("deleted_at", null);
+          return (invs ?? []).map((i: any) => i.id);
+        })();
+        const [km, kk, set, tal, kel, pb, pby] = await Promise.all([
+          supabase.from("kas_masuk").select("tanggal, sumber, keterangan, jumlah, akun_id").in("akun_id", akunIds).gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+          supabase.from("kas_keluar").select("tanggal, tujuan, keterangan, jumlah, akun_id").in("akun_id", akunIds).gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+          invIds.length
+            ? supabase.from("setoran").select("tanggal, jumlah, akun_id").in("investor_id", invIds).gte("tanggal", dari).lte("tanggal", sampai)
+            : Promise.resolve({ data: [] }),
+          supabase.from("talangan").select("tanggal, jumlah, tujuan, akun_id").eq("siklus_id", siklus.id).gte("tanggal", dari).lte("tanggal", sampai),
+          supabase.from("pengeluaran").select("tanggal, barang_jasa, total, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai),
+          supabase.from("pembelian").select("tanggal, total, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai),
+          supabase.from("pembelian_bayar").select("tanggal, jumlah, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+        ]);
+        const perAkun = new Map<string, { masuk: number; keluar: number; mutasi: { tanggal: string; keterangan: string; jumlah: number; arah: "masuk" | "keluar" }[] }>();
+        const acc = (id: string | null) => {
+          if (!id) return null;
+          if (!perAkun.has(id)) perAkun.set(id, { masuk: 0, keluar: 0, mutasi: [] });
+          return perAkun.get(id)!;
+        };
+        const push = (id: string | null, tanggal: string, ket: string, jumlah: number, arah: "masuk" | "keluar") => {
+          const a = acc(id);
+          if (!a) return;
+          if (arah === "masuk") a.masuk += jumlah; else a.keluar += jumlah;
+          a.mutasi.push({ tanggal, keterangan: ket, jumlah, arah });
+        };
+        for (const m of km.data ?? []) push(m.akun_id, m.tanggal, `Kas masuk · ${m.sumber}${m.keterangan ? ` · ${m.keterangan}` : ""}`, Number(m.jumlah), "masuk");
+        for (const s of (set as any).data ?? []) push(s.akun_id, s.tanggal, "Setoran investor", Number(s.jumlah), "masuk");
+        for (const t of tal.data ?? []) push(t.akun_id, t.tanggal, `Talangan masuk${t.tujuan ? ` · ${t.tujuan}` : ""}`, Number(t.jumlah), "masuk");
+        for (const k of kk.data ?? []) push(k.akun_id, k.tanggal, `Kas keluar · ${k.tujuan}${k.keterangan ? ` · ${k.keterangan}` : ""}`, Number(k.jumlah), "keluar");
+        for (const k of kel.data ?? []) push(k.akun_id, k.tanggal, `Pengeluaran · ${k.barang_jasa}`, Number(k.total), "keluar");
+        for (const p of pb.data ?? []) push(p.akun_id, p.tanggal, `Pembelian produk`, Number(p.total), "keluar");
+        for (const p of pby.data ?? []) push(p.akun_id, p.tanggal, "Pelunasan pembelian", Number(p.jumlah), "keluar");
+        cetakLaporanArusKasAkun({
+          siklusNama: siklus.nama,
+          dari,
+          sampai,
+          akun: (akun ?? []).map((a: any) => {
+            const m = perAkun.get(a.id);
+            const mutasi = (m?.mutasi ?? []).sort((x, y) => x.tanggal.localeCompare(y.tanggal));
+            return {
+              nama: a.nama,
+              jenis: a.jenis,
+              saldoAwal: Number(a.saldo_awal ?? 0),
+              masuk: m?.masuk ?? 0,
+              keluar: m?.keluar ?? 0,
+              mutasi,
+            };
+          }),
         });
       } else {
         // modal: setoran tidak punya siklus_id — lewat investor

@@ -71,6 +71,9 @@ Deno.serve(async (req: Request) => {
       panen: "Panen",
       stok: "Pembelian & Stok",
       modal: "Penerimaan Modal",
+      utang: "Utang & Piutang",
+      biaya: "Biaya per Aktivitas",
+      kas: "Arus Kas per Akun",
     };
     if (!judulJenis[jenis]) {
       return new Response(JSON.stringify({ ok: false, error: "Jenis laporan tidak dikenal" }), {
@@ -84,7 +87,7 @@ Deno.serve(async (req: Request) => {
     if (jenis === "aktivitas") {
       const [{ data: app }, { data: petak }, { data: prod }] = await Promise.all([
         supabase.from("aplikasi").select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
-        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId).is("deleted_at", null),
+        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId),
         supabase.from("produk").select("id, nama").is("deleted_at", null),
       ]);
       const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
@@ -101,7 +104,7 @@ Deno.serve(async (req: Request) => {
     } else if (jenis === "panen") {
       const [{ data: petik }, { data: petak }] = await Promise.all([
         supabase.from("petikan").select("tanggal, kg, grade, omzet, pembeli, petak_id").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
-        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId).is("deleted_at", null),
+        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId),
       ]);
       const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
       const kg = (petik ?? []).reduce((a, r) => a + Number(r.kg), 0);
@@ -136,8 +139,7 @@ Deno.serve(async (req: Request) => {
         baris.push(`• ${n}: ${formatRp(v)}`);
       }
       baris.push("", "_Posisi stok lengkap (masuk − terpakai) ada di PDF._");
-    } else {
-      // modal
+    } else if (jenis === "modal") {
       const { data: invs } = await supabase.from("investor").select("id, nama").eq("siklus_id", siklusId).is("deleted_at", null);
       const invIds = (invs ?? []).map((i: any) => i.id);
       const invMap = new Map((invs ?? []).map((i: any) => [i.id, i.nama ?? "Investor"]));
@@ -155,6 +157,94 @@ Deno.serve(async (req: Request) => {
         baris.push(`• ${s.tanggal} ${invMap.get(s.investor_id) ?? "?"} tahap ${s.tahap} — ${formatRp(Number(s.jumlah))} (${s.cara_bayar})`);
       }
       if (setoran.length > 10) baris.push(`…dan ${setoran.length - 10} lainnya`);
+    } else if (jenis === "utang") {
+      const [{ data: piu }, { data: piuPel }, { data: ut }, { data: utPel }] = await Promise.all([
+        supabase.from("penjualan_piutang").select("id, pembeli, jumlah, jatuh_tempo, status, created_at"),
+        supabase.from("penjualan_piutang_pelunasan").select("piutang_id, jumlah").is("deleted_at", null),
+        supabase.from("utang").select("id, tanggal, pihak, jenis, barang_jasa, jumlah, status").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+        supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", siklusId).is("deleted_at", null),
+      ]);
+      const pelPiu = new Map<string, number>();
+      for (const p of piuPel ?? []) pelPiu.set(p.piutang_id, (pelPiu.get(p.piutang_id) ?? 0) + Number(p.jumlah));
+      const pelUt = new Map<string, number>();
+      for (const p of utPel ?? []) pelUt.set(p.utang_id, (pelUt.get(p.utang_id) ?? 0) + Number(p.jumlah));
+      const piuRows = (piu ?? []).filter((p: any) => (p.created_at ?? "").slice(0, 10) >= dari && (p.created_at ?? "").slice(0, 10) <= sampai);
+      const sisaPiu = piuRows.reduce((a, p) => a + Math.max(0, Number(p.jumlah) - (pelPiu.get(p.id) ?? 0)), 0);
+      const sisaUt = (ut ?? []).reduce((a, u) => a + Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0)), 0);
+      const telat = piuRows.filter((p: any) => p.jatuh_tempo && p.jatuh_tempo < sampai && p.status !== "lunas").length;
+      baris.push(`Piutang belum tertagih: ${formatRp(sisaPiu)} (${piuRows.length} tagihan${telat ? `, ${telat} lewat jatuh tempo` : ""})`);
+      baris.push(`Utang belum lunas: ${formatRp(sisaUt)} (${ut?.length ?? 0} pos)`);
+      baris.push("", "*Utang:*" );
+      for (const u of (ut ?? []).slice(0, 8)) {
+        const sisa = Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0));
+        baris.push(`• ${u.tanggal} ${u.pihak} — sisa ${formatRp(sisa)}${u.status === "lunas" ? " (lunas)" : ""}`);
+      }
+      baris.push("", "*Piutang terbesar:*" );
+      const piuSort = piuRows
+        .map((p: any) => ({ p, sisa: Math.max(0, Number(p.jumlah) - (pelPiu.get(p.id) ?? 0)) }))
+        .filter((x) => x.sisa > 0)
+        .sort((a, b) => b.sisa - a.sisa)
+        .slice(0, 8);
+      for (const x of piuSort) baris.push(`• ${x.p.pembeli} — sisa ${formatRp(x.sisa)} (tempo ${x.p.jatuh_tempo ?? "-"})`);
+    } else if (jenis === "biaya") {
+      const { data: pekerja } = await supabase.from("pekerja").select("id").eq("siklus_id", siklusId).is("deleted_at", null);
+      const pekerjaIds = (pekerja ?? []).map((p: any) => p.id);
+      const [{ data: abs }, { data: keluar }] = await Promise.all([
+        pekerjaIds.length
+          ? supabase.from("absensi").select("kegiatan, jumlah_hari, upah").in("pekerja_id", pekerjaIds).gte("tanggal", dari).lte("tanggal", sampai)
+          : Promise.resolve({ data: [] as any[] }),
+        supabase.from("pengeluaran").select("tanggal, kategori, barang_jasa, total").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai),
+      ]);
+      const perKeg = new Map<string, { upah: number; hari: number }>();
+      for (const a of abs ?? []) {
+        const k = (a.kegiatan ?? "").trim() || "Lainnya";
+        const c = perKeg.get(k) ?? { upah: 0, hari: 0 };
+        c.upah += Number(a.upah); c.hari += Number(a.jumlah_hari);
+        perKeg.set(k, c);
+      }
+      const totUpah = [...perKeg.values()].reduce((a, v) => a + v.upah, 0);
+      baris.push(`Upah per kegiatan: ${formatRp(totUpah)}`);
+      for (const [k, v] of [...perKeg.entries()].sort((a, b) => b[1].upah - a[1].upah).slice(0, 8)) {
+        baris.push(`• ${k}: ${v.hari} hari = ${formatRp(v.upah)}`);
+      }
+      const perKat = new Map<string, number>();
+      for (const k of keluar ?? []) perKat.set(k.kategori, (perKat.get(k.kategori) ?? 0) + Number(k.total));
+      const totKeluar = [...perKat.values()].reduce((a, b) => a + b, 0);
+      baris.push("", `Pengeluaran lain: ${formatRp(totKeluar)}`);
+      for (const [k, v] of [...perKat.entries()].sort((a, b) => b[1] - a[1])) {
+        baris.push(`• ${k}: ${formatRp(v)}`);
+      }
+    } else if (jenis === "kas") {
+      const [{ data: akun }, { data: km }, { data: kk }] = await Promise.all([
+        supabase.from("akun_dana").select("id, nama, jenis, saldo_awal").eq("aktif", true),
+        supabase.from("kas_masuk").select("akun_id, jumlah").gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+        supabase.from("kas_keluar").select("akun_id, jumlah").gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+      ]);
+      const { data: invs } = await supabase.from("investor").select("id").eq("siklus_id", siklusId).is("deleted_at", null);
+      const invIds = (invs ?? []).map((i: any) => i.id);
+      const [{ data: set }, { data: kel }, { data: tal }, { data: pb }, { data: pby }] = await Promise.all([
+        invIds.length
+          ? supabase.from("setoran").select("akun_id, jumlah").in("investor_id", invIds).gte("tanggal", dari).lte("tanggal", sampai)
+          : Promise.resolve({ data: [] as any[] }),
+        supabase.from("pengeluaran").select("akun_id, total").eq("siklus_id", siklusId).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai),
+        supabase.from("talangan").select("akun_id, jumlah").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai),
+        supabase.from("pembelian").select("akun_id, total").eq("siklus_id", siklusId).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai),
+        supabase.from("pembelian_bayar").select("akun_id, jumlah").eq("siklus_id", siklusId).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+      ]);
+      for (const a of akun ?? []) {
+        const id = a.id;
+        const masuk =
+          (km ?? []).filter((r: any) => r.akun_id === id).reduce((s: number, r: any) => s + Number(r.jumlah), 0) +
+          (set ?? []).filter((r: any) => r.akun_id === id).reduce((s: number, r: any) => s + Number(r.jumlah), 0) +
+          (tal ?? []).filter((r: any) => r.akun_id === id).reduce((s: number, r: any) => s + Number(r.jumlah), 0);
+        const keluar =
+          (kk ?? []).filter((r: any) => r.akun_id === id).reduce((s: number, r: any) => s + Number(r.jumlah), 0) +
+          (kel ?? []).filter((r: any) => r.akun_id === id).reduce((s: number, r: any) => s + Number(r.total), 0) +
+          (pb ?? []).filter((r: any) => r.akun_id === id).reduce((s: number, r: any) => s + Number(r.total), 0) +
+          (pby ?? []).filter((r: any) => r.akun_id === id).reduce((s: number, r: any) => s + Number(r.jumlah), 0);
+        baris.push(`• ${a.nama} (${a.jenis}): saldo awal ${formatRp(Number(a.saldo_awal))} · +${formatRp(masuk)} / -${formatRp(keluar)} → ${formatRp(Number(a.saldo_awal) + masuk - keluar)}`);
+      }
+      baris.push("", "_Rincian mutasi per akun ada di PDF._");
     }
 
     const pesan = baris.join("\n");

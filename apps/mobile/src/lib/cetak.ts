@@ -738,3 +738,172 @@ export function cetakLaporanModal(params: {
   `;
   bukaPrintHtml("Laporan Penerimaan Modal", html);
 }
+
+export function cetakLaporanUtangPiutang(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  piutang: {
+    pembeli: string;
+    jumlah: number;
+    terbayar: number;
+    jatuh_tempo: string;
+    status: string;
+  }[];
+  utang: {
+    tanggal: string;
+    pihak: string;
+    jenis: string;
+    barang_jasa: string;
+    jumlah: number;
+    terbayar: number;
+    status: string;
+  }[];
+}) {
+  const rowsPiu = params.piutang
+    .map((p) => {
+      const sisa = Math.max(0, p.jumlah - p.terbayar);
+      const terlambat = p.jatuh_tempo && p.jatuh_tempo < new Date().toISOString().slice(0, 10);
+      return `<tr>
+        <td>${p.pembeli}</td>
+        <td style="text-align:right">${formatRupiah(p.jumlah)}</td>
+        <td style="text-align:right">${formatRupiah(p.terbayar)}</td>
+        <td style="text-align:right"><strong>${formatRupiah(sisa)}</strong></td>
+        <td>${p.jatuh_tempo || "-"}</td>
+        <td>${terlambat ? "⚠️ Terlambat" : p.status === "lunas" ? "Lunas" : "Berjalan"}</td>
+      </tr>`;
+    })
+    .join("");
+  const rowsUt = params.utang
+    .map((u) => {
+      const sisa = Math.max(0, u.jumlah - u.terbayar);
+      return `<tr>
+        <td>${u.tanggal}</td><td>${u.pihak}</td><td>${u.jenis}</td>
+        <td>${u.barang_jasa || "-"}</td>
+        <td style="text-align:right">${formatRupiah(u.jumlah)}</td>
+        <td style="text-align:right">${formatRupiah(u.terbayar)}</td>
+        <td style="text-align:right"><strong>${formatRupiah(sisa)}</strong></td>
+        <td>${u.status === "lunas" ? "Lunas" : "Belum"}</td>
+      </tr>`;
+    })
+    .join("");
+  const totPiu = params.piutang.reduce((a, p) => a + Math.max(0, p.jumlah - p.terbayar), 0);
+  const totUt = params.utang.reduce((a, u) => a + Math.max(0, u.jumlah - u.terbayar), 0);
+  const html = `
+    ${kepalaLaporan("LAPORAN UTANG & PIUTANG (AGING)", `${params.siklusNama} · per ${params.sampai}`)}
+    <h3 style="text-align:left;font-size:14px">Piutang belum/lunas (total sisa ${formatRupiah(totPiu)})</h3>
+    <table>
+      <thead><tr><th>Pembeli</th><th>Tagihan</th><th>Terbayar</th><th>Sisa</th><th>Jatuh Tempo</th><th>Status</th></tr></thead>
+      <tbody>${rowsPiu || "<tr><td colspan='6'>Tidak ada piutang.</td></tr>"}</tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Utang (total sisa ${formatRupiah(totUt)})</h3>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Pihak</th><th>Jenis</th><th>Barang/Jasa</th><th>Utang</th><th>Terbayar</th><th>Sisa</th><th>Status</th></tr></thead>
+      <tbody>${rowsUt || "<tr><td colspan='8'>Tidak ada utang.</td></tr>"}</tbody>
+    </table>
+    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Utang & Piutang", html);
+}
+
+export function cetakLaporanBiayaAktivitas(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  upahPerKegiatan: { kegiatan: string; upah: number; hari: number }[];
+  pengeluaran: {
+    tanggal: string;
+    kategori: string;
+    barang_jasa: string;
+    total: number;
+    sumber_dana: string;
+  }[];
+}) {
+  const rowsUpah = params.upahPerKegiatan
+    .map(
+      (u) =>
+        `<tr><td>${u.kegiatan}</td><td style="text-align:right">${u.hari} hari</td><td style="text-align:right">${formatRupiah(u.upah)}</td></tr>`,
+    )
+    .join("");
+  const rowsKeluar = params.pengeluaran
+    .map(
+      (k) =>
+        `<tr>
+          <td>${k.tanggal}</td><td>${k.kategori}</td><td>${k.barang_jasa}</td>
+          <td style="text-align:right">${formatRupiah(k.total)}</td><td>${k.sumber_dana}</td>
+        </tr>`,
+    )
+    .join("");
+  const perKat = new Map<string, number>();
+  for (const k of params.pengeluaran) {
+    perKat.set(k.kategori, (perKat.get(k.kategori) ?? 0) + k.total);
+  }
+  const katRows = [...perKat.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<tr><td>${k}</td><td style="text-align:right">${formatRupiah(v)}</td></tr>`)
+    .join("");
+  const totUpah = params.upahPerKegiatan.reduce((a, u) => a + u.upah, 0);
+  const totKeluar = params.pengeluaran.reduce((a, k) => a + k.total, 0);
+  const html = `
+    ${kepalaLaporan("LAPORAN BIAYA PER AKTIVITAS", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    <h3 style="text-align:left;font-size:14px">Upah per kegiatan (total ${formatRupiah(totUpah)})</h3>
+    <table>
+      <thead><tr><th>Kegiatan</th><th>Total Hari</th><th>Total Upah</th></tr></thead>
+      <tbody>${rowsUpah || "<tr><td colspan='3'>Tidak ada upah pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Pengeluaran lain (total ${formatRupiah(totKeluar)})</h3>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Kategori</th><th>Barang/Jasa</th><th>Total</th><th>Sumber Dana</th></tr></thead>
+      <tbody>${rowsKeluar || "<tr><td colspan='5'>Tidak ada pengeluaran pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Total per kategori</h3>
+    <table>
+      <thead><tr><th>Kategori</th><th>Total</th></tr></thead>
+      <tbody>${katRows || "<tr><td colspan='2'>-</td></tr>"}</tbody>
+    </table>
+    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Biaya per Aktivitas", html);
+}
+
+export function cetakLaporanArusKasAkun(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  akun: {
+    nama: string;
+    jenis: string;
+    saldoAwal: number;
+    masuk: number;
+    keluar: number;
+    mutasi: { tanggal: string; keterangan: string; jumlah: number; arah: "masuk" | "keluar" }[];
+  }[];
+}) {
+  let htmlAkun = "";
+  for (const a of params.akun) {
+    const rowsMut = a.mutasi
+      .map(
+        (m) =>
+          `<tr>
+            <td>${m.tanggal}</td><td>${m.keterangan}</td>
+            <td style="text-align:right;color:${m.arah === "masuk" ? "#1B5E20" : "#C62828"}">${m.arah === "masuk" ? "+" : "-"}${formatRupiah(m.jumlah)}</td>
+          </tr>`,
+      )
+      .join("");
+    htmlAkun += `
+      <h3 style="text-align:left;font-size:14px">${a.nama} (${a.jenis}) — saldo awal ${formatRupiah(a.saldoAwal)} · masuk ${formatRupiah(a.masuk)} · keluar ${formatRupiah(a.keluar)} · estimasi akhir ${formatRupiah(a.saldoAwal + a.masuk - a.keluar)}</h3>
+      <table>
+        <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Jumlah</th></tr></thead>
+        <tbody>${rowsMut || "<tr><td colspan='3'>Tidak ada mutasi pada periode ini.</td></tr>"}</tbody>
+      </table>`;
+  }
+  const html = `
+    ${kepalaLaporan("LAPORAN ARUS KAS PER AKUN", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    ${htmlAkun || "<p>Belum ada akun dana.</p>"}
+    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Arus Kas per Akun", html);
+}
