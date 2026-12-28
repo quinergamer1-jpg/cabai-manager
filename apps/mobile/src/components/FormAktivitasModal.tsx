@@ -74,6 +74,8 @@ interface MixItem {
   nama: string;
   satuan: string;
   jumlahHabis: number;
+  dosis: number;
+  satuanDosis: string;
   estimasiBiaya: number;
 }
 
@@ -127,6 +129,8 @@ export function FormAktivitasModal({
   const [kegunaan, setKegunaan] = useState<string | null>(null);
   const [targetSerangan, setTargetSerangan] = useState("");
   const [cuaca, setCuaca] = useState<Cuaca>("cerah");
+  const [tanggal, setTanggal] = useState(todayIso());
+  const [suhu, setSuhu] = useState("");
   const [catatan, setCatatan] = useState("");
 
   // 2. Produk & Dosis (Mix)
@@ -136,6 +140,7 @@ export function FormAktivitasModal({
   const [produkId, setProdukId] = useState<string>("");
   const [dosisPerLiter, setDosisPerLiter] = useState("");
   const [takaranPerPetak, setTakaranPerPetak] = useState("");
+  const [bentuk, setBentuk] = useState<"larutan" | "padat">("larutan");
   const [mixList, setMixList] = useState<MixItem[]>([]);
 
   // 3. Pekerja & Biaya
@@ -165,6 +170,7 @@ export function FormAktivitasModal({
     const opsiKegunaan = OPSI_KEGUNAAN[jenis];
     setKegunaan(opsiKegunaan ? opsiKegunaan[0] : null);
     setTargetSerangan("");
+    setBentuk("larutan");
     if (cuacaTerakhir) {
       const c = cuacaTerakhir.cuaca;
       if (c === "cerah" || c === "mendung" || c === "hujan" || c === "angin_kencang") {
@@ -187,12 +193,15 @@ export function FormAktivitasModal({
   );
 
   const isPenaburan = jenis === "penaburan";
+  const bisaPadat = jenis === "pupuk_dasar" || jenis === "pupuk_susulan";
+  // Larutan = dosis per liter air; Padat/penaburan = takaran per petak tanpa air
+  const pakaiTakaran = isPenaburan || (bisaPadat && bentuk === "padat");
 
   const volumeAir = useMemo(() => {
-    if (isPenaburan) return 0;
+    if (pakaiTakaran) return 0;
     const t = Number(jmlTangki.replace(",", ".") || "0");
     return Number.isFinite(t) && t > 0 ? Math.round(t * ukuranTangki) : 0;
-  }, [jmlTangki, ukuranTangki, isPenaburan]);
+  }, [jmlTangki, ukuranTangki, pakaiTakaran]);
 
   const jumlahPetakTerpilih = petakIds.length > 0 ? petakIds.length : 1;
 
@@ -226,17 +235,17 @@ export function FormAktivitasModal({
       Alert.alert("Validasi", "Pilih produk dari stok terlebih dahulu.");
       return;
     }
-    const dosis = isPenaburan
+    const dosis = pakaiTakaran
       ? Number(takaranPerPetak.replace(",", ".") || "0")
       : Number(dosisPerLiter.replace(",", ".") || "0");
     if (!Number.isFinite(dosis) || dosis <= 0) {
       Alert.alert(
         "Validasi",
-        isPenaburan ? "Isi takaran per petak (> 0)." : "Isi dosis per liter (> 0).",
+        pakaiTakaran ? "Isi takaran per petak (> 0)." : "Isi dosis per liter (> 0).",
       );
       return;
     }
-    const jumlahHabis = isPenaburan
+    const jumlahHabis = pakaiTakaran
       ? Number((dosis * jumlahPetakTerpilih).toFixed(2))
       : Number(((volumeAir > 0 ? volumeAir : 1) * dosis).toFixed(2));
     const stok = stokMap[prod.id] ?? 0;
@@ -255,6 +264,8 @@ export function FormAktivitasModal({
         nama: prod.nama,
         satuan: prod.satuan_default,
         jumlahHabis,
+        dosis,
+        satuanDosis: pakaiTakaran ? "per petak" : "per L",
         estimasiBiaya: Math.round(jumlahHabis * hargaSatuan),
       },
     ]);
@@ -275,6 +286,10 @@ export function FormAktivitasModal({
       Alert.alert("Validasi", "Pilih minimal 1 pekerja yang melakukan aktivitas ini.");
       return;
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || Number.isNaN(Date.parse(tanggal))) {
+      Alert.alert("Validasi", "Tanggal aplikasi tidak valid (format YYYY-MM-DD).");
+      return;
+    }
     if (OPSI_KEGUNAAN[jenis] && !kegunaan) {
       Alert.alert("Validasi", "Pilih kegunaan aktivitas (hama/penyakit/nutrisi).");
       return;
@@ -286,13 +301,12 @@ export function FormAktivitasModal({
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const tanggal = todayIso();
       const petakNama =
         petakIds.length > 0
           ? petakIds.map((id) => petakList.find((p) => p.id === id)?.nama ?? "?").join(", ")
           : "Semua Petak";
       const ketLabel = kegunaan ?? "Nutrisi";
-      const ket = `[${ketLabel}]${targetSerangan.trim() ? ` target: ${targetSerangan.trim()}` : ""} ${isPenaburan ? "tanpa air" : `${volumeAir}L air`} · Petak: ${petakNama}${catatan.trim() ? ` · ${catatan.trim()}` : ""}`;
+      const ket = `[${ketLabel}]${targetSerangan.trim() ? ` target: ${targetSerangan.trim()}` : ""} ${pakaiTakaran ? "tanpa air" : `${volumeAir}L air`} · Petak: ${petakNama}${catatan.trim() ? ` · ${catatan.trim()}` : ""}`;
 
       // 1. Insert aplikasi: 1 baris per produk. petak_id diisi bila 1 petak;
       // multi-petak tetap tercatat lengkap di catatan (jumlah_habis = total,
@@ -305,6 +319,9 @@ export function FormAktivitasModal({
         tanggal,
         jenis,
         produk_id: m.produkId,
+        dosis: m.dosis,
+        satuan_dosis: m.satuanDosis,
+        suhu_c: suhu.trim() ? Number(suhu.replace(",", ".")) : null,
         target_serangan: PERLU_TARGET.has(jenis) && targetSerangan.trim() ? targetSerangan.trim() : null,
         jumlah_habis: m.jumlahHabis,
         cuaca,
@@ -327,7 +344,7 @@ export function FormAktivitasModal({
             id: makeUuid(),
             pekerja_id: pid,
             tanggal,
-            kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}${isPenaburan ? "" : ` (${volumeAir}L)`}`,
+            kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}${pakaiTakaran ? "" : ` (${volumeAir}L)`}`,
             jumlah_hari: h > 0 ? h : 0.5,
             upah,
             status_bayar: metodePekerja === "hutang" ? "belum" : "lunas",
@@ -386,6 +403,9 @@ export function FormAktivitasModal({
       setBiayaBbm("");
       setCatatan("");
       setTargetSerangan("");
+      setSuhu("");
+      setBentuk("larutan");
+      setTanggal(todayIso());
       await onSaved();
       onClose();
     } catch (e) {
@@ -501,6 +521,36 @@ export function FormAktivitasModal({
                   </>
                 )}
 
+                <Text style={styles.label}>Tanggal aplikasi</Text>
+                <View style={styles.chipRow}>
+                  {[
+                    { key: "hari_ini", label: "Hari ini" },
+                    { key: "kemarin", label: "Kemarin" },
+                  ].map((t) => {
+                    const val =
+                      t.key === "hari_ini"
+                        ? todayIso()
+                        : new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+                    return (
+                      <TouchableOpacity
+                        key={t.key}
+                        style={[styles.chip, tanggal === val && styles.chipActive]}
+                        onPress={() => setTanggal(val)}
+                      >
+                        <Text style={[styles.chipText, tanggal === val && styles.chipTextActive]}>
+                          {t.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <TextInput
+                  style={styles.input}
+                  value={tanggal}
+                  onChangeText={setTanggal}
+                  placeholder="YYYY-MM-DD"
+                />
+
                 <Text style={styles.label}>Cuaca</Text>
                 {cuacaTerakhir ? (
                   <Text style={[styles.accSub, { marginBottom: 4 }]}>
@@ -529,6 +579,15 @@ export function FormAktivitasModal({
                     </TouchableOpacity>
                   ))}
                 </View>
+
+                <Text style={styles.label}>Suhu (°C, opsional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={suhu}
+                  onChangeText={setSuhu}
+                  placeholder="Contoh: 31.5"
+                  keyboardType="decimal-pad"
+                />
 
                 <Text style={styles.label}>Catatan (opsional)</Text>
                 <TextInput
@@ -566,7 +625,30 @@ export function FormAktivitasModal({
                   </View>
                 ) : (
                   <>
-                    {!isPenaburan && (
+                    {bisaPadat && (
+                      <>
+                        <Text style={styles.label}>Bentuk pupuk</Text>
+                        <View style={styles.chipRow}>
+                          {(
+                            [
+                              { key: "larutan", label: "Larutan (pakai air)" },
+                              { key: "padat", label: "Padat (tabur, tanpa air)" },
+                            ] as const
+                          ).map((b) => (
+                            <TouchableOpacity
+                              key={b.key}
+                              style={[styles.chip, bentuk === b.key && styles.chipActive]}
+                              onPress={() => setBentuk(b.key)}
+                            >
+                              <Text style={[styles.chipText, bentuk === b.key && styles.chipTextActive]}>
+                                {b.label}
+                              </Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </>
+                    )}
+                    {!pakaiTakaran && (
                       <>
                         <Text style={styles.label}>Ukuran Tangki & Jumlah Tangki</Text>
                         <View style={styles.chipRow}>
@@ -594,9 +676,11 @@ export function FormAktivitasModal({
                         </View>
                       </>
                     )}
-                    {isPenaburan && (
+                    {pakaiTakaran && (
                       <Text style={styles.accSub}>
-                        Penaburan tanpa air — masukkan takaran per petak di bawah.
+                        {isPenaburan
+                          ? "Penaburan tanpa air — masukkan takaran per petak di bawah."
+                          : "Pupuk padat tanpa air — masukkan takaran per petak di bawah."}
                       </Text>
                     )}
 
@@ -629,15 +713,15 @@ export function FormAktivitasModal({
                     </View>
 
                     <Text style={styles.label}>
-                      {isPenaburan ? `Takaran per petak (${petakIds.length || 1} petak)` : "Dosis per liter air"}
+                      {pakaiTakaran ? `Takaran per petak (${petakIds.length || 1} petak)` : "Dosis per liter air"}
                     </Text>
                     <View style={styles.row}>
                       <TextInput
                         style={[styles.input, { flex: 1 }]}
-                        value={isPenaburan ? takaranPerPetak : dosisPerLiter}
-                        onChangeText={isPenaburan ? setTakaranPerPetak : setDosisPerLiter}
+                        value={pakaiTakaran ? takaranPerPetak : dosisPerLiter}
+                        onChangeText={pakaiTakaran ? setTakaranPerPetak : setDosisPerLiter}
                         keyboardType="decimal-pad"
-                        placeholder={isPenaburan ? "Contoh: 2 (kg/pcs per petak)" : "Contoh: 1.5"}
+                        placeholder={pakaiTakaran ? "Contoh: 2 (kg/pcs per petak)" : "Contoh: 1.5"}
                       />
                       <TouchableOpacity style={styles.addBtn} onPress={tambahMix}>
                         <Text style={styles.addBtnText}>+ Mix</Text>
@@ -886,6 +970,7 @@ export function FormAktivitasModal({
               <Text style={styles.confirmItem}>
                 • Kegunaan: {kegunaan ?? "Nutrisi"}
               </Text>
+              <Text style={styles.confirmItem}>• Tanggal: {tanggal}{suhu.trim() ? ` · Suhu: ${suhu}°C` : ""}</Text>
               <Text style={styles.confirmItem}>• Cuaca: {cuaca} · Volume air: {volumeAir} L</Text>
               <Text style={styles.confirmItem}>• Produk ({mixList.length}): {mixList.map((m) => `${m.nama} ${m.jumlahHabis}${m.satuan}`).join(", ")}</Text>
               <Text style={styles.confirmItem}>• Pekerja ({pekerjaIds.length}): {formatRupiah(totalUpahPekerja)} [{metodePekerja}]</Text>

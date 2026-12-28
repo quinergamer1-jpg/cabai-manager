@@ -59,6 +59,7 @@ export function FormAktivitasLahanModal({
   const [pekerjaIds, setPekerjaIds] = useState<string[]>([]);
   const [cariPekerja, setCariPekerja] = useState("");
   const [cuaca, setCuaca] = useState<Cuaca | null>(null);
+  const [tanggal, setTanggal] = useState(todayIso());
   const [keterangan, setKeterangan] = useState("");
   const [volumeAir, setVolumeAir] = useState("");
   const [jumlah, setJumlah] = useState("");
@@ -102,6 +103,10 @@ export function FormAktivitasLahanModal({
       Alert.alert("Wajib pilih pekerja", "Setiap aktivitas harus ada minimal 1 pekerja yang mengerjakan.");
       return;
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tanggal) || Number.isNaN(Date.parse(tanggal))) {
+      Alert.alert("Validasi", "Tanggal tidak valid (format YYYY-MM-DD).");
+      return;
+    }
     const jml = jumlah.trim() ? Number(jumlah.replace(/\D/g, "")) : 0;
     const volAir = volumeAir.trim() ? Number(volumeAir.replace(/\D/g, "")) : null;
     if (perluJumlah && jml <= 0) {
@@ -116,7 +121,6 @@ export function FormAktivitasLahanModal({
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const tanggal = todayIso();
       const petakNama = petakId
         ? petakList.find((p) => p.id === petakId)?.nama ?? "-"
         : "Semua Petak";
@@ -167,6 +171,7 @@ export function FormAktivitasLahanModal({
       setPekerjaIds([]);
       setCariPekerja("");
       setCuaca(null);
+      setTanggal(todayIso());
       setKeterangan("");
       setVolumeAir("");
       setJumlah("");
@@ -279,6 +284,35 @@ export function FormAktivitasLahanModal({
                 />
               </>
             ) : null}
+            <Text style={styles.label}>Tanggal aktivitas</Text>
+            <View style={styles.chipRow}>
+              {[
+                { key: "hari_ini", label: "Hari ini" },
+                { key: "kemarin", label: "Kemarin" },
+              ].map((t) => {
+                const val =
+                  t.key === "hari_ini"
+                    ? todayIso()
+                    : new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+                return (
+                  <TouchableOpacity
+                    key={t.key}
+                    style={[styles.chip, tanggal === val && styles.chipActive]}
+                    onPress={() => setTanggal(val)}
+                  >
+                    <Text style={[styles.chipText, tanggal === val && styles.chipTextActive]}>
+                      {t.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TextInput
+              style={styles.input}
+              value={tanggal}
+              onChangeText={setTanggal}
+              placeholder="YYYY-MM-DD"
+            />
             <Text style={styles.label}>Cuaca saat aktivitas</Text>
             {cuacaTerakhir ? (
               <Text style={styles.muted}>

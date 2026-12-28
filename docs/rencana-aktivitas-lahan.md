@@ -99,6 +99,9 @@ File: `supabase/migrations/0031_aktivitas_lahan_lengkap.sql`
 - [x] Pengeluaran Ops: 14 kategori sesuai migrasi 0031
 - [x] Semua insert pengeluaran kini mengisi `kegiatan` (konteks aktivitas) → laporan Biaya per Aktivitas menampilkan "Biaya operasional per kegiatan" (PDF + Telegram)
 - [x] Fix: `operator_id` (FK ke pengguna) tidak lagi diisi id pekerja — linkage pekerja lewat absensi
+- [x] Tanggal aplikasi/petik/pengamatan bisa di-backdate (chip Hari ini/Kemarin + input YYYY-MM-DD, tervalidasi)
+- [x] `aplikasi` kini menyimpan `dosis` + `satuan_dosis` (per L / per petak) + `suhu_c` (opsional)
+- [x] Pupuk dasar/susulan: toggle Bentuk **Larutan (pakai air)** vs **Padat (tabur, tanpa air → takaran per petak)** — pupuk padat tidak lagi dipaksa pakai dosis per liter
 
 ## Belum dikerjakan / catatan
 

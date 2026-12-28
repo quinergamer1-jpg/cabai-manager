@@ -258,6 +258,7 @@ export default function CatatScreen({
   const [petikPetakId, setPetikPetakId] = useState<string | null>(null);
   const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
   const [petikPiutang, setPetikPiutang] = useState(false);
+  const [petikTanggal, setPetikTanggal] = useState(todayIso());
   const [petikJatuhTempoHari, setPetikJatuhTempoHari] = useState<number | null>(null);
   const [piuBayar, setPiuBayar] = useState<PiutangRow | null>(null);
   const [piuParts, setPiuParts] = useState<PiuPart[]>([]);
@@ -274,6 +275,7 @@ export default function CatatScreen({
   const [obsJumlahMati, setObsJumlahMati] = useState("");
   const [obsBukti, setObsBukti] = useState("");
   const [obsCuaca, setObsCuaca] = useState<"cerah" | "mendung" | "hujan" | "angin_kencang" | null>(null);
+  const [obsTanggal, setObsTanggal] = useState(todayIso());
   const [cuacaTerakhir, setCuacaTerakhir] = useState<CuacaTerakhir | null>(null);
 
   // Form Pengeluaran Operasional (olah lahan, sewa mesin, dll.)
@@ -1083,6 +1085,10 @@ export default function CatatScreen({
 
   async function simpanPetikan() {
     if (!siklusId) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(petikTanggal) || Number.isNaN(Date.parse(petikTanggal))) {
+      Alert.alert("Validasi", "Tanggal petik tidak valid (format YYYY-MM-DD).");
+      return;
+    }
     if (!petikPetakId) {
       Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat petikan.");
       return;
@@ -1142,7 +1148,7 @@ export default function CatatScreen({
           id: petikanIds[idx],
           siklus_id: siklusId,
           petak_id: petikPetakId,
-          tanggal: todayIso(),
+          tanggal: petikTanggal,
           kg: r.kg,
           grade: r.grade,
           harga_per_kg: r.hargaPerKg,
@@ -1171,7 +1177,7 @@ export default function CatatScreen({
         const { error: errKas } = await supabase.from("kas_masuk").insert({
           id: makeUuid(),
           siklus_id: siklusId,
-          tanggal: todayIso(),
+          tanggal: petikTanggal,
           sumber: "penjualan_tunai",
           referensi_id: petikanId,
           jumlah: omzet,
@@ -1195,7 +1201,7 @@ export default function CatatScreen({
       ].filter((b) => b.nilai > 0);
 
       if (biayaPanenItems.length > 0 && petikBiayaStatusBayar === "sudah") {
-        const tanggal = todayIso();
+        const tanggal = petikTanggal;
         const { error: errBiaya } = await supabase.from("pengeluaran").insert(
           biayaPanenItems.map((b) => ({
             id: makeUuid(),
@@ -1233,7 +1239,7 @@ export default function CatatScreen({
       }
 
       if (petikPekerjaIds.length > 0) {
-        const tanggal = todayIso();
+        const tanggal = petikTanggal;
         const bPetik = Number(petikBiayaPetik.replace(/\D/g, "") || "0");
         const upahPerOrg = bPetik > 0 ? Math.round(bPetik / petikPekerjaIds.length) : 27500;
         const kgPerOrg = Math.round((kg / petikPekerjaIds.length) * 100) / 100;
@@ -1275,6 +1281,7 @@ export default function CatatScreen({
       setPetikBiayaBbm("");
       setPetikPekerjaIds([]);
       setPetikPetakId(null);
+      setPetikTanggal(todayIso());
       setPetikBiayaPihak("");
       setPetikBiayaStatusBayar("sudah");
       setPetikPiutang(false);
@@ -1570,6 +1577,10 @@ export default function CatatScreen({
 
   async function simpanPengamatan() {
     if (!siklusId) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(obsTanggal) || Number.isNaN(Date.parse(obsTanggal))) {
+      Alert.alert("Validasi", "Tanggal pengamatan tidak valid (format YYYY-MM-DD).");
+      return;
+    }
     if (!obsPetakId) {
       Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat pengamatan.");
       return;
@@ -1581,7 +1592,7 @@ export default function CatatScreen({
         id: makeUuid(),
         siklus_id: siklusId,
         petak_id: obsPetakId,
-        tanggal: todayIso(),
+        tanggal: obsTanggal,
         jenis: obsJenis,
         tingkat: obsJenis === "cuaca" ? null : obsTingkat,
         tindakan: obsJenis === "cuaca" ? obsKeteranganCuaca.trim() || null : obsTindakan.trim() || null,
@@ -1607,6 +1618,7 @@ export default function CatatScreen({
       setObsCurahHujan("");
       setObsKeteranganCuaca("");
       setObsCuaca(null);
+      setObsTanggal(todayIso());
       setObsPetakId(null);
       setMode(null);
       await muatData();
@@ -3128,6 +3140,35 @@ export default function CatatScreen({
             <Text style={styles.sectionTitle}>Catat Petikan / Panen</Text>
             {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
             <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
+            <Text style={styles.label}>Tanggal petik</Text>
+            <View style={styles.chipRow}>
+              {[
+                { key: "hari_ini", label: "Hari ini" },
+                { key: "kemarin", label: "Kemarin" },
+              ].map((t) => {
+                const val =
+                  t.key === "hari_ini"
+                    ? todayIso()
+                    : new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+                return (
+                  <TouchableOpacity
+                    key={t.key}
+                    style={[styles.chip, petikTanggal === val && styles.chipActive]}
+                    onPress={() => setPetikTanggal(val)}
+                  >
+                    <Text style={[styles.chipText, petikTanggal === val && styles.chipTextActive]}>
+                      {t.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TextInput
+              style={styles.input}
+              value={petikTanggal}
+              onChangeText={setPetikTanggal}
+              placeholder="YYYY-MM-DD"
+            />
             <Text style={styles.label}>Petak / Lahan (wajib)</Text>
             <View style={styles.chipRow}>
               {petakList.map((pt) => (
@@ -3513,6 +3554,7 @@ export default function CatatScreen({
                   setDoubleCheck({
                     judul: "Konfirmasi Catat Petikan",
                     baris: [
+                      `Tanggal: ${petikTanggal}`,
                       hst !== null ? `HST: ${formatHst(hst)}` : "HST: -",
                       `Nomor Petikan: ${petikNomor.trim() || String(petikanList.length + 1)}`,
                       `Petak: ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "-"}`,
@@ -3547,6 +3589,35 @@ export default function CatatScreen({
             <Text style={styles.sectionTitle}>Catat Pengamatan Tanaman</Text>
             {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
             <ScrollView showsVerticalScrollIndicator={false} style={styles.modalScroll} nestedScrollEnabled>
+            <Text style={styles.label}>Tanggal pengamatan</Text>
+            <View style={styles.chipRow}>
+              {[
+                { key: "hari_ini", label: "Hari ini" },
+                { key: "kemarin", label: "Kemarin" },
+              ].map((t) => {
+                const val =
+                  t.key === "hari_ini"
+                    ? todayIso()
+                    : new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+                return (
+                  <TouchableOpacity
+                    key={t.key}
+                    style={[styles.chip, obsTanggal === val && styles.chipActive]}
+                    onPress={() => setObsTanggal(val)}
+                  >
+                    <Text style={[styles.chipText, obsTanggal === val && styles.chipTextActive]}>
+                      {t.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TextInput
+              style={styles.input}
+              value={obsTanggal}
+              onChangeText={setObsTanggal}
+              placeholder="YYYY-MM-DD"
+            />
             <Text style={styles.label}>Petak / Lahan (wajib)</Text>
             <View style={styles.chipRow}>
               {petakList.map((pt) => (
@@ -3672,6 +3743,7 @@ export default function CatatScreen({
                   setDoubleCheck({
                     judul: "Konfirmasi Pengamatan",
                     baris: [
+                      `Tanggal: ${obsTanggal}`,
                       `Petak: ${petakNama}`,
                       `Jenis: ${obsJenis}`,
                       ...(obsJenis === "cuaca"
