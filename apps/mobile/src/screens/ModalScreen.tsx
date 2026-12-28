@@ -21,6 +21,7 @@ import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format"
 import { cetakBeritaAcaraPorsi, cetakKuitansiSetoran } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
+import { hitungProyeksiBerjalan, type ProyeksiBerjalan } from "../lib/proyeksi";
 import { waLink } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 
@@ -95,12 +96,9 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
   const [pembayaranInvestor, setPembayaranInvestor] = useState<
     { investor_id: string; jenis: string; jumlah: number }[]
   >([]);
-  const [estimasiProyeksi, setEstimasiProyeksi] = useState<{
-    omzet: number;
-    biayaTotal: number;
-    labaEstimasi: number;
-    roiPersen: number;
-  } | null>(null);
+  const [estimasiProyeksi, setEstimasiProyeksi] = useState<
+    (ProyeksiBerjalan & { roiPersen: number }) | null
+  >(null);
 
   // Form buat siklus baru (fleksibel untuk lahan/siklus mana pun)
   const [showSiklusModal, setShowSiklusModal] = useState(false);
@@ -211,51 +209,14 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         setPembayaranInvestor([]);
       }
 
-      // Estimasi proyeksi berjalan: omzet − (pengeluaran + upah belum + utang belum)
+      // Estimasi proyeksi berjalan: omzet − (pengeluaran + upah belum + utang
+      // belum + biaya produk terpakai FIFO). Logika sama dengan Laporan → Proyeksi.
       try {
-        const [{ data: petik }, { data: keluar }, { data: ut }, { data: utPel }] =
-          await Promise.all([
-            supabase.from("petikan").select("omzet").eq("siklus_id", aktif.id),
-            supabase.from("pengeluaran").select("total").eq("siklus_id", aktif.id),
-            supabase
-              .from("utang")
-              .select("id, jumlah")
-              .eq("siklus_id", aktif.id)
-              .eq("status", "belum_lunas")
-              .is("deleted_at", null),
-            supabase
-              .from("utang_pelunasan")
-              .select("utang_id, jumlah")
-              .eq("siklus_id", aktif.id)
-              .is("deleted_at", null),
-          ]);
-        const { data: absBelum } = await supabase
-          .from("absensi")
-          .select("upah, terbayar")
-          .eq("siklus_id", aktif.id)
-          .eq("status_bayar", "belum");
-        const pelUt = new Map<string, number>();
-        for (const p of utPel ?? []) {
-          pelUt.set(p.utang_id, (pelUt.get(p.utang_id) ?? 0) + Number(p.jumlah));
-        }
-        const utangBelum = (ut ?? []).reduce(
-          (a, u: any) => a + Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0)),
-          0,
-        );
-        const upahBelum = (absBelum ?? []).reduce(
-          (a, r: any) => a + Math.max(0, Number(r.upah ?? 0) - Number(r.terbayar ?? 0)),
-          0,
-        );
-        const omzet = (petik ?? []).reduce((a, p: any) => a + Number(p.omzet ?? 0), 0);
-        const biayaTotal =
-          (keluar ?? []).reduce((a, k: any) => a + Number(k.total ?? 0), 0) + upahBelum + utangBelum;
-        const labaEstimasi = omzet - biayaTotal;
+        const p = await hitungProyeksiBerjalan(aktif.id);
         const modalProyek = Number(aktif.kebutuhan_modal ?? 0);
         setEstimasiProyeksi({
-          omzet,
-          biayaTotal,
-          labaEstimasi,
-          roiPersen: modalProyek > 0 ? Math.round((labaEstimasi / modalProyek) * 1000) / 10 : 0,
+          ...p,
+          roiPersen: modalProyek > 0 ? Math.round((p.labaEstimasi / modalProyek) * 1000) / 10 : 0,
         });
       } catch {
         setEstimasiProyeksi(null);
@@ -732,12 +693,28 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         <View style={styles.card}>
           <Text style={styles.label}>Estimasi Proyeksi Berjalan</Text>
           <Text style={styles.muted}>
-            Omzet panen: {formatRupiah(estimasiProyeksi.omzet)} · Total biaya berjalan:{" "}
-            {formatRupiah(estimasiProyeksi.biayaTotal)}
+            Omzet panen: {formatRupiah(estimasiProyeksi.omzet)} ({estimasiProyeksi.kgPanen} kg)
+            {siklus.target_kg && Number(siklus.target_kg) > 0
+              ? ` · realisasi ${Math.round((estimasiProyeksi.kgPanen / Number(siklus.target_kg)) * 100)}% target`
+              : ""}
           </Text>
+          <Text style={styles.muted}>
+            Biaya berjalan: {formatRupiah(estimasiProyeksi.biayaTotal)} (op{" "}
+            {formatRupiah(estimasiProyeksi.biayaOperasional)} + produk terpakai{" "}
+            {formatRupiah(estimasiProyeksi.biayaProdukTerpakai)})
+          </Text>
+          {estimasiProyeksi.totalBeliProduk > 0 ? (
+            <Text style={[styles.muted, { fontSize: 12 }]}>
+              Produk: beli {formatRupiah(estimasiProyeksi.totalBeliProduk)} · sisa stok
+              estimasi {formatRupiah(estimasiProyeksi.nilaiStokEstimasi)}
+            </Text>
+          ) : null}
           <Text style={styles.value}>
             Estimasi laba: {formatRupiah(estimasiProyeksi.labaEstimasi)} (
             {estimasiProyeksi.roiPersen}% ROI sementara)
+            {siklus.target_omzet != null && Number(siklus.target_omzet) > 0
+              ? ` · ${Math.round((estimasiProyeksi.omzet / Number(siklus.target_omzet)) * 100)}% target omzet`
+              : ""}
           </Text>
           <Text style={[styles.muted, { fontSize: 12 }]}>
             Estimasi awal — posisi final dihitung di rekap & penutupan. Detail: Laporan → Proyeksi

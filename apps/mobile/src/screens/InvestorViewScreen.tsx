@@ -92,6 +92,7 @@ interface InvestorData {
       target_serangan?: string | null;
       produk: string;
       petak: string | null;
+      pekerja?: string | null;
       catatan: string | null;
     }[];
     pengamatan: {
@@ -172,6 +173,8 @@ interface InvestorData {
     roi_persen: number;
     total_tanaman: number;
     biaya_per_tanaman: number;
+    target_kg?: number | null;
+    target_omzet?: number | null;
   };
   penutupan?: {
     status_siklus: string;
@@ -630,7 +633,11 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               </Text>
               <Text style={styles.muted}>
                 Omzet panen: {formatRupiah(data.proyeksi_berjalan.omzet)} (
-                {data.proyeksi_berjalan.kg_panen} kg)
+                {data.proyeksi_berjalan.kg_panen} kg
+                {data.proyeksi_berjalan.target_kg
+                  ? ` · ${Math.round((data.proyeksi_berjalan.kg_panen / data.proyeksi_berjalan.target_kg) * 100)}% target`
+                  : ""}
+                )
               </Text>
               <Text style={styles.muted}>
                 Total biaya berjalan: {formatRupiah(data.proyeksi_berjalan.biaya_total)} (operasional{" "}
@@ -1002,6 +1009,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                     {a.cuaca ? ` · ${a.cuaca.replace("_", " ")}` : ""}
                     {a.suhu_c != null ? ` · ${a.suhu_c}°C` : ""}
                     {a.target_serangan ? ` · 🎯 ${a.target_serangan}` : ""}
+                    {a.pekerja ? ` · 👷 ${a.pekerja}` : ""}
                   </Text>
                   {a.catatan ? <Text style={[styles.muted, { fontSize: 12 }]}>📝 {a.catatan}</Text> : null}
                 </View>

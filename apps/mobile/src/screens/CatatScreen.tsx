@@ -2020,13 +2020,19 @@ export default function CatatScreen({
           <Text style={[styles.muted, { fontSize: 11, marginTop: 2 }]}>
             Dasar · Susulan · Daun · Kocor · Semprot
           </Text>
-          {Math.max(badgeMenu.semprot ?? 0, badgeMenu.kocor ?? 0, badgeMenu.pupuk ?? 0) > 0 ? (
-            <View style={styles.badgeKetinggalan}>
-              <Text style={styles.badgeKetinggalanText}>
-                {Math.max(badgeMenu.semprot ?? 0, badgeMenu.kocor ?? 0, badgeMenu.pupuk ?? 0)}
+          {(
+            [
+              ["Semprot", badgeMenu.semprot],
+              ["Kocor", badgeMenu.kocor],
+              ["Pupuk", badgeMenu.pupuk],
+            ] as const
+          )
+            .filter(([, v]) => (v ?? 0) > 0)
+            .map(([label, v]) => (
+              <Text key={label} style={{ color: "#C62828", fontSize: 11, fontWeight: "700", marginTop: 2 }}>
+                ⚠ {label} lewat {v} hari
               </Text>
-            </View>
-          ) : null}
+            ))}
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#1565C0", backgroundColor: "#E3F2FD" }]}

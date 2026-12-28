@@ -1006,6 +1006,8 @@ export function cetakLaporanProyeksi(params: {
   persenTerkumpul: string;
   omzet: number;
   kgPanen: number;
+  targetKg?: number | null;
+  targetOmzet?: number | null;
   biayaOperasional: number;
   upahBelum: number;
   utangBelum: number;
@@ -1034,6 +1036,8 @@ export function cetakLaporanProyeksi(params: {
     <table>
       <tbody>
         <tr><td>Omzet panen (petikan)</td><td style="text-align:right">${formatRupiah(params.omzet)} (${params.kgPanen} kg)</td></tr>
+        ${params.targetKg != null && Number(params.targetKg) > 0 ? `<tr><td>Realisasi panen vs target ${params.targetKg} kg</td><td style="text-align:right">${params.kgPanen} kg (${Math.round((params.kgPanen / Number(params.targetKg)) * 100)}%)</td></tr>` : ""}
+        ${params.targetOmzet != null && Number(params.targetOmzet) > 0 ? `<tr><td>Realisasi omzet vs target ${formatRupiah(Number(params.targetOmzet))}</td><td style="text-align:right">${formatRupiah(params.omzet)} (${Math.round((params.omzet / Number(params.targetOmzet)) * 100)}%)</td></tr>` : ""}
         <tr><td>Biaya operasional tercatat (pengeluaran)</td><td style="text-align:right">${formatRupiah(params.biayaOperasional)}</td></tr>
         <tr><td>Upah belum dibayar (kewajiban)</td><td style="text-align:right">${formatRupiah(params.upahBelum)}</td></tr>
         <tr><td>Utang belum lunas (kewajiban)</td><td style="text-align:right">${formatRupiah(params.utangBelum)}</td></tr>

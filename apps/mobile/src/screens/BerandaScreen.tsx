@@ -5,6 +5,7 @@ import { formatHst, formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { hitungHst } from "../lib/utils";
+import { hitungProyeksiBerjalan, type ProyeksiBerjalan } from "../lib/proyeksi";
 
 interface PetikanSingkat {
   tanggal: string;
@@ -25,6 +26,9 @@ interface RingkasanBeranda {
   danaInvestorStatus: "cukup" | "kurang" | "telat";
   selisihDana: number;
   tanggalBatasDana: string;
+  targetKg: number | null;
+  targetOmzet: number | null;
+  proyeksi: (ProyeksiBerjalan & { roiPersen: number }) | null;
 }
 
 export default function BerandaScreen({
@@ -53,9 +57,11 @@ export default function BerandaScreen({
         aset_nilai: number;
         batas_status_dana: string;
         persen_minimum_dana: number;
+        target_kg: number | null;
+        target_omzet: number | null;
       } | null = null;
 
-      const kolomSiklus = "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana";
+      const kolomSiklus = "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, target_kg, target_omzet";
       if (siklusId) {
         const { data: siklusList } = await supabase
           .from("siklus")
@@ -172,6 +178,9 @@ export default function BerandaScreen({
         danaInvestorStatus = "kurang";
       }
 
+      const proj = await hitungProyeksiBerjalan(s.id).catch(() => null);
+      const modalProyek = Number(s.kebutuhan_modal ?? 0);
+
       setData({
         siklusNama: s.nama,
         hst,
@@ -191,6 +200,11 @@ export default function BerandaScreen({
         danaInvestorStatus,
         selisihDana,
         tanggalBatasDana: tanggalBatas,
+        targetKg: s.target_kg != null ? Number(s.target_kg) : null,
+        targetOmzet: s.target_omzet != null ? Number(s.target_omzet) : null,
+        proyeksi: proj
+          ? { ...proj, roiPersen: modalProyek > 0 ? Math.round((proj.labaEstimasi / modalProyek) * 1000) / 10 : 0 }
+          : null,
       });
     } finally {
       setLoading(false);
@@ -304,6 +318,28 @@ export default function BerandaScreen({
           {formatRupiah(data.kebutuhanTunai)}
         </Text>
       </View>
+      {data.proyeksi ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Proyeksi berjalan (estimasi)</Text>
+          <Text style={styles.muted}>
+            Omzet: {formatRupiah(data.proyeksi.omzet)} ({data.proyeksi.kgPanen} kg)
+            {data.targetKg && data.targetKg > 0
+              ? ` · ${Math.round((data.proyeksi.kgPanen / data.targetKg) * 100)}% target`
+              : ""}
+          </Text>
+          <Text style={styles.muted}>
+            Biaya berjalan: {formatRupiah(data.proyeksi.biayaTotal)} — op{" "}
+            {formatRupiah(data.proyeksi.biayaOperasional)} + produk terpakai{" "}
+            {formatRupiah(data.proyeksi.biayaProdukTerpakai)}
+            {data.proyeksi.totalBeliProduk > 0
+              ? ` (beli ${formatRupiah(data.proyeksi.totalBeliProduk)}, sisa stok ±${formatRupiah(data.proyeksi.nilaiStokEstimasi)})`
+              : ""}
+          </Text>
+          <Text style={styles.valueBig}>
+            Estimasi laba {formatRupiah(data.proyeksi.labaEstimasi)} · ROI {data.proyeksi.roiPersen}%
+          </Text>
+        </View>
+      ) : null}
       <View style={styles.card}>
         <Text style={styles.label}>Petikan terakhir</Text>
         {data.petikanTerakhir ? (

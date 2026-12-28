@@ -314,8 +314,8 @@ Deno.serve(async (req: Request) => {
           ? supabase.from("setoran").select("jumlah").in("investor_id", invIds)
           : Promise.resolve({ data: [] as any[] }),
         supabase.from("petak").select("jumlah_tanaman").eq("siklus_id", siklusId),
-        supabase.from("pembelian").select("produk_id, jumlah, total").eq("siklus_id", siklusId),
-        supabase.from("aplikasi").select("produk_id, jumlah_habis").eq("siklus_id", siklusId),
+        supabase.from("pembelian").select("produk_id, tanggal, jumlah, total").eq("siklus_id", siklusId),
+        supabase.from("aplikasi").select("produk_id, tanggal, jumlah_habis, created_at").eq("siklus_id", siklusId),
       ]);
       const omzet = (petik ?? []).reduce((a, r: any) => a + Number(r.omzet), 0);
       const kg = (petik ?? []).reduce((a, r: any) => a + Number(r.kg), 0);
@@ -323,20 +323,41 @@ Deno.serve(async (req: Request) => {
       const dana = (setoran ?? []).reduce((a, r: any) => a + Number(r.jumlah), 0);
       const totalTanaman = (petak ?? []).reduce((a, r: any) => a + (r.jumlah_tanaman != null ? Number(r.jumlah_tanaman) : 0), 0);
       const modalProyek = Number(s?.kebutuhan_modal ?? 0);
-      const beliPerProduk = new Map<string, { qty: number; nilai: number }>();
-      for (const b of beli ?? []) {
+      // FIFO: lot pembelian urut tanggal dikonsumsi aplikasi urut tanggal.
+      const lotMap = new Map<string, { sisa: number; hargaSatuan: number }[]>();
+      const avgMap = new Map<string, { qty: number; nilai: number }>();
+      for (const b of [...(beli ?? [])].sort((x: any, y: any) => String(x.tanggal).localeCompare(String(y.tanggal)))) {
         if (!b.produk_id) continue;
-        const cur = beliPerProduk.get(b.produk_id) ?? { qty: 0, nilai: 0 };
-        cur.qty += Number(b.jumlah ?? 0);
-        cur.nilai += Number(b.total ?? 0);
-        beliPerProduk.set(b.produk_id, cur);
+        const qty = Number(b.jumlah ?? 0);
+        const lot = { sisa: qty, hargaSatuan: qty > 0 ? Number(b.total ?? 0) / qty : 0 };
+        if (!lotMap.has(b.produk_id)) lotMap.set(b.produk_id, []);
+        lotMap.get(b.produk_id)!.push(lot);
+        const avg = avgMap.get(b.produk_id) ?? { qty: 0, nilai: 0 };
+        avg.qty += qty;
+        avg.nilai += Number(b.total ?? 0);
+        avgMap.set(b.produk_id, avg);
       }
       const totalBeli = (beli ?? []).reduce((a, r: any) => a + Number(r.total), 0);
       let biayaProduk = 0;
-      for (const a of app ?? []) {
+      const appUrut = [...(app ?? [])].sort(
+        (x: any, y: any) => String(x.tanggal).localeCompare(String(y.tanggal)) || String(x.created_at ?? "").localeCompare(String(y.created_at ?? "")),
+      );
+      for (const a of appUrut) {
         if (!a.produk_id) continue;
-        const b = beliPerProduk.get(a.produk_id);
-        if (b && b.qty > 0) biayaProduk += Number(a.jumlah_habis ?? 0) * (b.nilai / b.qty);
+        let sisaPakai = Number(a.jumlah_habis ?? 0);
+        if (sisaPakai <= 0) continue;
+        for (const lot of lotMap.get(a.produk_id) ?? []) {
+          if (sisaPakai <= 0) break;
+          if (lot.sisa <= 0) continue;
+          const ambil = Math.min(lot.sisa, sisaPakai);
+          biayaProduk += ambil * lot.hargaSatuan;
+          lot.sisa -= ambil;
+          sisaPakai -= ambil;
+        }
+        if (sisaPakai > 0) {
+          const avg = avgMap.get(a.produk_id);
+          if (avg && avg.qty > 0) biayaProduk += sisaPakai * (avg.nilai / avg.qty);
+        }
       }
       biayaProduk = Math.round(biayaProduk);
       const nilaiStok = Math.max(0, totalBeli - biayaProduk);

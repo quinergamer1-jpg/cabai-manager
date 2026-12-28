@@ -235,7 +235,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("aplikasi")
-          .select("jenis, tanggal, jumlah_habis, dosis, satuan_dosis, volume_air_liter, cuaca, suhu_c, target_serangan, catatan, petak:petak_id(nama), produk:produk_id(nama)")
+          .select("jenis, tanggal, jumlah_habis, dosis, satuan_dosis, volume_air_liter, cuaca, suhu_c, target_serangan, pekerja_ids, catatan, petak:petak_id(nama), produk:produk_id(nama)")
           .eq("siklus_id", inv.siklus_id)
           .order("tanggal", { ascending: false })
           .limit(30),
@@ -352,11 +352,11 @@ Deno.serve(async (req) => {
           .eq("id", inv.siklus_id)
           .maybeSingle(),
       ),
-      // Semua aplikasi (tanpa limit) untuk estimasi biaya produk terpakai
+      // Semua aplikasi (tanpa limit) untuk estimasi biaya produk terpakai (FIFO)
       safe(
         supabase
           .from("aplikasi")
-          .select("produk_id, jumlah_habis")
+          .select("produk_id, tanggal, jumlah_habis, created_at")
           .eq("siklus_id", inv.siklus_id),
       ),
     ]);
@@ -454,6 +454,7 @@ Deno.serve(async (req) => {
       total: Number(p.total),
       sumber_dana: p.sumber_dana,
     }));
+    const pkMap = new Map((pekerjaRows as any[]).map((p) => [p.id, p.nama ?? "Pekerja"]));
     const aktivitasList = (aplRows as any[]).map((a) => ({
       tanggal: a.tanggal,
       jenis: a.jenis,
@@ -466,6 +467,10 @@ Deno.serve(async (req) => {
       target_serangan: a.target_serangan ?? null,
       produk: (a.produk as { nama: string } | null)?.nama ?? "-",
       petak: (a.petak as { nama: string } | null)?.nama ?? null,
+      pekerja:
+        Array.isArray(a.pekerja_ids) && a.pekerja_ids.length > 0
+          ? a.pekerja_ids.map((id: string) => pkMap.get(id) ?? "?").join(", ")
+          : null,
       catatan: a.catatan ?? null,
     }));
     const pengamatanList = (obsRows as any[]).map((o) => ({
@@ -631,21 +636,41 @@ Deno.serve(async (req) => {
       .filter((u) => u.jenis !== "pembelian")
       .reduce((a, u) => a + sisaUtang(u), 0);
 
-    // Estimasi biaya produk terpakai: rata-rata harga beli per produk
-    // dikali jumlah terpakai via aplikasi. Sisa = nilai persediaan.
-    const beliPerProduk = new Map<string, { qty: number; nilai: number }>();
-    for (const b of pbAllRows as any[]) {
+    // Biaya produk FIFO: lot pembelian urut tanggal dikonsumsi aplikasi urut
+    // tanggal; kelebihan pemakaian dinilai harga rata-rata produk tsb.
+    const lotMap = new Map<string, { sisa: number; hargaSatuan: number }[]>();
+    const avgMap = new Map<string, { qty: number; nilai: number }>();
+    for (const b of [...(pbAllRows as any[])].sort((x, y) => String(x.tanggal).localeCompare(String(y.tanggal)))) {
       if (!b.produk_id) continue;
-      const cur = beliPerProduk.get(b.produk_id) ?? { qty: 0, nilai: 0 };
-      cur.qty += Number(b.jumlah ?? 0);
-      cur.nilai += Number(b.total ?? 0);
-      beliPerProduk.set(b.produk_id, cur);
+      const qty = Number(b.jumlah ?? 0);
+      const lot = { sisa: qty, hargaSatuan: qty > 0 ? Number(b.total ?? 0) / qty : 0 };
+      if (!lotMap.has(b.produk_id)) lotMap.set(b.produk_id, []);
+      lotMap.get(b.produk_id)!.push(lot);
+      const avg = avgMap.get(b.produk_id) ?? { qty: 0, nilai: 0 };
+      avg.qty += qty;
+      avg.nilai += Number(b.total ?? 0);
+      avgMap.set(b.produk_id, avg);
     }
     let biayaProdukTerpakai = 0;
-    for (const a of aplSemuaRows as any[]) {
+    const appUrut = [...(aplSemuaRows as any[])].sort(
+      (x, y) => String(x.tanggal).localeCompare(String(y.tanggal)) || String(x.created_at ?? "").localeCompare(String(y.created_at ?? "")),
+    );
+    for (const a of appUrut) {
       if (!a.produk_id) continue;
-      const b = beliPerProduk.get(a.produk_id);
-      if (b && b.qty > 0) biayaProdukTerpakai += Number(a.jumlah_habis ?? 0) * (b.nilai / b.qty);
+      let sisaPakai = Number(a.jumlah_habis ?? 0);
+      if (sisaPakai <= 0) continue;
+      for (const lot of lotMap.get(a.produk_id) ?? []) {
+        if (sisaPakai <= 0) break;
+        if (lot.sisa <= 0) continue;
+        const ambil = Math.min(lot.sisa, sisaPakai);
+        biayaProdukTerpakai += ambil * lot.hargaSatuan;
+        lot.sisa -= ambil;
+        sisaPakai -= ambil;
+      }
+      if (sisaPakai > 0) {
+        const avg = avgMap.get(a.produk_id);
+        if (avg && avg.qty > 0) biayaProdukTerpakai += sisaPakai * (avg.nilai / avg.qty);
+      }
     }
     biayaProdukTerpakai = Math.round(biayaProdukTerpakai);
     const nilaiStokEstimasi = Math.max(0, totalBeli - biayaProdukTerpakai);
@@ -684,6 +709,9 @@ Deno.serve(async (req) => {
       total_tanaman: totalTanaman,
       biaya_per_tanaman:
         totalTanaman > 0 ? Math.round(biayaTotalBerjalan / totalTanaman) : 0,
+      target_kg: siklusDetailRows?.target_kg != null ? Number(siklusDetailRows.target_kg) : null,
+      target_omzet:
+        siklusDetailRows?.target_omzet != null ? Number(siklusDetailRows.target_omzet) : null,
     };
 
     // --- Kuitansi pembayaran ke investor ini ---

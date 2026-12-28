@@ -13,6 +13,7 @@ import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { formatPersenBps, formatRupiah } from "../lib/format";
 import { getErrMsg, hitungHst, todayIso } from "../lib/utils";
+import { hitungProyeksiBerjalan } from "../lib/proyeksi";
 import {
   cetakLaporanAktivitas,
   cetakLaporanArusKasAkun,
@@ -601,92 +602,13 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             .is("deleted_at", null);
           return (invs ?? []).map((i: any) => i.id);
         })();
-        const pekerjaIds = await (async () => {
-          const { data: p } = await supabase
-            .from("pekerja")
-            .select("id")
-            .eq("siklus_id", siklus.id)
-            .is("deleted_at", null);
-          return (p ?? []).map((x: any) => x.id);
-        })();
-        const [petik, keluar, upahBelum, ut, utPel, petakRows, setoranRows, beliRows, appRows] = await Promise.all([
-          supabase
-            .from("petikan")
-            .select("kg, omzet")
-            .eq("siklus_id", siklus.id)
-            .lte("tanggal", sampai),
-          supabase
-            .from("pengeluaran")
-            .select("total")
-            .eq("siklus_id", siklus.id)
-            .lte("tanggal", sampai),
-          pekerjaIds.length
-            ? supabase
-                .from("absensi")
-                .select("upah")
-                .in("pekerja_id", pekerjaIds)
-                .lte("tanggal", sampai)
-                .eq("status_bayar", "belum")
-            : Promise.resolve({ data: [] as any[] }),
-          supabase
-            .from("utang")
-            .select("id, jumlah, jenis")
-            .eq("siklus_id", siklus.id)
-            .eq("status", "belum_lunas")
-            .is("deleted_at", null),
-          supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", siklus.id).is("deleted_at", null),
+        const [proj, petakRows, setoranRows] = await Promise.all([
+          hitungProyeksiBerjalan(siklus.id, sampai),
           supabase.from("petak").select("jumlah_tanaman").eq("siklus_id", siklus.id),
           invIds.length
             ? supabase.from("setoran").select("jumlah").in("investor_id", invIds)
             : Promise.resolve({ data: [] as any[] }),
-          supabase
-            .from("pembelian")
-            .select("produk_id, jumlah, total")
-            .eq("siklus_id", siklus.id),
-          supabase
-            .from("aplikasi")
-            .select("produk_id, jumlah_habis")
-            .eq("siklus_id", siklus.id),
         ]);
-        const pelUt = new Map<string, number>();
-        for (const p of utPel.data ?? []) {
-          pelUt.set(p.utang_id, (pelUt.get(p.utang_id) ?? 0) + Number(p.jumlah));
-        }
-        // Utang pembelian (produk kredit) tidak dihitung dua kali: biayanya
-        // sudah diwakili biaya produk terpakai di bawah.
-        const sisaUtang = (u: any) => Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0));
-        const utangBeli = (ut.data ?? [])
-          .filter((u: any) => u.jenis === "pembelian")
-          .reduce((a, u: any) => a + sisaUtang(u), 0);
-        const utangLain = (ut.data ?? [])
-          .filter((u: any) => u.jenis !== "pembelian")
-          .reduce((a, u: any) => a + sisaUtang(u), 0);
-
-        // Biaya produk = estimasi konsumsi: rata-rata harga beli per produk
-        // dikali jumlah terpakai via aplikasi. Sisa = nilai persediaan.
-        const beliPerProduk = new Map<string, { qty: number; nilai: number }>();
-        for (const b of beliRows.data ?? []) {
-          const cur = beliPerProduk.get(b.produk_id) ?? { qty: 0, nilai: 0 };
-          cur.qty += Number(b.jumlah);
-          cur.nilai += Number(b.total);
-          beliPerProduk.set(b.produk_id, cur);
-        }
-        const totalBeliProduk = (beliRows.data ?? []).reduce((a, b: any) => a + Number(b.total), 0);
-        let biayaProdukTerpakai = 0;
-        for (const a of appRows.data ?? []) {
-          if (!a.produk_id) continue;
-          const b = beliPerProduk.get(a.produk_id);
-          if (b && b.qty > 0) biayaProdukTerpakai += Number(a.jumlah_habis) * (b.nilai / b.qty);
-        }
-        biayaProdukTerpakai = Math.round(biayaProdukTerpakai);
-        const nilaiStokEstimasi = Math.max(0, totalBeliProduk - biayaProdukTerpakai);
-
-        const omzet = (petik.data ?? []).reduce((a, p: any) => a + Number(p.omzet), 0);
-        const kgPanen = (petik.data ?? []).reduce((a, p: any) => a + Number(p.kg), 0);
-        const biayaOp = (keluar.data ?? []).reduce((a, k: any) => a + Number(k.total), 0);
-        const upahBelumTotal = (upahBelum.data ?? []).reduce((a, u: any) => a + Number(u.upah), 0);
-        const biayaTotal = biayaOp + upahBelumTotal + utangLain + biayaProdukTerpakai;
-        const labaEstimasi = omzet - biayaTotal;
         const danaTerkumpul = (setoranRows.data ?? []).reduce((a, s: any) => a + Number(s.jumlah), 0);
         const kebutuhanTunai = hitungKebutuhanTunai(siklus.kebutuhan_modal, siklus.aset_nilai);
         const statusDana = cekStatusDana(
@@ -705,20 +627,22 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           asetNilai: siklus.aset_nilai,
           danaTerkumpul,
           persenTerkumpul: formatPersenBps(statusDana.persenTerkumpulBps),
-          omzet,
-          kgPanen,
-          biayaOperasional: biayaOp,
-          upahBelum: upahBelumTotal,
-          utangBelum: utangLain,
-          utangPembelian: utangBeli,
-          totalBeliProduk,
-          biayaProdukTerpakai,
-          nilaiStokEstimasi,
-          biayaTotal,
-          labaEstimasi,
-          roiPersen: siklus.kebutuhan_modal > 0 ? `${((labaEstimasi / siklus.kebutuhan_modal) * 100).toFixed(1)}%` : "-",
+          omzet: proj.omzet,
+          kgPanen: proj.kgPanen,
+          targetKg: siklus.target_kg,
+          targetOmzet: siklus.target_omzet,
+          biayaOperasional: proj.biayaOperasional,
+          upahBelum: proj.upahBelum,
+          utangBelum: proj.utangBelum,
+          utangPembelian: proj.utangPembelian,
+          totalBeliProduk: proj.totalBeliProduk,
+          biayaProdukTerpakai: proj.biayaProdukTerpakai,
+          nilaiStokEstimasi: proj.nilaiStokEstimasi,
+          biayaTotal: proj.biayaTotal,
+          labaEstimasi: proj.labaEstimasi,
+          roiPersen: siklus.kebutuhan_modal > 0 ? `${((proj.labaEstimasi / siklus.kebutuhan_modal) * 100).toFixed(1)}%` : "-",
           totalTanaman,
-          biayaPerTanaman: totalTanaman > 0 ? Math.round(biayaTotal / totalTanaman) : 0,
+          biayaPerTanaman: totalTanaman > 0 ? Math.round(proj.biayaTotal / totalTanaman) : 0,
         });
       } else if (jenis === "lahan") {
         // Lintas siklus: cocokkan petak berdasarkan nama lahan
