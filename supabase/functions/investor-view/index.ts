@@ -205,6 +205,8 @@ Deno.serve(async (req) => {
       penRow,
       porsiRow,
       kuitRows,
+      utangRows,
+      utangPelRows,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
       safe(supabase.from("kas_masuk").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
@@ -233,7 +235,6 @@ Deno.serve(async (req) => {
           .from("aplikasi")
           .select("jenis, tanggal, jumlah_habis, catatan, petak:petak_id(nama), produk:produk_id(nama)")
           .eq("siklus_id", inv.siklus_id)
-          .is("deleted_at", null)
           .order("tanggal", { ascending: false })
           .limit(30),
       ),
@@ -264,8 +265,7 @@ Deno.serve(async (req) => {
         supabase
           .from("petak")
           .select("nama, luas_m2, jumlah_tanaman, lokasi_maps")
-          .eq("siklus_id", inv.siklus_id)
-          .is("deleted_at", null),
+          .eq("siklus_id", inv.siklus_id),
       ),
       safe(
         supabase
@@ -326,6 +326,21 @@ Deno.serve(async (req) => {
           .is("deleted_at", null)
           .order("created_at", { ascending: false })
           .limit(100),
+      ),
+      safe(
+        supabase
+          .from("utang")
+          .select("id, jumlah")
+          .eq("siklus_id", inv.siklus_id)
+          .eq("status", "belum_lunas")
+          .is("deleted_at", null),
+      ),
+      safe(
+        supabase
+          .from("utang_pelunasan")
+          .select("utang_id, jumlah")
+          .eq("siklus_id", inv.siklus_id)
+          .is("deleted_at", null),
       ),
     ]);
 
@@ -576,6 +591,48 @@ Deno.serve(async (req) => {
     const hakPengelolaTotal = labaBersih - hakInvestorTotal;
     const hakInvestorSendiri = Math.round((hakInvestorTotal * porsiBps) / 10000);
 
+    // --- Proyeksi berjalan: total biaya, laba estimasi, ROI, biaya/tanaman ---
+    const pelUtMap = new Map<string, number>();
+    for (const p of utangPelRows as any[]) {
+      pelUtMap.set(p.utang_id, (pelUtMap.get(p.utang_id) ?? 0) + Number(p.jumlah));
+    }
+    const utangBelum = (utangRows as any[]).reduce(
+      (a, u) => a + Math.max(0, Number(u.jumlah) - (pelUtMap.get(u.id) ?? 0)),
+      0,
+    );
+    const upahBelum = (absRows as any[]).reduce((a, r) => {
+      if (r.status_bayar === "lunas") return a;
+      return a + Math.max(0, Number(r.upah ?? 0) - Number(r.terbayar ?? 0));
+    }, 0);
+    const biayaTotalBerjalan = totalKeluar + upahBelum + utangBelum;
+    const labaEstimasiBerjalan = totalOmzet - biayaTotalBerjalan;
+    const kebutuhanTunai = Math.max(
+      0,
+      Number(siklus?.kebutuhan_modal ?? 0) - Number(siklus?.aset_nilai ?? 0),
+    );
+    const totalTanaman = (petakRows as any[]).reduce(
+      (a, p) => a + (p.jumlah_tanaman != null ? Number(p.jumlah_tanaman) : 0),
+      0,
+    );
+    const proyeksiBerjalan = {
+      dana_terkumpul: totalSetoranSemua,
+      kebutuhan_tunai: kebutuhanTunai,
+      persen_terkumpul:
+        kebutuhanTunai > 0 ? Math.round((totalSetoranSemua * 1000) / kebutuhanTunai) / 10 : 0,
+      omzet: totalOmzet,
+      kg_panen: (petAll as any[]).reduce((a, p) => a + Number(p.kg ?? 0), 0),
+      biaya_operasional: totalKeluar,
+      upah_belum: upahBelum,
+      utang_belum: utangBelum,
+      biaya_total: biayaTotalBerjalan,
+      laba_estimasi: labaEstimasiBerjalan,
+      roi_persen:
+        modalProyek > 0 ? Math.round((labaEstimasiBerjalan / modalProyek) * 1000) / 10 : 0,
+      total_tanaman: totalTanaman,
+      biaya_per_tanaman:
+        totalTanaman > 0 ? Math.round(biayaTotalBerjalan / totalTanaman) : 0,
+    };
+
     // --- Kuitansi pembayaran ke investor ini ---
     const kuitansiList = (kuitRows as any[]).map((k) => ({
       id: k.id,
@@ -698,6 +755,7 @@ Deno.serve(async (req) => {
           })),
         },
         analisis,
+        proyeksi_berjalan: proyeksiBerjalan,
         grafik: { kas_per_bulan: kasPerBulan, petikan_per_grade: petikanPerGrade },
         penutupan: (() => {
           // Data final tersimpan (Fase B): utamakan penutupan + penutupan_porsi

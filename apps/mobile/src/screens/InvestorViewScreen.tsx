@@ -134,6 +134,21 @@ interface InvestorData {
     kas_per_bulan: { bulan: string; masuk: number; keluar: number }[];
     petikan_per_grade: { grade: string; kg: number }[];
   };
+  proyeksi_berjalan?: {
+    dana_terkumpul: number;
+    kebutuhan_tunai: number;
+    persen_terkumpul: number;
+    omzet: number;
+    kg_panen: number;
+    biaya_operasional: number;
+    upah_belum: number;
+    utang_belum: number;
+    biaya_total: number;
+    laba_estimasi: number;
+    roi_persen: number;
+    total_tanaman: number;
+    biaya_per_tanaman: number;
+  };
   penutupan?: {
     status_siklus: string;
     final?: boolean;
@@ -553,6 +568,35 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             Pengelola dengan harga negosiasi — masuk kas akhir, menutup modal dulu, sisanya dibagi
             60/40.
           </Text>
+          {data.proyeksi_berjalan ? (
+            <>
+              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20", marginTop: 8 }]}>
+                Proyeksi berjalan (estimasi)
+              </Text>
+              <Text style={styles.muted}>
+                Dana terkumpul: {formatRupiah(data.proyeksi_berjalan.dana_terkumpul)} (
+                {data.proyeksi_berjalan.persen_terkumpul}% dari kebutuhan tunai{" "}
+                {formatRupiah(data.proyeksi_berjalan.kebutuhan_tunai)})
+              </Text>
+              <Text style={styles.muted}>
+                Omzet panen: {formatRupiah(data.proyeksi_berjalan.omzet)} (
+                {data.proyeksi_berjalan.kg_panen} kg)
+              </Text>
+              <Text style={styles.muted}>
+                Total biaya berjalan: {formatRupiah(data.proyeksi_berjalan.biaya_total)} (operasional{" "}
+                {formatRupiah(data.proyeksi_berjalan.biaya_operasional)} + upah belum{" "}
+                {formatRupiah(data.proyeksi_berjalan.upah_belum)} + utang{" "}
+                {formatRupiah(data.proyeksi_berjalan.utang_belum)})
+              </Text>
+              <Text style={styles.muted}>
+                Estimasi laba kotor: {formatRupiah(data.proyeksi_berjalan.laba_estimasi)} · ROI
+                sementara {data.proyeksi_berjalan.roi_persen}%
+                {data.proyeksi_berjalan.total_tanaman > 0
+                  ? ` · Biaya/tanaman ${formatRupiah(data.proyeksi_berjalan.biaya_per_tanaman)}`
+                  : ""}
+              </Text>
+            </>
+          ) : null}
           {Platform.OS === "web" ? (
             <TouchableOpacity
               style={[styles.statusBadge, { alignSelf: "flex-start", marginTop: 8 }]}

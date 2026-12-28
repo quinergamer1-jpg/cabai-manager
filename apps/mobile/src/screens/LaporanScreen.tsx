@@ -20,6 +20,7 @@ import {
   cetakLaporanKesehatan,
   cetakLaporanModal,
   cetakLaporanPanen,
+  cetakLaporanPemakaian,
   cetakLaporanProyeksi,
   cetakLaporanStokPembelian,
   cetakLaporanUtangPiutang,
@@ -34,7 +35,8 @@ type JenisLaporan =
   | "biaya"
   | "kas"
   | "kesehatan"
-  | "proyeksi";
+  | "proyeksi"
+  | "pemakaian";
 
 const JENIS_LABEL: Record<JenisLaporan, string> = {
   aktivitas: "Aktivitas",
@@ -46,6 +48,7 @@ const JENIS_LABEL: Record<JenisLaporan, string> = {
   kas: "Arus Kas per Akun",
   kesehatan: "Kesehatan Lahan",
   proyeksi: "Proyeksi Siklus",
+  pemakaian: "Pemakaian Produk",
 };
 
 interface SiklusRingkas {
@@ -424,6 +427,71 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           perPetak: [...perPetak.entries()]
             .map(([petak, v]) => ({ petak, ...v }))
             .sort((a, b) => b.totalMati - a.totalMati),
+        });
+      } else if (jenis === "pemakaian") {
+        const [{ data: app }, petakMap, produkMap, { data: ops }] = await Promise.all([
+          supabase
+            .from("aplikasi")
+            .select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis, operator_id, catatan")
+            .eq("siklus_id", siklus.id)
+            .gte("tanggal", dari)
+            .lte("tanggal", sampai)
+            .order("tanggal", { ascending: true }),
+          namaPetakMap(),
+          namaProdukMap(),
+          supabase.from("pengguna").select("id, nama"),
+        ]);
+        const opMap = new Map((ops ?? []).map((o: any) => [o.id, o.nama]));
+        const perProduk = new Map<
+          string,
+          { produk: string; satuan: string; totalPakai: number; jml: number; dosis: number[]; satuanDosis: string }
+        >();
+        const detailRows = (app ?? []).map((a: any) => {
+          const prod = produkMap.get(a.produk_id);
+          const nama = prod?.nama ?? "-";
+          const cur = perProduk.get(a.produk_id) ?? {
+            produk: nama,
+            satuan: prod?.satuan ?? "",
+            totalPakai: 0,
+            jml: 0,
+            dosis: [] as number[],
+            satuanDosis: a.satuan_dosis ?? "",
+          };
+          cur.totalPakai += Number(a.jumlah_habis);
+          cur.jml += 1;
+          if (a.dosis != null) cur.dosis.push(Number(a.dosis));
+          if (a.satuan_dosis) cur.satuanDosis = a.satuan_dosis;
+          perProduk.set(a.produk_id, cur);
+          return {
+            tanggal: a.tanggal,
+            petak: a.petak_id ? petakMap.get(a.petak_id) ?? "-" : "Semua Petak",
+            jenis: a.jenis,
+            produk: nama,
+            jumlah: Number(a.jumlah_habis),
+            satuan: prod?.satuan ?? "",
+            dosis: a.dosis != null ? Number(a.dosis) : null,
+            satuanDosis: a.satuan_dosis ?? "",
+            operator: a.operator_id ? opMap.get(a.operator_id) ?? "-" : "-",
+          };
+        });
+        cetakLaporanPemakaian({
+          siklusNama: siklus.nama,
+          dari,
+          sampai,
+          ringkasan: [...perProduk.values()]
+            .map((r) => ({
+              produk: r.produk,
+              satuan: r.satuan,
+              totalPakai: Math.round(r.totalPakai * 1000) / 1000,
+              jmlAplikasi: r.jml,
+              dosisMin: r.dosis.length ? Math.min(...r.dosis) : null,
+              dosisMax: r.dosis.length ? Math.max(...r.dosis) : null,
+              dosisRata: r.dosis.length
+                ? Math.round((r.dosis.reduce((a, b) => a + b, 0) / r.dosis.length) * 100) / 100
+                : null,
+            }))
+            .sort((a, b) => b.totalPakai - a.totalPakai),
+          detail: detailRows,
         });
       } else if (jenis === "proyeksi") {
         const invIds = await (async () => {

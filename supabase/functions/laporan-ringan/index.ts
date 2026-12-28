@@ -76,6 +76,7 @@ Deno.serve(async (req: Request) => {
       kas: "Arus Kas per Akun",
       kesehatan: "Kesehatan & Mortalitas Lahan",
       proyeksi: "Proyeksi Siklus (Estimasi)",
+      pemakaian: "Pemakaian Produk",
     };
     if (!judulJenis[jenis]) {
       return new Response(JSON.stringify({ ok: false, error: "Jenis laporan tidak dikenal" }), {
@@ -292,6 +293,31 @@ Deno.serve(async (req: Request) => {
       baris.push(`Estimasi laba kotor (omzet − biaya op): ${formatRp(omzet - biayaOp)}`);
       if (totalTanaman > 0) baris.push(`Biaya per tanaman (per ${totalTanaman} tanaman): ${formatRp(Math.round(biayaOp / totalTanaman))}`);
       baris.push("", "_Upah belum & utang belum diperhitungkan di rekap — lihat PDF untuk rincian lengkap._");
+    } else if (jenis === "pemakaian") {
+      const [{ data: app }, { data: petak }, { data: prod }] = await Promise.all([
+        supabase.from("aplikasi").select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId),
+        supabase.from("produk").select("id, nama, satuan_default").is("deleted_at", null),
+      ]);
+      const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
+      const prMap = new Map((prod ?? []).map((p: any) => [p.id, p.nama]));
+      const perProd = new Map<string, { total: number; jml: number; dosis: number[] }>();
+      for (const a of app ?? []) {
+        const n = prMap.get(a.produk_id) ?? "?";
+        const c = perProd.get(n) ?? { total: 0, jml: 0, dosis: [] };
+        c.total += Number(a.jumlah_habis); c.jml += 1;
+        if (a.dosis != null) c.dosis.push(Number(a.dosis));
+        perProd.set(n, c);
+      }
+      baris.push(`Total: ${app?.length ?? 0} aplikasi pemakaian`);
+      for (const [n, v] of [...perProd.entries()].sort((a, b) => b[1].total - a[1].total)) {
+        const d = v.dosis.length ? ` · dosis ${Math.min(...v.dosis)}–${Math.max(...v.dosis)}` : "";
+        baris.push(`• ${n}: ${v.total} (${v.jml}x)${d}`);
+      }
+      baris.push("", "*10 pemakaian terakhir:*" );
+      for (const a of (app ?? []).slice(-10).reverse()) {
+        baris.push(`• ${a.tanggal} ${pMap.get(a.petak_id) ?? "Umum"} — ${LABEL_JENIS[a.jenis] ?? a.jenis} · ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis}${a.satuan_dosis ? ` ${a.satuan_dosis}` : ""})` : ""}`);
+      }
     }
 
     const pesan = baris.join("\n");

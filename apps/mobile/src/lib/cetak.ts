@@ -1006,3 +1006,69 @@ export function cetakLaporanProyeksi(params: {
   `;
   bukaPrintHtml("Ringkasan Proyek Berjalan", html);
 }
+
+export function cetakLaporanPemakaian(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  ringkasan: {
+    produk: string;
+    satuan: string;
+    totalPakai: number;
+    jmlAplikasi: number;
+    dosisMin: number | null;
+    dosisMax: number | null;
+    dosisRata: number | null;
+  }[];
+  detail: {
+    tanggal: string;
+    petak: string;
+    jenis: string;
+    produk: string;
+    jumlah: number;
+    satuan: string;
+    dosis: number | null;
+    satuanDosis: string;
+    operator: string;
+  }[];
+}) {
+  const rowsRingkasan = params.ringkasan
+    .map(
+      (r) =>
+        `<tr>
+          <td>${r.produk}</td>
+          <td style="text-align:right">${r.jmlAplikasi}x</td>
+          <td style="text-align:right">${r.totalPakai} ${r.satuan}</td>
+          <td style="text-align:right">${r.dosisMin != null ? `${r.dosisMin}–${r.dosisMax}` : "-"}</td>
+          <td style="text-align:right">${r.dosisRata != null ? r.dosisRata : "-"}</td>
+        </tr>`,
+    )
+    .join("");
+  const rowsDetail = params.detail
+    .map(
+      (d) =>
+        `<tr>
+          <td>${d.tanggal}</td><td>${d.petak}</td><td>${d.jenis}</td><td>${d.produk}</td>
+          <td style="text-align:right">${d.jumlah} ${d.satuan}</td>
+          <td style="text-align:right">${d.dosis != null ? `${d.dosis} ${d.satuanDosis}` : "-"}</td>
+          <td>${d.operator || "-"}</td>
+        </tr>`,
+    )
+    .join("");
+  const html = `
+    ${kepalaLaporan("LAPORAN PEMAKAIAN PRODUK (DETAIL DOSIS)", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    <h3 style="text-align:left;font-size:14px">Rekap per produk</h3>
+    <table>
+      <thead><tr><th>Produk</th><th>Aplikasi</th><th>Total Terpakai</th><th>Rentang Dosis</th><th>Dosis Rata-rata</th></tr></thead>
+      <tbody>${rowsRingkasan || "<tr><td colspan='5'>Tidak ada pemakaian pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Rincian pemakaian</h3>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Produk</th><th>Jumlah Habis</th><th>Dosis</th><th>Operator</th></tr></thead>
+      <tbody>${rowsDetail || "<tr><td colspan='7'>Tidak ada data.</td></tr>"}</tbody>
+    </table>
+    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Pemakaian Produk", html);
+}
