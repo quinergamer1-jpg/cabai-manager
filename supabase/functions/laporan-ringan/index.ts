@@ -371,6 +371,115 @@ Deno.serve(async (req: Request) => {
       baris.push(`Estimasi laba kotor (omzet − biaya op − produk terpakai): ${formatRp(omzet - biayaOp - biayaProduk)}`);
       if (totalTanaman > 0) baris.push(`Biaya per tanaman (per ${totalTanaman} tanaman, blm termasuk upah/utang): ${formatRp(Math.round((biayaOp + biayaProduk) / totalTanaman))}`);
       baris.push("", "_Upah belum & utang belum diperhitungkan di rekap — lihat PDF untuk rincian lengkap._");
+    } else if (jenis === "biaya_berjalan") {
+      const { data: s } = await supabase.from("siklus").select("kebutuhan_modal, aset_nilai").eq("id", siklusId).maybeSingle();
+      const [{ data: petik }, { data: keluar }, { data: pekerja }, { data: abs }, { data: ut }, { data: utPel }, { data: beli }, { data: app }] = await Promise.all([
+        supabase.from("petikan").select("id, tanggal, kg, grade, harga_per_kg, omzet").eq("siklus_id", siklusId).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("pengeluaran").select("kategori, total, tanggal, kegiatan").eq("siklus_id", siklusId).lte("tanggal", sampai),
+        supabase.from("pekerja").select("id, nama").eq("siklus_id", siklusId).is("deleted_at", null),
+        supabase.from("absensi").select("pekerja_id, tanggal, petikan_id, jenis_kegiatan, kegiatan, upah, terbayar, status_bayar").eq("siklus_id", siklusId).lte("tanggal", sampai).limit(5000),
+        supabase.from("utang").select("id, jenis, jumlah").eq("siklus_id", siklusId).eq("status", "belum_lunas").is("deleted_at", null),
+        supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", siklusId).is("deleted_at", null),
+        supabase.from("pembelian").select("produk_id, tanggal, jumlah, total").eq("siklus_id", siklusId).lte("tanggal", sampai),
+        supabase.from("aplikasi").select("produk_id, tanggal, jumlah_habis, created_at").eq("siklus_id", siklusId).lte("tanggal", sampai),
+      ]);
+      // FIFO produk (sama seperti proyeksi)
+      const lotMap = new Map<string, { sisa: number; hargaSatuan: number }[]>();
+      const avgMap = new Map<string, { qty: number; nilai: number }>();
+      for (const b of [...(beli ?? [])].sort((x: any, y: any) => String(x.tanggal).localeCompare(String(y.tanggal)))) {
+        if (!b.produk_id) continue;
+        const qty = Number(b.jumlah ?? 0);
+        const lot = { sisa: qty, hargaSatuan: qty > 0 ? Number(b.total ?? 0) / qty : 0 };
+        if (!lotMap.has(b.produk_id)) lotMap.set(b.produk_id, []);
+        lotMap.get(b.produk_id)!.push(lot);
+        const avg = avgMap.get(b.produk_id) ?? { qty: 0, nilai: 0 };
+        avg.qty += qty; avg.nilai += Number(b.total ?? 0);
+        avgMap.set(b.produk_id, avg);
+      }
+      let biayaProduk = 0;
+      const appUrut = [...(app ?? [])].sort((x: any, y: any) => String(x.tanggal).localeCompare(String(y.tanggal)) || String(x.created_at ?? "").localeCompare(String(y.created_at ?? "")));
+      for (const a of appUrut) {
+        if (!a.produk_id) continue;
+        let sisaPakai = Number(a.jumlah_habis ?? 0);
+        if (sisaPakai <= 0) continue;
+        for (const lot of lotMap.get(a.produk_id) ?? []) {
+          if (sisaPakai <= 0) break;
+          if (lot.sisa <= 0) continue;
+          const ambil = Math.min(lot.sisa, sisaPakai);
+          biayaProduk += ambil * lot.hargaSatuan;
+          lot.sisa -= ambil; sisaPakai -= ambil;
+        }
+        if (sisaPakai > 0) {
+          const avg = avgMap.get(a.produk_id);
+          if (avg && avg.qty > 0) biayaProduk += sisaPakai * (avg.nilai / avg.qty);
+        }
+      }
+      biayaProduk = Math.round(biayaProduk);
+      // Upah belum per pekerja (sisa) + total upah petik per tanggal
+      const pelUtMap = new Map<string, number>();
+      for (const pl of utPel ?? []) pelUtMap.set(pl.utang_id, (pelUtMap.get(pl.utang_id) ?? 0) + Number(pl.jumlah));
+      const sisaUtang = (u: any) => Math.max(0, Number(u.jumlah) - (pelUtMap.get(u.id) ?? 0));
+      const utangBelum = (ut ?? []).filter((u: any) => u.jenis !== "pembelian").reduce((a, u: any) => a + sisaUtang(u), 0);
+      const petaNama = new Map((pekerja ?? []).map((w: any) => [w.id, w.nama]));
+      const upahBelumPerPekerja = new Map<string, number>();
+      const upahPetikPerTgl = new Map<string, number>();
+      let upahBelum = 0;
+      for (const a of abs ?? []) {
+        const sisa = a.status_bayar === "lunas" ? 0 : Math.max(0, Number(a.upah ?? 0) - Number(a.terbayar ?? 0));
+        if (sisa > 0) {
+          upahBelum += sisa;
+          upahBelumPerPekerja.set(a.pekerja_id, (upahBelumPerPekerja.get(a.pekerja_id) ?? 0) + sisa);
+        }
+        const adalahPetik = a.petikan_id != null || a.jenis_kegiatan === "petik" || (a.kegiatan ?? "").startsWith("Petik");
+        if (adalahPetik) upahPetikPerTgl.set(a.tanggal, (upahPetikPerTgl.get(a.tanggal) ?? 0) + Number(a.upah ?? 0));
+      }
+      const biayaOp = (keluar ?? []).reduce((a, r: any) => a + Number(r.total), 0);
+      const totalBiaya = biayaOp + upahBelum + utangBelum + biayaProduk;
+      const omzet = (petik ?? []).reduce((a, r: any) => a + Number(r.omzet ?? 0), 0);
+      const kgPanen = (petik ?? []).reduce((a, r: any) => a + Number(r.kg ?? 0), 0);
+      // Harga referensi = rata-rata tertimbang petikan
+      const hargaRef = kgPanen > 0 ? Math.round((petik ?? []).reduce((a, r: any) => a + Number(r.kg ?? 0) * Number(r.harga_per_kg ?? 0), 0) / kgPanen) : 0;
+      const kgEq = (rupiah: number) => (hargaRef > 0 ? rupiah / hargaRef : 0);
+      baris.push(`_Biaya berjalan per ${sampai} — estimasi, rincian lengkap di PDF._`, "");
+      baris.push(`Total biaya berjalan: ${formatRp(totalBiaya)}`);
+      baris.push(`= op ${formatRp(biayaOp)} + upah belum ${formatRp(upahBelum)} + utang ${formatRp(utangBelum)} + produk FIFO ${formatRp(biayaProduk)}`);
+      baris.push(`Omzet panen ${formatRp(omzet)} (${kgPanen} kg) · estimasi laba ${formatRp(omzet - totalBiaya)}`);
+      if (hargaRef > 0) {
+        baris.push("", `Konversi @ ${formatRp(hargaRef)}/kg:`);
+        baris.push(`• Biaya berjalan ≈ ${kgEq(totalBiaya).toFixed(1)} kg cabai`);
+        baris.push(`• Bersih estimasi ≈ ${Math.max(0, kgPanen - kgEq(totalBiaya)).toFixed(1)} kg`);
+        const perKat2 = new Map<string, number>();
+        for (const k of keluar ?? []) perKat2.set(k.kategori, (perKat2.get(k.kategori) ?? 0) + Number(k.total));
+        for (const [nama, sisa] of [...upahBelumPerPekerja.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+          perKat2.set(`Upah blm — ${petaNama.get(nama) ?? "?"}`, sisa);
+        }
+        for (const [k, v] of [...perKat2.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) {
+          baris.push(`• ${k}: ${formatRp(v)} ≈ ${kgEq(v).toFixed(1)} kg`);
+        }
+      }
+      // Per petikan per tanggal (5 terakhir)
+      const perTgl = new Map<string, { kg: number; omzet: number; harga: number }>();
+      for (const r of petik ?? []) {
+        const cur = perTgl.get(r.tanggal) ?? { kg: 0, omzet: 0, harga: 0 };
+        cur.kg += Number(r.kg ?? 0);
+        cur.omzet += Number(r.omzet ?? 0);
+        perTgl.set(r.tanggal, cur);
+      }
+      const tglList = [...perTgl.entries()].sort((a, b) => b[0].localeCompare(a[0])).slice(0, 5);
+      if (tglList.length > 0) {
+        const biayaPanenPerTgl = new Map<string, number>();
+        for (const k of keluar ?? []) {
+          if ((k.kegiatan ?? "").startsWith("Petik/Panen")) biayaPanenPerTgl.set(k.tanggal, (biayaPanenPerTgl.get(k.tanggal) ?? 0) + Number(k.total));
+        }
+        baris.push("", "Per petikan (terakhir):");
+        for (const [tgl, v] of tglList) {
+          const hargaT = v.kg > 0 ? Math.round(v.omzet / v.kg) : 0;
+          const biayaT = (biayaPanenPerTgl.get(tgl) ?? 0) + (upahPetikPerTgl.get(tgl) ?? 0);
+          const kgT = hargaT > 0 ? biayaT / hargaT : 0;
+          const bersih = v.omzet - biayaT;
+          baris.push(`• ${tgl}: ${v.kg} kg @${formatRp(hargaT)} = ${formatRp(v.omzet)} · biaya ${formatRp(biayaT)} ≈ ${kgT.toFixed(1)} kg · bersih ${formatRp(bersih)}${bersih >= 0 ? ` (${(v.kg - kgT).toFixed(1)} kg)` : ""}`);
+        }
+      }
     } else if (jenis === "pemakaian") {
       const [{ data: app }, { data: petak }, { data: prod }] = await Promise.all([
         supabase.from("aplikasi").select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),

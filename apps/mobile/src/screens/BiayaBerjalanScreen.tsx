@@ -68,6 +68,10 @@ export default function BiayaBerjalanScreen({
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [data?.pengeluaran]);
 
+  // Tabel konversi = bucket yang sama dengan proyeksi.biayaTotal:
+  // pengeluaran + upah BELUM + produk FIFO + utang non-pembelian.
+  // Upah akumulasi penuh sengaja tidak dipakai agar tidak dobel dengan
+  // upah yang sudah tercatat di pengeluaran (sudah dibayar / slip).
   const barisKonversi = useMemo(() => {
     if (!data || !proj) return [];
     const rows: { label: string; rupiah: number; sub?: string }[] = [];
@@ -75,11 +79,11 @@ export default function BiayaBerjalanScreen({
       rows.push({ label: LABEL_KATEGORI[kat] ?? kat, rupiah: total });
     }
     for (const u of data.upahList) {
-      if (u.totalUpah > 0)
+      if (u.sisa > 0)
         rows.push({
-          label: `Upah — ${u.nama}`,
-          rupiah: u.totalUpah,
-          sub: u.sisa > 0 ? `sisa ${formatRupiah(u.sisa)}` : "lunas",
+          label: `Upah belum — ${u.nama}`,
+          rupiah: u.sisa,
+          sub: `dari total ${formatRupiah(u.totalUpah)}`,
         });
     }
     for (const pt of data.produkTerpakai) {
@@ -90,13 +94,13 @@ export default function BiayaBerjalanScreen({
       });
     }
     for (const u of data.utangList) {
-      rows.push({ label: `Utang belum — ${u.jenis}`, rupiah: u.sisa });
+      if (u.jenis !== "pembelian") rows.push({ label: `Utang belum — ${u.jenis}`, rupiah: u.sisa });
     }
     return rows.sort((a, b) => b.rupiah - a.rupiah);
   }, [data, proj, perKategori]);
 
   const totalKonversi = barisKonversi.reduce((a, r) => a + r.rupiah, 0);
-  const kgBiaya = kg(totalKonversi);
+  const kgBiaya = proj ? kg(proj.biayaTotal) : 0;
   const kgOmzet = proj ? proj.kgPanen : 0;
   const kgBersih = kgOmzet - kgBiaya;
 
@@ -159,12 +163,13 @@ export default function BiayaBerjalanScreen({
             />
             {hargaRefNum > 0 ? (
               <>
-                {/* Ringkasan posisi dalam kg */}
+                {/* Ringkasan posisi dalam kg — modal terpakai = biayaTotal proyeksi */}
                 <View style={styles.ringkasanKg}>
-                  <Text style={styles.ringkasanKgLabel}>Modal terpakai ≈</Text>
+                  <Text style={styles.ringkasanKgLabel}>Modal terpakai (biaya berjalan) ≈</Text>
                   <Text style={styles.ringkasanKgNilai}>{kgText(kgBiaya)}</Text>
                   <Text style={styles.muted}>
-                    Omzet panen {kgText(kgOmzet)} − biaya {kgText(kgBiaya)} ={" "}
+                    {formatRupiah(proj.biayaTotal)} ÷ {formatRupiah(hargaRefNum)}/kg. Omzet panen{" "}
+                    {kgText(kgOmzet)} − biaya {kgText(kgBiaya)} ={" "}
                     <Text style={{ color: kgBersih >= 0 ? "#1B5E20" : "#C62828", fontWeight: "700" }}>
                       bersih {kgText(Math.max(0, kgBersih))}
                     </Text>
@@ -190,39 +195,59 @@ export default function BiayaBerjalanScreen({
                   </View>
                 </View>
                 <Text style={[styles.muted, { marginTop: 6 }]}>
-                  Catatan: upah dihitung akumulasi penuh (bukan hanya yang belum dibayar);
-                  produk terpakai = nilai FIFO per produk. Total ini mendekati biaya berjalan.
+                  Catatan: tabel ini = komponen biaya berjalan (sama dengan proyeksi): upah yang
+                  sudah dibayar sudah termasuk di pengeluaran, jadi hanya upah belum yang ditambah.
+                  Utang jenis pembelian diwakili biaya produk terpakai (FIFO), tidak dihitung dobel.
                 </Text>
               </>
             ) : null}
           </View>
 
-          {data.perPetikanHari.length > 0 ? (
+          {data.perPetikan.length > 0 ? (
             <View style={styles.card}>
-              <Text style={styles.label}>Per petikan (per hari) — konversi kg</Text>
+              <Text style={styles.label}>Per petikan — rincian grade & konversi kg</Text>
               <Text style={styles.muted}>
-                Biaya panen = pengeluaran berkegiatan Petik/Panen hari itu. Upah petik = absensi
-                jenis petik hari itu. Konversi memakai harga/kg petikan hari tersebut.
+                Upah per pekerja diambil presisi dari catatan petikan (absensi.petikan_id).
+                Biaya panen dialokasikan per tanggal proporsional kg. Konversi memakai harga/kg
+                petikan hari itu.
               </Text>
-              {data.perPetikanHari.map((h) => {
-                const kgPanen = konversiBiayaKeKg(h.biayaPanen, h.hargaPerKg);
-                const kgUpah = konversiBiayaKeKg(h.upahPetik, h.hargaPerKg);
-                const kgTotal = konversiBiayaKeKg(h.totalBiaya, h.hargaPerKg);
-                const kgBersihPetik = h.kg - kgTotal;
+              {data.perPetikan.map((ev) => {
+                const kgPanen = ev.hargaPerKg > 0 ? konversiBiayaKeKg(ev.biayaPanen, ev.hargaPerKg) : 0;
+                const kgUpah = ev.hargaPerKg > 0 ? konversiBiayaKeKg(ev.upahPetik, ev.hargaPerKg) : 0;
+                const kgTotal = ev.hargaPerKg > 0 ? konversiBiayaKeKg(ev.totalBiaya, ev.hargaPerKg) : 0;
+                const kgBersihPetik = ev.kg - kgTotal;
                 return (
-                  <View key={h.tanggal} style={styles.petikanBox}>
+                  <View key={ev.key} style={styles.petikanBox}>
                     <Text style={styles.petikanJudul}>
-                      {h.tanggal} — {kgText(h.kg)} @ {formatRupiah(h.hargaPerKg)}/kg = {formatRupiah(h.omzet)}
+                      {ev.tanggal}
+                      {ev.petakNama ? ` · ${ev.petakNama}` : ""} — {kgText(ev.kg)} @{" "}
+                      {formatRupiah(ev.hargaPerKg)}/kg = {formatRupiah(ev.omzet)}
                     </Text>
-                    <Baris label="Biaya panen tercatat" nilai={h.biayaPanen} />
+                    {ev.grades.map((g, gi) => (
+                      <Text key={gi} style={styles.gradeLine}>
+                        Grade {g.grade}: {kgText(g.kg)} @ {formatRupiah(g.hargaPerKg)} = {formatRupiah(g.omzet)}
+                      </Text>
+                    ))}
+                    <Baris label="Biaya panen tercatat" nilai={ev.biayaPanen} />
                     <Baris label="  → kg cabai" nilai={0} teks={`${kgText(kgPanen)}`} />
-                    <Baris label="Upah petik hari itu" nilai={h.upahPetik} />
-                    <Baris label="  → kg cabai" nilai={0} teks={`${kgText(kgUpah)}`} />
-                    <Baris label="Total biaya petikan" nilai={h.totalBiaya} />
+                    {ev.upahPerPekerja.map((u) => (
+                      <View key={u.pekerjaId} style={styles.upahPetikRow}>
+                        <Text style={styles.upahPetikNama}>
+                          Upah {u.nama}: {formatRupiah(u.upah)}
+                        </Text>
+                        <Text style={styles.upahPetikKg}>
+                          = {ev.hargaPerKg > 0 ? kgText(konversiBiayaKeKg(u.upah, ev.hargaPerKg)) : "-"}
+                        </Text>
+                      </View>
+                    ))}
+                    {ev.upahPerPekerja.length > 0 ? (
+                      <Baris label="  → total upah petik" nilai={0} teks={kgText(kgUpah)} />
+                    ) : null}
+                    <Baris label="Total biaya petikan" nilai={ev.totalBiaya} />
                     <Baris
                       label="Bersih petikan (omzet − biaya)"
                       nilai={0}
-                      teks={`${formatRupiah(h.omzet - h.totalBiaya)} = ${kgText(Math.max(0, kgBersihPetik))}`}
+                      teks={`${formatRupiah(ev.omzet - ev.totalBiaya)} = ${kgText(Math.max(0, kgBersihPetik))}`}
                       kuat
                     />
                   </View>
@@ -233,7 +258,11 @@ export default function BiayaBerjalanScreen({
 
           {data.upahList.length > 0 ? (
             <View style={styles.card}>
-              <Text style={styles.label}>Upah per pekerja (siklus)</Text>
+              <Text style={styles.label}>Upah per pekerja (siklus, akumulasi)</Text>
+              <Text style={styles.muted}>
+                Memo: total upah yang sudah + belum dibayar. Yang sudah dibayar sudah termasuk di
+                pengeluaran; di tabel konversi hanya sisa belum yang dihitung.
+              </Text>
               {data.upahList.map((u, i) => (
                 <View key={i} style={styles.konvRow}>
                   <View style={{ flex: 1 }}>
@@ -370,6 +399,15 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   petikanJudul: { fontSize: 13, fontWeight: "800", color: "#263238", marginBottom: 4 },
+  gradeLine: { fontSize: 12, color: "#546E7A", paddingLeft: 8 },
+  upahPetikRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 2,
+    paddingLeft: 8,
+  },
+  upahPetikNama: { fontSize: 12, color: "#546E7A", flex: 1 },
+  upahPetikKg: { fontSize: 11, color: "#2E7D32", fontWeight: "700" },
   riwayatRow: {
     flexDirection: "row",
     justifyContent: "space-between",

@@ -35,22 +35,47 @@ export interface ProdukTerpakaiRow {
 }
 
 export interface PetikanRow {
+  id: string;
   tanggal: string;
+  kg: number;
+  grade: string | null;
+  hargaPerKg: number;
+  omzet: number;
+  petakId: string | null;
+  pembeli: string | null;
+}
+
+export interface PetikanGrade {
+  grade: string;
   kg: number;
   hargaPerKg: number;
   omzet: number;
 }
 
-/** Agregasi biaya per hari petikan (petikan dikelompokkan per tanggal). */
-export interface PetikanHari {
+export interface UpahPetikPekerja {
+  pekerjaId: string;
+  nama: string;
+  upah: number;
+}
+
+/** Satu kali catat petik (bisa multi-grade, satu baris per grade). */
+export interface PetikanEvent {
+  /** Kunci unik: tanggal|petak|pembeli. */
+  key: string;
   tanggal: string;
+  petakId: string | null;
+  petakNama: string | null;
+  grades: PetikanGrade[];
   kg: number;
   omzet: number;
-  /** Rata-rata tertimbang harga/kg petikan hari itu. */
+  /** Rata-rata tertimbang harga/kg event ini. */
   hargaPerKg: number;
-  /** Pengeluaran berkegiatan Petik/Panen pada tanggal tsb. */
+  /** Id petikan yang direferensikan absensi.petikan_id. */
+  petikanIds: string[];
+  /** Pengeluaran berkegiatan Petik/Panen tanggal tsb (dialokasi proporsional kg). */
   biayaPanen: number;
-  /** Upah absensi jenis_kegiatan=petik pada tanggal tsb. */
+  /** Upah per pekerja untuk petikan ini (dari absensi.petikan_id / alokasi tanggal). */
+  upahPerPekerja: UpahPetikPekerja[];
   upahPetik: number;
   totalBiaya: number;
 }
@@ -66,7 +91,7 @@ export interface DataBiayaBerjalan {
   petikanRows: PetikanRow[];
   /** Rata-rata tertimbang harga_per_kg seluruh petikan siklus. */
   hargaRata2: number | null;
-  perPetikanHari: PetikanHari[];
+  perPetikan: PetikanEvent[];
 }
 
 /**
@@ -94,7 +119,7 @@ export async function muatDataBiayaBerjalan(
 
   const lte = (q: any) => (sampai ? q.lte("tanggal", sampai) : q);
 
-  const [p, keluar, pekerja, absensi, utang, utPel, produk, petik] = await Promise.all([
+  const [p, keluar, pekerja, absensi, utang, utPel, produk, petik, petak] = await Promise.all([
     hitungProyeksiBerjalan(s.id, sampai).catch(() => null),
     lte(
       supabase
@@ -106,7 +131,7 @@ export async function muatDataBiayaBerjalan(
     lte(
       supabase
         .from("absensi")
-        .select("pekerja_id, tanggal, jenis_kegiatan, kegiatan, upah, terbayar, status_bayar")
+        .select("id, pekerja_id, tanggal, petikan_id, jenis_kegiatan, kegiatan, upah, terbayar, status_bayar")
         .eq("siklus_id", s.id),
     ).limit(5000),
     supabase
@@ -118,14 +143,18 @@ export async function muatDataBiayaBerjalan(
     supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", s.id).is("deleted_at", null),
     supabase.from("produk").select("id, nama").is("deleted_at", null),
     lte(
-      supabase.from("petikan").select("tanggal, kg, harga_per_kg, omzet").eq("siklus_id", s.id),
+      supabase
+        .from("petikan")
+        .select("id, tanggal, kg, grade, harga_per_kg, omzet, petak_id, pembeli")
+        .eq("siklus_id", s.id),
     ).order("tanggal", { ascending: false }),
+    supabase.from("petak").select("id, nama").eq("siklus_id", s.id),
   ]);
 
   const keluarRows = (keluar.data ?? []) as PengeluaranRow[];
 
   // Upah per pekerja (akumulasi penuh + sisa belum dibayar)
-  const namaMap = new Map((pekerja.data ?? []).map((w: any) => [w.id, w.nama]));
+  const namaPekerja = new Map((pekerja.data ?? []).map((w: any) => [w.id, w.nama]));
   const upahMap = new Map<string, { total: number; terbayar: number }>();
   for (const a of absensi.data ?? []) {
     const cur = upahMap.get(a.pekerja_id) ?? { total: 0, terbayar: 0 };
@@ -135,7 +164,7 @@ export async function muatDataBiayaBerjalan(
   }
   const upahList: UpahPekerja[] = [...upahMap.entries()]
     .map(([id, v]) => ({
-      nama: namaMap.get(id) ?? "Pekerja",
+      nama: namaPekerja.get(id) ?? "Pekerja",
       totalUpah: v.total,
       terbayar: v.terbayar,
       sisa: Math.max(0, v.total - v.terbayar),
@@ -167,11 +196,16 @@ export async function muatDataBiayaBerjalan(
     .sort((a, b) => b.nilaiTerpakai - a.nilaiTerpakai);
 
   // Petikan + harga rata-rata tertimbang
+  const petakMap = new Map((petak.data ?? []).map((x: any) => [x.id, x.nama]));
   const petikanRows: PetikanRow[] = (petik.data ?? []).map((r: any) => ({
+    id: r.id,
     tanggal: r.tanggal,
     kg: Number(r.kg ?? 0),
+    grade: r.grade ?? null,
     hargaPerKg: Number(r.harga_per_kg ?? 0),
     omzet: Number(r.omzet ?? 0),
+    petakId: r.petak_id ?? null,
+    pembeli: r.pembeli ?? null,
   }));
   const totalKgSemua = petikanRows.reduce((a, r) => a + r.kg, 0);
   const hargaRata2 =
@@ -179,45 +213,96 @@ export async function muatDataBiayaBerjalan(
       ? Math.round(petikanRows.reduce((a, r) => a + r.kg * r.hargaPerKg, 0) / totalKgSemua)
       : null;
 
-  // Agregasi per hari petikan: biaya panen (pengeluaran Petik/Panen) + upah petik
+  // Kelompokkan petikan per event (satu catatan multi-grade)
+  const eventMap = new Map<string, PetikanEvent>();
+  for (const r of petikanRows) {
+    const key = `${r.tanggal}|${r.petakId ?? ""}|${r.pembeli ?? ""}`;
+    let ev = eventMap.get(key);
+    if (!ev) {
+      ev = {
+        key,
+        tanggal: r.tanggal,
+        petakId: r.petakId,
+        petakNama: r.petakId ? petakMap.get(r.petakId) ?? null : null,
+        grades: [],
+        kg: 0,
+        omzet: 0,
+        hargaPerKg: 0,
+        petikanIds: [],
+        biayaPanen: 0,
+        upahPerPekerja: [],
+        upahPetik: 0,
+        totalBiaya: 0,
+      };
+      eventMap.set(key, ev);
+    }
+    ev.grades.push({ grade: r.grade ?? "-", kg: r.kg, hargaPerKg: r.hargaPerKg, omzet: r.omzet });
+    ev.kg += r.kg;
+    ev.omzet += r.omzet;
+    ev.petikanIds.push(r.id);
+  }
+  const events = [...eventMap.values()].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
+
+  // Biaya panen per tanggal → alokasi proporsional kg per event di tanggal tsb
   const biayaPanenPerTgl = new Map<string, number>();
   for (const k of keluarRows) {
     if ((k.kegiatan ?? "").startsWith("Petik/Panen")) {
       biayaPanenPerTgl.set(k.tanggal, (biayaPanenPerTgl.get(k.tanggal) ?? 0) + Number(k.total));
     }
   }
-  const upahPetikPerTgl = new Map<string, number>();
+  const kgPerTgl = new Map<string, number>();
+  for (const ev of events) kgPerTgl.set(ev.tanggal, (kgPerTgl.get(ev.tanggal) ?? 0) + ev.kg);
+  for (const ev of events) {
+    const totalTgl = biayaPanenPerTgl.get(ev.tanggal) ?? 0;
+    const kgTgl = kgPerTgl.get(ev.tanggal) ?? 0;
+    ev.biayaPanen = kgTgl > 0 ? Math.round((totalTgl * ev.kg) / kgTgl) : 0;
+    ev.hargaPerKg = ev.kg > 0 ? Math.round(ev.omzet / ev.kg) : 0;
+  }
+
+  // Upah petik per event: utamakan absensi.petikan_id (presisi per petikan),
+  // fallback absensi petik tanpa petikan_id dialokasikan proporsional kg per tanggal.
+  const petikanIdKeEvent = new Map<string, PetikanEvent>();
+  for (const ev of events) for (const id of ev.petikanIds) petikanIdKeEvent.set(id, ev);
+  const upahTerpakaiIds = new Set<string>(); // hindari alokasi ganda utk baris tak tertaut
+  const upahPetikPerTgl = new Map<string, { total: number; perPekerja: Map<string, number> }>();
   for (const a of absensi.data ?? []) {
-    const adalahPetik =
-      a.jenis_kegiatan === "petik" || (a.kegiatan ?? "").startsWith("Petik");
-    if (adalahPetik) {
-      upahPetikPerTgl.set(a.tanggal, (upahPetikPerTgl.get(a.tanggal) ?? 0) + Number(a.upah ?? 0));
+    const adalahPetik = a.petikan_id != null || a.jenis_kegiatan === "petik" || (a.kegiatan ?? "").startsWith("Petik");
+    if (!adalahPetik) continue;
+    const upah = Number(a.upah ?? 0);
+    if (a.petikan_id && petikanIdKeEvent.has(a.petikan_id)) {
+      const ev = petikanIdKeEvent.get(a.petikan_id)!;
+      const cur = ev.upahPerPekerja.find((u) => u.pekerjaId === a.pekerja_id);
+      if (cur) cur.upah += upah;
+      else ev.upahPerPekerja.push({ pekerjaId: a.pekerja_id, nama: namaPekerja.get(a.pekerja_id) ?? "Pekerja", upah });
+      ev.upahPetik += upah;
+      upahTerpakaiIds.add(a.id);
+    } else {
+      // Tak tertaut ke petikan → pool per tanggal untuk alokasi proporsional
+      const t = a.tanggal;
+      const cur = upahPetikPerTgl.get(t) ?? { total: 0, perPekerja: new Map<string, number>() };
+      cur.total += upah;
+      cur.perPekerja.set(a.pekerja_id, (cur.perPekerja.get(a.pekerja_id) ?? 0) + upah);
+      upahPetikPerTgl.set(t, cur);
+      upahTerpakaiIds.add(a.id);
     }
   }
-  const perPetikanHari: PetikanHari[] = (() => {
-    const m = new Map<string, PetikanHari>();
-    for (const r of petikanRows) {
-      const cur = m.get(r.tanggal) ?? {
-        tanggal: r.tanggal,
-        kg: 0,
-        omzet: 0,
-        hargaPerKg: 0,
-        biayaPanen: 0,
-        upahPetik: 0,
-        totalBiaya: 0,
-      };
-      cur.kg += r.kg;
-      cur.omzet += r.omzet;
-      m.set(r.tanggal, cur);
+  for (const ev of events) {
+    const pool = upahPetikPerTgl.get(ev.tanggal);
+    const kgTgl = kgPerTgl.get(ev.tanggal) ?? 0;
+    if (pool && kgTgl > 0 && pool.total > 0) {
+      const rasio = ev.kg / kgTgl;
+      for (const [pid, upah] of pool.perPekerja) {
+        const bagian = Math.round(upah * rasio);
+        if (bagian <= 0) continue;
+        const cur = ev.upahPerPekerja.find((u) => u.pekerjaId === pid);
+        if (cur) cur.upah += bagian;
+        else ev.upahPerPekerja.push({ pekerjaId: pid, nama: namaPekerja.get(pid) ?? "Pekerja", upah: bagian });
+        ev.upahPetik += bagian;
+      }
     }
-    for (const h of m.values()) {
-      h.hargaPerKg = h.kg > 0 ? Math.round(h.omzet / h.kg) : 0;
-      h.biayaPanen = biayaPanenPerTgl.get(h.tanggal) ?? 0;
-      h.upahPetik = upahPetikPerTgl.get(h.tanggal) ?? 0;
-      h.totalBiaya = h.biayaPanen + h.upahPetik;
-    }
-    return [...m.values()].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
-  })();
+    ev.upahPerPekerja.sort((a, b) => b.upah - a.upah);
+    ev.totalBiaya = ev.biayaPanen + ev.upahPetik;
+  }
 
   return {
     siklusId: s.id,
@@ -229,6 +314,6 @@ export async function muatDataBiayaBerjalan(
     produkTerpakai,
     petikanRows,
     hargaRata2,
-    perPetikanHari,
+    perPetikan: events,
   };
 }

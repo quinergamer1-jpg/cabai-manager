@@ -1213,6 +1213,7 @@ export function cetakLaporanRiwayatLahan(params: {
   bukaPrintHtml("Riwayat Lahan", html);
 }
 
+
 const LABEL_KATEGORI_BIAYA: Record<string, string> = {
   bibit: "Bibit", pupuk_dasar: "Pupuk dasar", pupuk_susulan: "Pupuk susulan",
   pupuk_daun: "Pupuk daun", obat: "Obat", tenaga_kerja: "Tenaga kerja",
@@ -1227,7 +1228,8 @@ function fmtKg(kg: number): string {
 
 /**
  * PDF "Biaya Berjalan": ringkasan biaya, konversi rupiah→kg cabai,
- * rincian per hari petikan, upah per pekerja, dan riwayat pengeluaran.
+ * rincian per petikan (grade + upah per pekerja), upah per pekerja,
+ * dan riwayat pengeluaran.
  */
 export function cetakLaporanBiayaBerjalan(params: {
   data: import("./biayaBerjalan").DataBiayaBerjalan;
@@ -1238,7 +1240,9 @@ export function cetakLaporanBiayaBerjalan(params: {
   const harga = hargaReferensi && hargaReferensi > 0 ? hargaReferensi : data.hargaRata2;
   const kg = (rupiah: number) => (harga && harga > 0 ? rupiah / harga : 0);
 
-  // Baris konversi: kategori + upah per pekerja + produk + utang
+  // Baris konversi = bucket proyeksi.biayaTotal (tanpa dobel):
+  // pengeluaran per kategori + upah BELUM per pekerja + produk FIFO +
+  // utang belum non-pembelian.
   const konv: { label: string; rupiah: number; sub?: string }[] = [];
   const perKat = new Map<string, number>();
   for (const r of data.pengeluaran) {
@@ -1248,18 +1252,18 @@ export function cetakLaporanBiayaBerjalan(params: {
     konv.push({ label: LABEL_KATEGORI_BIAYA[k] ?? k, rupiah: v });
   }
   for (const u of data.upahList) {
-    if (u.totalUpah > 0)
+    if (u.sisa > 0)
       konv.push({
-        label: `Upah — ${u.nama}`,
-        rupiah: u.totalUpah,
-        sub: u.sisa > 0 ? `sisa ${formatRupiah(u.sisa)}` : "lunas",
+        label: `Upah belum — ${u.nama}`,
+        rupiah: u.sisa,
+        sub: `dari total akumulasi ${formatRupiah(u.totalUpah)}`,
       });
   }
   for (const pt of data.produkTerpakai) {
     konv.push({ label: `Produk — ${pt.nama}`, rupiah: pt.nilaiTerpakai, sub: `${pt.qtyTerpakai} unit` });
   }
   for (const u of data.utangList) {
-    konv.push({ label: `Utang belum — ${u.jenis}`, rupiah: u.sisa });
+    if (u.jenis !== "pembelian") konv.push({ label: `Utang belum — ${u.jenis}`, rupiah: u.sisa });
   }
   konv.sort((a, b) => b.rupiah - a.rupiah);
   const totalKonv = konv.reduce((a, r) => a + r.rupiah, 0);
@@ -1284,18 +1288,24 @@ export function cetakLaporanBiayaBerjalan(params: {
     )
     .join("");
 
-  const rowsPetik = data.perPetikanHari
-    .map((h) => {
-      const kgTotal = harga && h.hargaPerKg > 0 ? h.totalBiaya / h.hargaPerKg : 0;
-      const bersihKg = h.kg - kgTotal;
+  const rowsPetik = data.perPetikan
+    .map((ev) => {
+      const hargaEv = ev.hargaPerKg;
+      const kgTotal = hargaEv > 0 ? ev.totalBiaya / hargaEv : 0;
+      const bersihKg = ev.kg - kgTotal;
+      const gradeStr = ev.grades
+        .map((g) => `${g.grade} ${g.kg}kg@${formatRupiah(g.hargaPerKg)}`)
+        .join(" · ");
+      const upahStr = ev.upahPerPekerja
+        .map((u) => `${u.nama} ${formatRupiah(u.upah)}${hargaEv > 0 ? ` (${fmtKg(u.upah / hargaEv)})` : ""}`)
+        .join("<br>");
       return `<tr>
-        <td>${h.tanggal}</td>
-        <td style="text-align:right">${fmtKg(h.kg)} @ ${formatRupiah(h.hargaPerKg)}</td>
-        <td style="text-align:right">${formatRupiah(h.biayaPanen)}</td>
-        <td style="text-align:right">${formatRupiah(h.upahPetik)}</td>
-        <td style="text-align:right">${formatRupiah(h.totalBiaya)}</td>
-        <td style="text-align:right">${h.hargaPerKg ? fmtKg(kgTotal) : "-"}</td>
-        <td style="text-align:right">${formatRupiah(h.omzet - h.totalBiaya)}<br><span style="font-size:11px;color:#666">= ${bersihKg >= 0 ? fmtKg(bersihKg) : "-" + fmtKg(-bersihKg)}</span></td>
+        <td>${ev.tanggal}${ev.petakNama ? `<br><span style="font-size:11px;color:#666">${ev.petakNama}</span>` : ""}<br><span style="font-size:11px;color:#666">${gradeStr}</span></td>
+        <td style="text-align:right">${fmtKg(ev.kg)} @ ${formatRupiah(hargaEv)}</td>
+        <td style="text-align:right">${formatRupiah(ev.biayaPanen)}${hargaEv > 0 ? `<br><span style="font-size:11px;color:#666">${fmtKg(ev.biayaPanen / hargaEv)}</span>` : ""}</td>
+        <td>${upahStr || "-"}<br><span style="font-size:11px;color:#666">total ${formatRupiah(ev.upahPetik)}${hargaEv > 0 ? ` (${fmtKg(ev.upahPetik / hargaEv)})` : ""}</span></td>
+        <td style="text-align:right">${formatRupiah(ev.totalBiaya)}</td>
+        <td style="text-align:right">${formatRupiah(ev.omzet - ev.totalBiaya)}<br><span style="font-size:11px;color:#666">= ${bersihKg >= 0 ? fmtKg(bersihKg) : "-" + fmtKg(-bersihKg)}</span></td>
       </tr>`;
     })
     .join("");
@@ -1306,7 +1316,7 @@ export function cetakLaporanBiayaBerjalan(params: {
         `<tr><td>${u.nama}</td><td style="text-align:right">${formatRupiah(u.totalUpah)}</td>
         <td style="text-align:right">${formatRupiah(u.terbayar)}</td>
         <td style="text-align:right">${formatRupiah(u.sisa)}</td>
-        <td style="text-align:right">${harga ? fmtKg(kg(u.totalUpah)) : "-"}</td></tr>`,
+        <td style="text-align:right">${harga ? fmtKg(kg(u.sisa)) : "-"} <span style="font-size:11px;color:#666">(sisa)</span></td></tr>`,
     )
     .join("");
 
@@ -1320,7 +1330,7 @@ export function cetakLaporanBiayaBerjalan(params: {
     )
     .join("");
 
-  const kgBiaya = harga ? kg(totalKonv) : 0;
+  const kgBiaya = proj && harga ? proj.biayaTotal / harga : 0;
   const kgOmzet = proj?.kgPanen ?? 0;
 
   const html = `
@@ -1337,24 +1347,25 @@ export function cetakLaporanBiayaBerjalan(params: {
       <thead><tr><th>Komponen biaya</th><th style="text-align:right"> Rupiah</th><th style="text-align:right">Ekuivalen kg</th></tr></thead>
       <tbody>
         ${rowsKonv}
-        <tr><td><strong>Total biaya tercatat</strong></td>
-        <td style="text-align:right"><strong>${formatRupiah(totalKonv)}</strong></td>
+        <tr><td><strong>Total biaya berjalan</strong></td>
+        <td style="text-align:right"><strong>${formatRupiah(proj?.biayaTotal ?? totalKonv)}</strong></td>
         <td style="text-align:right"><strong>${harga ? fmtKg(kgBiaya) : "-"}</strong></td></tr>
         ${proj ? `<tr><td>Omzet panen (kg cabai)</td><td style="text-align:right">—</td><td style="text-align:right"><strong>${fmtKg(kgOmzet)}</strong></td></tr>
-        <tr><td><strong>Bersih estimasi (omzet − biaya berjalan)</strong></td><td style="text-align:right"><strong>${formatRupiah(proj.labaEstimasi)}</strong></td><td style="text-align:right"><strong>${fmtKg(Math.max(0, kgOmzet - kg(proj.biayaTotal)))}</strong></td></tr>` : ""}
+        <tr><td><strong>Bersih estimasi (omzet − biaya berjalan)</strong></td><td style="text-align:right"><strong>${formatRupiah(proj.labaEstimasi)}</strong></td><td style="text-align:right"><strong>${fmtKg(Math.max(0, kgOmzet - kgBiaya))}</strong></td></tr>` : ""}
       </tbody>
     </table>
-    <p style="font-size:11px;color:#666">Catatan: upah pada tabel konversi = akumulasi penuh; pada ringkasan = yang belum dibayar. Produk terpakai dinilai FIFO. Utang tidak bertanggal tetap kumulatif.</p>
-    ${data.perPetikanHari.length > 0 ? `
-    <h3 style="text-align:left;font-size:14px">Per petikan (per hari)</h3>
+    <p style="font-size:11px;color:#666">Catatan: komponen konversi = biaya berjalan (pengeluaran sudah termasuk upah yang dibayar; hanya upah belum yang ditambah). Produk terpakai dinilai FIFO. Utang jenis pembelian diwakili biaya produk terpakai. Utang tidak bertanggal tetap kumulatif.</p>
+    ${data.perPetikan.length > 0 ? `
+    <h3 style="text-align:left;font-size:14px">Per petikan (rincian grade & upah per pekerja)</h3>
     <table>
-      <thead><tr><th>Tanggal</th><th>Panen</th><th>Biaya Panen</th><th>Upah Petik</th><th>Total Biaya</th><th>Ekuivalen kg</th><th>Bersih petikan</th></tr></thead>
+      <thead><tr><th>Tanggal / Petak / Grade</th><th>Panen</th><th>Biaya Panen (kg)</th><th>Upah per Pekerja (kg)</th><th>Total Biaya</th><th>Bersih petikan</th></tr></thead>
       <tbody>${rowsPetik}</tbody>
-    </table>` : ""}
+    </table>
+    <p style="font-size:11px;color:#666">Konversi per petikan memakai harga/kg petikan hari itu. Biaya panen dialokasikan proporsional kg bila satu hari ada beberapa petikan. Upah per pekerja dari absensi.petikan_id (presisi) atau alokasi proporsional untuk data lama.</p>` : ""}
     ${data.upahList.length > 0 ? `
-    <h3 style="text-align:left;font-size:14px">Upah per pekerja</h3>
+    <h3 style="text-align:left;font-size:14px">Upah per pekerja (akumulasi)</h3>
     <table>
-      <thead><tr><th>Pekerja</th><th>Total Upah</th><th>Terbayar</th><th>Sisa</th><th>Ekuivalen kg</th></tr></thead>
+      <thead><tr><th>Pekerja</th><th>Total Upah</th><th>Terbayar</th><th>Sisa</th><th>Ekuivalen kg (sisa)</th></tr></thead>
       <tbody>${rowsUpah}</tbody>
     </table>` : ""}
     <h3 style="text-align:left;font-size:14px">Riwayat pengeluaran</h3>

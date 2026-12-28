@@ -838,17 +838,14 @@ export default function LaporanScreen({
           </View>
           <Text style={[styles.muted, { fontSize: 12, marginTop: 8 }]}>
             PDF berisi rincian transaksi + blok tanda tangan. Kirim Telegram = ringkasan teks ke grup pengelola.
-            {jenis === "biaya_berjalan" ? " (Telegram belum tersedia untuk jenis ini)" : ""}
           </Text>
           <View style={styles.rowBtns}>
             <TouchableOpacity
               style={[styles.secondaryBtn, styles.flexBtn]}
               onPress={kirimTelegram}
-              disabled={generating || jenis === "biaya_berjalan"}
+              disabled={generating}
             >
-              <Text style={styles.secondaryBtnText}>
-                {jenis === "biaya_berjalan" ? "Telegram —" : "Telegram"}
-              </Text>
+              <Text style={styles.secondaryBtnText}>Telegram</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.primaryBtn, styles.flexBtn]}
