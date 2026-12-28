@@ -169,7 +169,7 @@ export default function CatatScreen({
   const [mode, setMode] = useState<ModeForm>(null);
   const [saving, setSaving] = useState(false);
   const [cariProduk, setCariProduk] = useState("");
-  const [tabDaftar, setTabDaftar] = useState<"stok" | "petikan" | "aktivitas">("stok");
+  const [tabDaftar, setTabDaftar] = useState<"input" | "stok" | "petikan" | "aktivitas">("input");
 
   // Form Beli
   const [beliProdukId, setBeliProdukId] = useState("");
@@ -1943,6 +1943,28 @@ export default function CatatScreen({
         </View>
       )}
 
+      {/* Sub-tab utama: Input (menu) / Stok / Petikan / Aktivitas */}
+      <View style={styles.chipRow}>
+        {(
+          [
+            { key: "input", label: "＋ Catat" },
+            { key: "stok", label: `Stok & Obat (${produkList.length})` },
+            { key: "petikan", label: `Petikan (${petikanList.length})` },
+            { key: "aktivitas", label: `Aktivitas (${aplikasiList.length})` },
+          ] as const
+        ).map((t) => (
+          <TouchableOpacity
+            key={t.key}
+            style={[styles.chip, tabDaftar === t.key && styles.chipActive]}
+            onPress={() => setTabDaftar(t.key)}
+          >
+            <Text style={[styles.chipText, tabDaftar === t.key && styles.chipTextActive]}>
+              {t.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
       {petakList.length === 0 ? (
         <View style={[styles.card, { borderColor: "#E65100", backgroundColor: "#FFF3E0" }]}>
           <Text style={[styles.muted, { color: "#E65100", fontWeight: "700", marginTop: 0 }]}>
@@ -1958,6 +1980,8 @@ export default function CatatScreen({
           ) : null}
         </View>
       ) : null}
+      {tabDaftar === "input" && (
+        <>
       <Text style={styles.sectionTitle}>Menu Catat Cepat</Text>
       <Text style={styles.muted}>
         Angka merah = hari melewati jadwal aplikasi (untuk Beli: jumlah produk stok menipis).
@@ -2048,26 +2072,8 @@ export default function CatatScreen({
           </TouchableOpacity>
         ))}
       </View>
-
-      <View style={[styles.chipRow, { marginTop: 6 }]}>
-        {(
-          [
-            { key: "stok", label: `Stok & Obat (${produkList.length})` },
-            { key: "petikan", label: `Petikan (${petikanList.length})` },
-            { key: "aktivitas", label: `Aktivitas (${aplikasiList.length})` },
-          ] as const
-        ).map((t) => (
-          <TouchableOpacity
-            key={t.key}
-            style={[styles.chip, tabDaftar === t.key && styles.chipActive]}
-            onPress={() => setTabDaftar(t.key)}
-          >
-            <Text style={[styles.chipText, tabDaftar === t.key && styles.chipTextActive]}>
-              {t.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+        </>
+      )}
 
       {tabDaftar === "stok" && (
         <>
