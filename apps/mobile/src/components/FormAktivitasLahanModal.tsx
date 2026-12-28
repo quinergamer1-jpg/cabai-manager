@@ -1,0 +1,355 @@
+import React, { useMemo, useState } from "react";
+import {
+  Alert,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { supabase } from "../lib/supabase";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+
+export type JenisAktivitasLahan =
+  | "penyiraman"
+  | "pemangkasan"
+  | "penyiangan"
+  | "penanaman";
+
+const LABEL_JENIS: Record<JenisAktivitasLahan, string> = {
+  penyiraman: "Penyiraman / Irigasi",
+  pemangkasan: "Pemangkasan / Penjarangan",
+  penyiangan: "Penyiangan / Cabut Rumput",
+  penanaman: "Penanaman / Bibit",
+};
+
+type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
+
+interface Props {
+  visible: boolean;
+  siklusId: string;
+  jenis: JenisAktivitasLahan;
+  petakList: Array<{ id: string; nama: string }>;
+  pekerjaList: Array<{ id: string; nama: string; upah_default?: number }>;
+  onClose: () => void;
+  onSaved: () => Promise<void> | void;
+}
+
+export function FormAktivitasLahanModal({
+  visible,
+  siklusId,
+  jenis,
+  petakList,
+  pekerjaList,
+  onClose,
+  onSaved,
+}: Props) {
+  const [petakId, setPetakId] = useState<string | null>(null); // null = Semua Petak
+  const [pekerjaIds, setPekerjaIds] = useState<string[]>([]);
+  const [cariPekerja, setCariPekerja] = useState("");
+  const [cuaca, setCuaca] = useState<Cuaca | null>(null);
+  const [keterangan, setKeterangan] = useState("");
+  const [volumeAir, setVolumeAir] = useState("");
+  const [jumlah, setJumlah] = useState("");
+  const [varietas, setVarietas] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const label = LABEL_JENIS[jenis];
+  const perluJumlah = jenis === "pemangkasan" || jenis === "penanaman";
+  const perluVolume = jenis === "penyiraman";
+  const perluVarietas = jenis === "penanaman";
+
+  const pekerjaTerfilter = useMemo(() => {
+    const q = cariPekerja.trim().toLowerCase();
+    if (!q) return pekerjaList;
+    return pekerjaList.filter((p) => p.nama.toLowerCase().includes(q));
+  }, [pekerjaList, cariPekerja]);
+
+  function togglePekerja(id: string) {
+    setPekerjaIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }
+
+  async function simpan() {
+    if (!petakId && petakList.length > 0 && petakList.length > 1) {
+      // petakId null berarti "Semua Petak" — diizinkan
+    }
+    if (pekerjaIds.length === 0) {
+      Alert.alert("Wajib pilih pekerja", "Setiap aktivitas harus ada minimal 1 pekerja yang mengerjakan.");
+      return;
+    }
+    const jml = jumlah.trim() ? Number(jumlah.replace(/\D/g, "")) : 0;
+    const volAir = volumeAir.trim() ? Number(volumeAir.replace(/\D/g, "")) : null;
+    if (perluJumlah && jml <= 0) {
+      Alert.alert("Validasi", `Jumlah ${jenis === "penanaman" ? "bibit" : "tanaman"} wajib diisi.`);
+      return;
+    }
+    if (perluVolume && (volAir == null || volAir <= 0)) {
+      Alert.alert("Validasi", "Volume air (liter) wajib diisi untuk penyiraman.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const tanggal = todayIso();
+      const petakNama = petakId
+        ? petakList.find((p) => p.id === petakId)?.nama ?? "-"
+        : "Semua Petak";
+      const catatanParts = [
+        keterangan.trim(),
+        perluVarietas && varietas.trim() ? `Varietas: ${varietas.trim()}` : "",
+        perluJumlah ? `Jumlah: ${jml}` : "",
+      ].filter(Boolean);
+
+      const { error: errApp } = await supabase.from("aplikasi").insert({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal,
+        jenis,
+        petak_id: petakId,
+        produk_id: null,
+        dosis: null,
+        satuan_dosis: null,
+        volume_air_liter: perluVolume ? volAir : null,
+        jumlah_habis: perluJumlah ? jml : 0,
+        operator_id: pekerjaIds[0],
+        cuaca: cuaca,
+        catatan: catatanParts.join(" · ") || null,
+        created_by: penggunaId,
+      });
+      if (errApp) throw errApp;
+
+      // Absensi per pekerja — upah masuk kewajiban (status belum), dibayar via alur upah biasa
+      const absRows = pekerjaIds.map((pid) => {
+        const p = pekerjaList.find((x) => x.id === pid);
+        return {
+          id: makeUuid(),
+          siklus_id: siklusId,
+          pekerja_id: pid,
+          petak_id: petakId,
+          tanggal,
+          jenis_kegiatan: jenis,
+          kegiatan: `${label} ${petakNama}`.trim(),
+          jumlah_hari: 1,
+          upah: Number(p?.upah_default ?? 0),
+          status_bayar: "belum",
+          created_by: penggunaId,
+        };
+      });
+      const { error: errAbs } = await supabase.from("absensi").insert(absRows);
+      if (errAbs) throw errAbs;
+
+      setPetakId(null);
+      setPekerjaIds([]);
+      setCariPekerja("");
+      setCuaca(null);
+      setKeterangan("");
+      setVolumeAir("");
+      setJumlah("");
+      setVarietas("");
+      onClose();
+      await onSaved();
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan aktivitas."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal visible={visible} animationType="slide" transparent>
+      <View style={styles.backdrop}>
+        <View style={styles.card}>
+          <Text style={styles.title}>Catat {label}</Text>
+          <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll} nestedScrollEnabled>
+            <Text style={styles.label}>Petak / Lahan</Text>
+            <View style={styles.chipRow}>
+              {petakList.length > 1 ? (
+                <TouchableOpacity
+                  style={[styles.chip, petakId === null && styles.chipActive]}
+                  onPress={() => setPetakId(null)}
+                >
+                  <Text style={[styles.chipText, petakId === null && styles.chipTextActive]}>
+                    Semua Petak
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+              {petakList.map((pt) => (
+                <TouchableOpacity
+                  key={pt.id}
+                  style={[styles.chip, petakId === pt.id && styles.chipActive]}
+                  onPress={() => setPetakId(pt.id)}
+                >
+                  <Text style={[styles.chipText, petakId === pt.id && styles.chipTextActive]}>
+                    {pt.nama}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.label}>Pekerja yang mengerjakan (wajib, minimal 1)</Text>
+            {pekerjaList.length > 5 ? (
+              <TextInput
+                style={styles.input}
+                value={cariPekerja}
+                onChangeText={setCariPekerja}
+                placeholder="Cari nama pekerja..."
+              />
+            ) : null}
+            <ScrollView style={{ maxHeight: 140 }} nestedScrollEnabled>
+              <View style={styles.chipRow}>
+                {pekerjaTerfilter.map((p) => (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={[styles.chip, pekerjaIds.includes(p.id) && styles.chipActive]}
+                    onPress={() => togglePekerja(p.id)}
+                  >
+                    <Text style={[styles.chipText, pekerjaIds.includes(p.id) && styles.chipTextActive]}>
+                      {p.nama}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+                {pekerjaTerfilter.length === 0 ? (
+                  <Text style={styles.muted}>Tidak ada pekerja cocok / belum ada pekerja.</Text>
+                ) : null}
+              </View>
+            </ScrollView>
+            {pekerjaIds.length > 0 ? (
+              <Text style={styles.muted}>{pekerjaIds.length} pekerja dipilih</Text>
+            ) : null}
+
+            {perluVolume ? (
+              <>
+                <Text style={styles.label}>Volume air (liter)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={volumeAir}
+                  onChangeText={setVolumeAir}
+                  placeholder="Contoh: 200"
+                  keyboardType="numeric"
+                />
+              </>
+            ) : null}
+            {perluJumlah ? (
+              <>
+                <Text style={styles.label}>
+                  {jenis === "penanaman" ? "Jumlah bibit" : "Jumlah tanaman"}
+                </Text>
+                <TextInput
+                  style={styles.input}
+                  value={jumlah}
+                  onChangeText={setJumlah}
+                  placeholder={jenis === "penanaman" ? "Contoh: 1200" : "Contoh: 300"}
+                  keyboardType="numeric"
+                />
+              </>
+            ) : null}
+            {perluVarietas ? (
+              <>
+                <Text style={styles.label}>Varietas (opsional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={varietas}
+                  onChangeText={setVarietas}
+                  placeholder="Contoh: Cabai Rawit, Cabai Keriting"
+                />
+              </>
+            ) : null}
+            <Text style={styles.label}>Cuaca saat aktivitas (opsional)</Text>
+            <View style={styles.chipRow}>
+              {(["cerah", "mendung", "hujan", "angin_kencang"] as Cuaca[]).map((c) => (
+                <TouchableOpacity
+                  key={c}
+                  style={[styles.chip, cuaca === c && styles.chipActive]}
+                  onPress={() => setCuaca(cuaca === c ? null : c)}
+                >
+                  <Text style={[styles.chipText, cuaca === c && styles.chipTextActive]}>{c}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Keterangan (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={keterangan}
+              onChangeText={setKeterangan}
+              placeholder="Catatan singkat"
+              multiline
+            />
+          </ScrollView>
+          <View style={styles.rowBtns}>
+            <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={onClose}>
+              <Text style={styles.cancelBtnText}>Batal</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.primaryBtn, styles.flexBtn]}
+              onPress={simpan}
+              disabled={saving}
+            >
+              <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan"}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "flex-end",
+  },
+  card: {
+    backgroundColor: "#fff",
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    padding: 16,
+    maxHeight: "88%",
+  },
+  title: { fontSize: 17, fontWeight: "700", color: "#1B5E20", marginBottom: 8 },
+  scroll: { flexGrow: 0 },
+  label: { fontWeight: "700", fontSize: 13, color: "#333", marginTop: 10, marginBottom: 6 },
+  muted: { color: "#666", fontSize: 12, marginTop: 4 },
+  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  chip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#1B5E20",
+    backgroundColor: "#fff",
+  },
+  chipActive: { backgroundColor: "#1B5E20" },
+  chipText: { color: "#1B5E20", fontWeight: "700", fontSize: 12 },
+  chipTextActive: { color: "#fff" },
+  input: {
+    borderWidth: 1,
+    borderColor: "#CCC",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+  },
+  rowBtns: { flexDirection: "row", gap: 10, marginTop: 14 },
+  flexBtn: { flex: 1 },
+  primaryBtn: {
+    backgroundColor: "#1B5E20",
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  primaryBtnText: { color: "#fff", fontWeight: "700" },
+  cancelBtn: {
+    borderWidth: 1,
+    borderColor: "#999",
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  cancelBtnText: { color: "#555", fontWeight: "700" },
+});

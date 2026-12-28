@@ -21,7 +21,17 @@ import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format"
 interface InvestorData {
   investor: { nama: string; status: string };
   ketentuan_mou?: string[];
-  siklus: { nama: string; status: string; kebutuhan_modal: number; aset_nilai: number };
+  siklus: {
+    nama: string;
+    status: string;
+    kebutuhan_modal: number;
+    aset_nilai: number;
+    varietas?: string | null;
+    target_kg?: number | null;
+    target_omzet?: number | null;
+    fase?: string | null;
+    tanggal_mulai?: string | null;
+  };
   posisi: {
     setoran_sendiri: number;
     total_setoran_proyek: number;
@@ -435,6 +445,18 @@ export default function InvestorViewScreen({ token }: { token: string }) {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Cabai Manager · Laporan Investor</Text>
         <Text style={styles.headerSub}>{data.siklus.nama}</Text>
+        {data.siklus.varietas || data.siklus.target_kg || data.siklus.fase ? (
+          <Text style={styles.headerSub}>
+            {[
+              data.siklus.varietas ? `Varietas ${data.siklus.varietas}` : "",
+              data.siklus.fase ? `Fase ${data.siklus.fase}` : "",
+              data.siklus.target_kg ? `Target ${data.siklus.target_kg} kg` : "",
+              data.siklus.target_omzet ? `Target omzet ${formatRupiah(data.siklus.target_omzet)}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.card}>

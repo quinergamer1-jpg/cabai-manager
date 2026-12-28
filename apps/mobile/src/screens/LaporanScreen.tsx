@@ -17,11 +17,13 @@ import {
   cetakLaporanAktivitas,
   cetakLaporanArusKasAkun,
   cetakLaporanBiayaAktivitas,
+  cetakLaporanCuaca,
   cetakLaporanKesehatan,
   cetakLaporanModal,
   cetakLaporanPanen,
   cetakLaporanPemakaian,
   cetakLaporanProyeksi,
+  cetakLaporanRiwayatLahan,
   cetakLaporanStokPembelian,
   cetakLaporanUtangPiutang,
 } from "../lib/cetak";
@@ -36,7 +38,9 @@ type JenisLaporan =
   | "kas"
   | "kesehatan"
   | "proyeksi"
-  | "pemakaian";
+  | "pemakaian"
+  | "cuaca"
+  | "lahan";
 
 const JENIS_LABEL: Record<JenisLaporan, string> = {
   aktivitas: "Aktivitas",
@@ -49,6 +53,8 @@ const JENIS_LABEL: Record<JenisLaporan, string> = {
   kesehatan: "Kesehatan Lahan",
   proyeksi: "Proyeksi Siklus",
   pemakaian: "Pemakaian Produk",
+  cuaca: "Cuaca",
+  lahan: "Riwayat Lahan",
 };
 
 interface SiklusRingkas {
@@ -58,6 +64,8 @@ interface SiklusRingkas {
   aset_nilai: number;
   batas_status_dana: string;
   persen_minimum_dana: number;
+  target_kg: number | null;
+  target_omzet: number | null;
 }
 
 export default function LaporanScreen({ onBack }: { onBack: () => void }) {
@@ -71,7 +79,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
     setLoading(true);
     try {
       const aktif = await fetchSiklusAktif<SiklusRingkas>(
-        "id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana",
+        "id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, target_kg, target_omzet",
       );
       setSiklus(aktif ?? null);
     } catch (e) {
@@ -166,6 +174,8 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           siklusNama: siklus.nama,
           dari,
           sampai,
+          targetKg: siklus.target_kg,
+          targetOmzet: siklus.target_omzet,
           baris: (petik ?? []).map((p: any) => ({
             tanggal: p.tanggal,
             petak: p.petak_id ? petakMap.get(p.petak_id) ?? "-" : "-",
@@ -400,6 +410,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             .from("pengamatan")
             .select("tanggal, petak_id, jenis, tingkat, jumlah_mati, tindakan")
             .eq("siklus_id", siklus.id)
+            .neq("jenis", "cuaca")
             .gte("tanggal", dari)
             .lte("tanggal", sampai)
             .order("tanggal", { ascending: true }),
@@ -493,6 +504,76 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             .sort((a, b) => b.totalPakai - a.totalPakai),
           detail: detailRows,
         });
+      } else if (jenis === "cuaca") {
+        const [petakMap, { data: obs }] = await Promise.all([
+          namaPetakMap(),
+          supabase
+            .from("pengamatan")
+            .select("tanggal, petak_id, curah_hujan_mm, tindakan, keterangan_cuaca")
+            .eq("siklus_id", siklus.id)
+            .eq("jenis", "cuaca")
+            .gte("tanggal", dari)
+            .lte("tanggal", sampai)
+            .order("tanggal", { ascending: true }),
+        ]);
+        const rows = (obs ?? []).map((o: any) => ({
+          tanggal: o.tanggal,
+          petak: o.petak_id ? petakMap.get(o.petak_id) ?? "-" : "Umum",
+          keterangan: o.keterangan_cuaca ?? o.tindakan ?? "",
+          curah: o.curah_hujan_mm != null ? Number(o.curah_hujan_mm) : null,
+        }));
+        // Analisis hujan: total, hari hujan, rata2/minggu & /bulan, kemarau terpanjang
+        const totalHujan = rows.reduce((a, r) => a + (r.curah ?? 0), 0);
+        const hariHujan = rows.filter((r) => (r.curah ?? 0) > 0).length;
+        const hariPeriode = Math.max(
+          1,
+          Math.round((new Date(sampai).getTime() - new Date(dari).getTime()) / 86400000) + 1,
+        );
+        const minggu = hariPeriode / 7;
+        const bulan = hariPeriode / 30.44;
+        const rataPerMinggu = Math.round((totalHujan / minggu) * 10) / 10;
+        const rataPerBulan = Math.round((totalHujan / bulan) * 10) / 10;
+        // Kemarau terpanjang: rentetan tanggal tanpa catatan hujan >0
+        const tglHujan = new Set(
+          rows.filter((r) => (r.curah ?? 0) > 0).map((r) => r.tanggal),
+        );
+        let kemarauMax = 0;
+        let run = 0;
+        const cur = new Date(dari);
+        const end = new Date(sampai);
+        while (cur <= end) {
+          const iso = cur.toISOString().slice(0, 10);
+          if (tglHujan.has(iso)) {
+            run = 0;
+          } else {
+            run += 1;
+            kemarauMax = Math.max(kemarauMax, run);
+          }
+          cur.setDate(cur.getDate() + 1);
+        }
+        const klasifikasi =
+          kemarauMax >= 14
+            ? "Kemarau (tanpa hujan ≥14 hari)"
+            : rataPerMinggu < 50
+              ? "Curah hujan rendah"
+              : rataPerMinggu <= 150
+                ? "Curah hujan sedang"
+                : "Curah hujan tinggi";
+        cetakLaporanCuaca({
+          siklusNama: siklus.nama,
+          dari,
+          sampai,
+          baris: rows,
+          analisis: {
+            totalHujan: Math.round(totalHujan * 10) / 10,
+            hariHujan,
+            totalCatatan: rows.length,
+            rataPerMinggu,
+            rataPerBulan,
+            kemarauTerpanjang: kemarauMax,
+            klasifikasi,
+          },
+        });
       } else if (jenis === "proyeksi") {
         const invIds = await (async () => {
           const { data: invs } = await supabase
@@ -584,6 +665,65 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           totalTanaman,
           biayaPerTanaman: totalTanaman > 0 ? Math.round(biayaTotal / totalTanaman) : 0,
         });
+      } else if (jenis === "lahan") {
+        // Lintas siklus: cocokkan petak berdasarkan nama lahan
+        const [{ data: semuaSiklus }, { data: semuaPetak }, { data: semuaPetik }, { data: semuaObs }] =
+          await Promise.all([
+            supabase
+              .from("siklus")
+              .select("id, nama, tanggal_mulai, varietas")
+              .order("tanggal_mulai", { ascending: true }),
+            supabase.from("petak").select("id, siklus_id, nama"),
+            supabase.from("petikan").select("siklus_id, petak_id, kg, omzet"),
+            supabase.from("pengamatan").select("siklus_id, petak_id, jumlah_mati").neq("jenis", "cuaca"),
+          ]);
+        const siklusMap = new Map((semuaSiklus ?? []).map((s: any) => [s.id, s]));
+        const petakMap = new Map((semuaPetak ?? []).map((p: any) => [p.id, p]));
+        const rows: {
+          siklus: string;
+          petak: string;
+          mulai: string;
+          varietas: string;
+          totalKg: number;
+          totalOmzet: number;
+          totalMati: number;
+          pengamatan: number;
+        }[] = [];
+        const perKunci = new Map<string, (typeof rows)[number]>();
+        const pushRow = (siklusId: string | null, petakId: string | null) => {
+          if (!siklusId) return;
+          const s = siklusMap.get(siklusId);
+          const pt = petakId ? petakMap.get(petakId) : null;
+          const kunci = `${siklusId}|${pt?.nama ?? "-"}`;
+          if (!perKunci.has(kunci)) {
+            perKunci.set(kunci, {
+              siklus: s?.nama ?? "-",
+              petak: pt?.nama ?? "-",
+              mulai: s?.tanggal_mulai ?? "-",
+              varietas: s?.varietas ?? "",
+              totalKg: 0,
+              totalOmzet: 0,
+              totalMati: 0,
+              pengamatan: 0,
+            });
+          }
+          return perKunci.get(kunci)!;
+        };
+        for (const p of semuaPetik ?? []) {
+          const r = pushRow(p.siklus_id, p.petak_id);
+          if (r) {
+            r.totalKg += Number(p.kg ?? 0);
+            r.totalOmzet += Number(p.omzet ?? 0);
+          }
+        }
+        for (const o of semuaObs ?? []) {
+          const r = pushRow(o.siklus_id, o.petak_id);
+          if (r) {
+            r.totalMati += Number(o.jumlah_mati ?? 0);
+            r.pengamatan += 1;
+          }
+        }
+        cetakLaporanRiwayatLahan({ baris: [...perKunci.values()] });
       } else {
         // modal: setoran tidak punya siklus_id — lewat investor
         const { data: invs } = await supabase

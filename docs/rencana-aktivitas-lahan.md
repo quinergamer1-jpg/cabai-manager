@@ -1,0 +1,97 @@
+# Rencana Fitur Pertanian & Modal — Cabai Manager
+
+Dokumen ini adalah sumber kerja untuk penambahan input pertanian, laporan cuaca,
+dan penyempurnaan tab Modal. Urutan kerja mengikuti fase di bawah.
+
+## Keputusan yang sudah diambil (dari diskusi dengan user)
+
+1. Aktivitas baru: **penyiraman/irigasi, pemangkasan/penjarangan, penyiangan/cabut rumput, penanaman/bibit**.
+2. **Setiap aktivitas wajib punya operator/pekerja** — ditegakkan di UI (wajib pilih), `operator_id` tetap nullable di DB untuk data lama.
+3. **Pengamatan cuaca** dicatat per kejadian (terutama hujan + curah mm). Dari data ini dibuat analisis: rata-rata hujan per minggu/bulan, jumlah hari hujan, klasifikasi kemarau/curah sedang/tinggi.
+4. **Varietas cabai** diinput saat buat/edit siklus (`siklus.varietas`).
+5. **Target hasil per siklus** = target tonase (`siklus.target_kg`) + target omzet opsional.
+6. **Umur tanaman & fase** — umur dihitung dari `tanggal_mulai`; fase (vegetatif/generatif/reproduksi) disimpan manual di siklus.
+7. **Riwayat lahan antar siklus** — laporan yang merangkum performa per petak lintas siklus.
+8. **Pengeluaran operasional dirapikan** — kategori diperluas agar aktivitas budidaya harian (penanaman, pupuk dasar, kocor, penaburan, dll) tercatat rapi.
+9. Tab Modal: total terkumpul SUDAH ada (kartu Uang Sementara). Yang ditambah: estimasi laba berjalan + persentase, dan PDF yang diperbarui.
+
+## Fase 1 — Database (migrasi 0031)
+
+File: `supabase/migrations/0031_aktivitas_lahan_lengkap.sql`
+
+- `aplikasi.jenis` tambah nilai: `penyiraman`, `pemangkasan`, `penyiangan`, `penanaman`.
+  - Ubah check constraint (drop + add).
+  - `produk_id` dibuat **nullable** — aktivitas tanpa produk (irigasi, penyiangan) tidak wajib produk.
+- `pengamatan.jenis` tambah `cuaca`; tambah kolom `curah_hujan_mm numeric(6,1)` dan `keterangan_cuaca text` (opsional: cerah/mendung/hujan ringan/sedang/lebat).
+- `siklus` tambah kolom:
+  - `varietas text`
+  - `target_kg numeric(12,3)`
+  - `target_omzet bigint`
+  - `fase text check (fase in ('persiapan','vegetatif','generatif','reproduksi','pascapanen'))`
+- `pengeluaran.kategori` perluas check: tambah `penanaman`, `pemupukan_dasar` (alias pupuk_dasar tetap), `penaburan`, `pengendalian_hama` — final list disepakati saat implementasi; `barang_jasa` tetap teks bebas untuk nama produk spesifik (kuproxat, dolomit, sulfur, asam humat, trikoderma).
+- `aplikasi` tambah kolom opsional `volume_air_liter` SUDAH ADA — dipakai untuk penyiraman. Tambah `catatan` sudah ada.
+
+## Fase 2 — CatatScreen (input aktivitas)
+
+- Tambah 4 kartu/menu aktivitas baru di CatatScreen: Penyiraman, Pemangkasan, Penyiangan, Penanaman.
+- Form aktivitas non-produk (penyiraman/pemangkasan/penyiangan):
+  - Wajib: tanggal, petak, **pekerja/operator** (dropdown `pekerja` siklus), keterangan singkat.
+  - Opsional: volume air (penyiraman), jumlah tanaman dipangkas/ditanam, durasi.
+  - Insert ke `aplikasi` dengan `produk_id = null`, `jenis` baru.
+- Penanaman/bibit: boleh pilih produk bibit (opsional) + jumlah bibit + varietas (ambil default dari siklus, bisa override).
+- Validasi: tanpa operator → alert "Pilih pekerja yang melakukan aktivitas".
+- Form pengamatan: tambah pilihan jenis "Cuaca" → field curah_hujan_mm + keterangan (hujan ringan/sedang/lebat/cerah).
+- Form siklus (ModalScreen "+ Siklus Baru" / Edit): tambah input Varietas, Target Kg, Target Omzet, Fase.
+
+## Fase 3 — Laporan
+
+- **Laporan Cuaca** (jenis baru di LaporanScreen):
+  - Tabel pengamatan cuaca: tanggal, cuaca, curah mm, petak.
+  - Analisis otomatis: total hujan periode, rata-rata mm/minggu & mm/bulan, jumlah hari hujan, hari kemarau terpanjang, klasifikasi:
+    - `kemarau` — tidak ada hujan ≥ 14 hari
+    - `curah_rendah` — rata-rata < 50 mm/minggu
+    - `curah_sedang` — 50–150 mm/minggu
+    - `curah_tinggi` — > 150 mm/minggu
+  - Threshold bisa dikonfigurasi nanti; default di atas.
+- **Laporan Kesehatan Lahan** (sudah ada) — jenis pengamatan `cuaca` tampil terpisah dari hama/penyakit.
+- **Rekap per grade & panen** — tampilkan realisasi vs `target_kg`/`target_omzet` siklus.
+- **Laporan Pemakaian Produk** (sudah ada) — ikut menampilkan aktivitas non-produk? Tidak — hanya produk. Aktivitas non-produk masuk Laporan Aktivitas.
+- **PDF rekap & laporan investor** diperbarui: sertakan varietas, target vs realisasi, fase, umur tanaman.
+
+## Fase 4 — Tab Modal
+
+- Kartu "Uang Sementara Investor" sudah menampilkan total terkumpul.
+- Tambah baris **Estimasi laba berjalan & ROI** di kartu Status Dana (data sama dengan laporan Proyeksi — panggil query yang sama atau edge function).
+- Detail investor: tampilkan target setoran per tahap (bila disepakati ada target).
+
+## Fase 5 — Riwayat lahan antar siklus
+
+- Laporan baru "Riwayat Lahan": per petak (dicocokkan by `nama` petak lintas siklus), tampilkan per siklus: periode tanam, varietas, kg panen, omzet, mortalitas, pengamatan hama terbanyak.
+- Modal siklus baru: tawaran "salin petak dari siklus sebelumnya" (opsional, fase lanjut).
+
+## Aturan teknis (wajib diikuti)
+
+- Uang integer rupiah; persen basis 10.000; semua rumus baru di `packages/core`.
+- `aplikasi`, `pengamatan`, `pengeluaran`, `petikan` adalah ledger — koreksi lewat entri pembalik, jangan UPDATE/DELETE.
+- `produk_id` nullable HANYA untuk jenis non-produk; jenis produk (pupuk/kocor/semprot) tetap wajib produk_id — ditegakkan di UI.
+- Teks UI Bahasa Indonesia.
+- Setiap fitur baru wajib `tsc --noEmit` lulus; migrasi dijalankan manual di SQL Editor.
+
+## Status
+
+- [x] Migrasi 0031 (kolom & constraint)
+- [x] CatatScreen: 4 aktivitas baru + operator wajib + cuaca + form siklus baru
+- [x] ModalScreen: field siklus baru + estimasi laba berjalan
+- [x] LaporanScreen: jenis Cuaca + target vs realisasi + Riwayat Lahan
+- [x] cetak.ts: PDF cuaca, PDF riwayat lahan, target di PDF panen
+- [x] laporan-ringan: jenis cuaca + lahan + label aktivitas baru
+- [x] investor-view + InvestorViewScreen: varietas/target/fase di halaman investor
+- [x] Laporan Riwayat Lahan (lintas siklus, cocok by nama petak)
+
+## Belum dikerjakan / catatan
+
+- Kategori `pengeluaran` diperluas di migrasi 0031, tapi form Pengeluaran Ops di CatatScreen masih memakai daftar kategori lama — perlu diselaraskan kalau mau memakai kategori baru (penanaman, penaburan, irigasi, pemangkasan, penyiangan, perawatan, transport).
+- Umur tanaman dihitung implisit dari `tanggal_mulai`; belum ada tampilan HST di header investor (sudah ada `formatHst` di CatatScreen).
+- Aktivitas non-produk tidak mengurangi stok & tidak mencatat biaya produk — upah pekerja dicatat ke absensi (status belum) seperti alur biasa.
+- Penyiraman memakai `volume_air_liter`; pemangkasan/penanaman memakai `jumlah_habis` untuk jumlah unit.
+

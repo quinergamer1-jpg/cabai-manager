@@ -532,6 +532,10 @@ const LABEL_JENIS_APP: Record<string, string> = {
   pupuk_susulan: "Pupuk susulan",
   kocor: "Kocor",
   semprot: "Semprot",
+  penyiraman: "Penyiraman",
+  pemangkasan: "Pemangkasan",
+  penyiangan: "Penyiangan",
+  penanaman: "Penanaman",
 };
 
 export function cetakLaporanAktivitas(params: {
@@ -578,6 +582,8 @@ export function cetakLaporanPanen(params: {
   siklusNama: string;
   dari: string;
   sampai: string;
+  targetKg?: number | null;
+  targetOmzet?: number | null;
   baris: {
     tanggal: string;
     petak: string;
@@ -626,8 +632,8 @@ export function cetakLaporanPanen(params: {
       <tbody>${gradeRows || "<tr><td colspan='3'>-</td></tr>"}</tbody>
     </table>
     <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
-      <div>Total panen: <strong>${totalKg} kg</strong></div>
-      <div>Total omzet: <strong>${formatRupiah(totalOmzet)}</strong></div>
+      <div>Total panen: <strong>${totalKg} kg</strong>${params.targetKg ? ` (target ${params.targetKg} kg · ${Math.round((totalKg / params.targetKg) * 100)}%)` : ""}</div>
+      <div>Total omzet: <strong>${formatRupiah(totalOmzet)}</strong>${params.targetOmzet ? ` (target ${formatRupiah(params.targetOmzet)} · ${Math.round((totalOmzet / params.targetOmzet) * 100)}%)` : ""}</div>
     </div>
     <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
     <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
@@ -1071,4 +1077,91 @@ export function cetakLaporanPemakaian(params: {
     <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
   `;
   bukaPrintHtml("Laporan Pemakaian Produk", html);
+}
+
+export function cetakLaporanCuaca(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  baris: {
+    tanggal: string;
+    petak: string;
+    keterangan: string;
+    curah: number | null;
+  }[];
+  analisis: {
+    totalHujan: number;
+    hariHujan: number;
+    totalCatatan: number;
+    rataPerMinggu: number;
+    rataPerBulan: number;
+    kemarauTerpanjang: number;
+    klasifikasi: string;
+  };
+}) {
+  const rows = params.baris
+    .map(
+      (b) =>
+        `<tr>
+          <td>${b.tanggal}</td><td>${b.petak}</td><td>${b.keterangan || "-"}</td>
+          <td style="text-align:right">${b.curah != null ? `${b.curah} mm` : "-"}</td>
+        </tr>`,
+    )
+    .join("");
+  const a = params.analisis;
+  const html = `
+    ${kepalaLaporan("LAPORAN CUACA", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+      <div>Total catatan cuaca: <strong>${a.totalCatatan}</strong> (${a.hariHujan} hari tercatat hujan)</div>
+      <div>Total curah hujan: <strong>${a.totalHujan} mm</strong></div>
+      <div>Rata-rata: <strong>${a.rataPerMinggu} mm/minggu</strong> · ${a.rataPerBulan} mm/bulan</div>
+      <div>Rentetan kemarau terpanjang: <strong>${a.kemarauTerpanjang} hari</strong></div>
+      <div>Klasifikasi periode: <strong>${a.klasifikasi}</strong></div>
+    </div>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Petak</th><th>Keterangan</th><th>Curah Hujan</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='4'>Belum ada catatan cuaca.</td></tr>"}</tbody>
+    </table>
+    <p style="font-size:12px;color:#666">Klasifikasi: Kemarau = tanpa hujan ≥14 hari · Curah rendah &lt;50 mm/minggu · Sedang 50–150 mm/minggu · Tinggi &gt;150 mm/minggu.</p>
+    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Cuaca", html);
+}
+
+export function cetakLaporanRiwayatLahan(params: {
+  baris: {
+    siklus: string;
+    petak: string;
+    mulai: string;
+    varietas: string;
+    totalKg: number;
+    totalOmzet: number;
+    totalMati: number;
+    pengamatan: number;
+  }[];
+}) {
+  const rows = params.baris
+    .map(
+      (b) =>
+        `<tr>
+          <td>${b.siklus}</td><td>${b.petak}</td><td>${b.mulai}</td><td>${b.varietas || "-"}</td>
+          <td style="text-align:right">${b.totalKg}</td>
+          <td style="text-align:right">${formatRupiah(b.totalOmzet)}</td>
+          <td style="text-align:right">${b.totalMati}</td>
+          <td style="text-align:right">${b.pengamatan}</td>
+        </tr>`,
+    )
+    .join("");
+  const html = `
+    ${kepalaLaporan("RIWAYAT LAHAN ANTAR SIKLUS", `Per ${new Date().toISOString().slice(0, 10)}`)}
+    <table>
+      <thead><tr><th>Siklus</th><th>Petak</th><th>Mulai</th><th>Varietas</th><th>Total Kg</th><th>Total Omzet</th><th>Total Mati</th><th>Pengamatan</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='8'>Belum ada data.</td></tr>"}</tbody>
+    </table>
+    <p style="font-size:12px;color:#666">Petak dicocokkan berdasarkan nama lahan yang sama di tiap siklus.</p>
+    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Riwayat Lahan", html);
 }

@@ -24,6 +24,10 @@ const LABEL_JENIS: Record<string, string> = {
   pupuk_susulan: "Pupuk susulan",
   kocor: "Kocor",
   semprot: "Semprot",
+  penyiraman: "Penyiraman",
+  pemangkasan: "Pemangkasan",
+  penyiangan: "Penyiangan",
+  penanaman: "Penanaman",
 };
 
 async function kirimPesan(chatId: number, text: string): Promise<void> {
@@ -77,6 +81,8 @@ Deno.serve(async (req: Request) => {
       kesehatan: "Kesehatan & Mortalitas Lahan",
       proyeksi: "Proyeksi Siklus (Estimasi)",
       pemakaian: "Pemakaian Produk",
+      cuaca: "Cuaca",
+      lahan: "Riwayat Lahan",
     };
     if (!judulJenis[jenis]) {
       return new Response(JSON.stringify({ ok: false, error: "Jenis laporan tidak dikenal" }), {
@@ -251,7 +257,7 @@ Deno.serve(async (req: Request) => {
     } else if (jenis === "kesehatan") {
       const [{ data: petak }, { data: obs }] = await Promise.all([
         supabase.from("petak").select("id, nama").eq("siklus_id", siklusId),
-        supabase.from("pengamatan").select("tanggal, petak_id, jenis, tingkat, jumlah_mati, tindakan").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("pengamatan").select("tanggal, petak_id, jenis, tingkat, jumlah_mati, tindakan").eq("siklus_id", siklusId).neq("jenis", "cuaca").gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
       ]);
       const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
       const totalMati = (obs ?? []).reduce((a, o: any) => a + Number(o.jumlah_mati ?? 0), 0);
@@ -318,6 +324,44 @@ Deno.serve(async (req: Request) => {
       for (const a of (app ?? []).slice(-10).reverse()) {
         baris.push(`• ${a.tanggal} ${pMap.get(a.petak_id) ?? "Umum"} — ${LABEL_JENIS[a.jenis] ?? a.jenis} · ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis}${a.satuan_dosis ? ` ${a.satuan_dosis}` : ""})` : ""}`);
       }
+    } else if (jenis === "cuaca") {
+      const [{ data: petak }, { data: obs }] = await Promise.all([
+        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId),
+        supabase.from("pengamatan").select("tanggal, petak_id, curah_hujan_mm, tindakan, keterangan_cuaca").eq("siklus_id", siklusId).eq("jenis", "cuaca").gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+      ]);
+      const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
+      const rows = obs ?? [];
+      const totalHujan = rows.reduce((a: number, r: any) => a + Number(r.curah_hujan_mm ?? 0), 0);
+      const hariHujan = rows.filter((r: any) => Number(r.curah_hujan_mm ?? 0) > 0).length;
+      baris.push(`${rows.length} catatan cuaca · ${hariHujan} hari hujan · total ${totalHujan} mm`);
+      const tglHujan = new Set(rows.filter((r: any) => Number(r.curah_hujan_mm ?? 0) > 0).map((r: any) => r.tanggal));
+      let kemarauMax = 0, run = 0;
+      const cur = new Date(dari), end = new Date(sampai);
+      while (cur <= end) {
+        const iso = cur.toISOString().slice(0, 10);
+        if (tglHujan.has(iso)) run = 0; else { run += 1; kemarauMax = Math.max(kemarauMax, run); }
+        cur.setDate(cur.getDate() + 1);
+      }
+      baris.push(`Rentetan kemarau terpanjang: ${kemarauMax} hari`);
+      baris.push("", "*Catatan terakhir:*" );
+      for (const o of rows.slice(-10).reverse()) {
+        baris.push(`• ${o.tanggal} ${o.petak_id ? pMap.get(o.petak_id) ?? "" : "Umum"} — ${o.keterangan_cuaca ?? o.tindakan ?? "-"}${o.curah_hujan_mm != null ? ` · ${o.curah_hujan_mm} mm` : ""}`);
+      }
+    } else if (jenis === "lahan") {
+      // Lintas siklus: ringkas per siklus (petak dirinci di PDF)
+      const [{ data: semuaSiklus }, { data: petikSemua }, { data: obsSemua }] = await Promise.all([
+        supabase.from("siklus").select("id, nama, tanggal_mulai, varietas").order("tanggal_mulai"),
+        supabase.from("petikan").select("siklus_id, kg, omzet"),
+        supabase.from("pengamatan").select("siklus_id, jumlah_mati").neq("jenis", "cuaca"),
+      ]);
+      const sMap = new Map((semuaSiklus ?? []).map((s: any) => [s.id, s]));
+      for (const s of semuaSiklus ?? []) {
+        const kg = (petikSemua ?? []).filter((p: any) => p.siklus_id === s.id).reduce((a: number, p: any) => a + Number(p.kg), 0);
+        const om = (petikSemua ?? []).filter((p: any) => p.siklus_id === s.id).reduce((a: number, p: any) => a + Number(p.omzet), 0);
+        const mati = (obsSemua ?? []).filter((o: any) => o.siklus_id === s.id).reduce((a: number, o: any) => a + Number(o.jumlah_mati ?? 0), 0);
+        baris.push(`• ${s.nama} (${s.tanggal_mulai})${s.varietas ? ` · ${s.varietas}` : ""}: ${kg} kg · ${formatRp(om)} · mati ${mati}`);
+      }
+      void sMap;
     }
 
     const pesan = baris.join("\n");

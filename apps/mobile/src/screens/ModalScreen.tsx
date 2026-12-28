@@ -32,6 +32,10 @@ interface SiklusRow {
   aset_nilai: number;
   batas_status_dana: string;
   persen_minimum_dana: number;
+  varietas: string | null;
+  target_kg: number | null;
+  target_omzet: number | null;
+  fase: string | null;
 }
 
 interface InvestorRow {
@@ -91,6 +95,12 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
   const [pembayaranInvestor, setPembayaranInvestor] = useState<
     { investor_id: string; jenis: string; jumlah: number }[]
   >([]);
+  const [estimasiProyeksi, setEstimasiProyeksi] = useState<{
+    omzet: number;
+    biayaTotal: number;
+    labaEstimasi: number;
+    roiPersen: number;
+  } | null>(null);
 
   // Form buat siklus baru (fleksibel untuk lahan/siklus mana pun)
   const [showSiklusModal, setShowSiklusModal] = useState(false);
@@ -99,6 +109,10 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
   const [siklusTanggalMulai, setSiklusTanggalMulai] = useState(todayIso());
   const [siklusModalStr, setSiklusModalStr] = useState("12.559.000");
   const [siklusAsetStr, setSiklusAsetStr] = useState("0");
+  const [siklusVarietas, setSiklusVarietas] = useState("");
+  const [siklusTargetKgStr, setSiklusTargetKgStr] = useState("");
+  const [siklusTargetOmzetStr, setSiklusTargetOmzetStr] = useState("");
+  const [siklusFase, setSiklusFase] = useState<string>("");
   const [siklusError, setSiklusError] = useState<string | null>(null);
 
   // Form tambah investor
@@ -134,7 +148,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       if (siklusId) {
         const { data: siklusList, error: errSiklus } = await supabase
           .from("siklus")
-          .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana")
+          .select("id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, varietas, target_kg, target_omzet, fase")
           .eq("id", siklusId)
           .is("ditutup_at", null)
           .limit(1);
@@ -147,7 +161,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       // Fallback ke fetchSiklusAktif jika siklusId tidak valid atau tidak ada
       if (!aktif) {
         aktif = await fetchSiklusAktif<SiklusRow>(
-          "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana",
+          "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, varietas, target_kg, target_omzet, fase",
         );
       }
       setSiklus(aktif);
@@ -196,6 +210,56 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         setSetoran([]);
         setPembayaranInvestor([]);
       }
+
+      // Estimasi proyeksi berjalan: omzet − (pengeluaran + upah belum + utang belum)
+      try {
+        const [{ data: petik }, { data: keluar }, { data: ut }, { data: utPel }] =
+          await Promise.all([
+            supabase.from("petikan").select("omzet").eq("siklus_id", aktif.id),
+            supabase.from("pengeluaran").select("total").eq("siklus_id", aktif.id),
+            supabase
+              .from("utang")
+              .select("id, jumlah")
+              .eq("siklus_id", aktif.id)
+              .eq("status", "belum_lunas")
+              .is("deleted_at", null),
+            supabase
+              .from("utang_pelunasan")
+              .select("utang_id, jumlah")
+              .eq("siklus_id", aktif.id)
+              .is("deleted_at", null),
+          ]);
+        const { data: absBelum } = await supabase
+          .from("absensi")
+          .select("upah, terbayar")
+          .eq("siklus_id", aktif.id)
+          .eq("status_bayar", "belum");
+        const pelUt = new Map<string, number>();
+        for (const p of utPel ?? []) {
+          pelUt.set(p.utang_id, (pelUt.get(p.utang_id) ?? 0) + Number(p.jumlah));
+        }
+        const utangBelum = (ut ?? []).reduce(
+          (a, u: any) => a + Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0)),
+          0,
+        );
+        const upahBelum = (absBelum ?? []).reduce(
+          (a, r: any) => a + Math.max(0, Number(r.upah ?? 0) - Number(r.terbayar ?? 0)),
+          0,
+        );
+        const omzet = (petik ?? []).reduce((a, p: any) => a + Number(p.omzet ?? 0), 0);
+        const biayaTotal =
+          (keluar ?? []).reduce((a, k: any) => a + Number(k.total ?? 0), 0) + upahBelum + utangBelum;
+        const labaEstimasi = omzet - biayaTotal;
+        const modalProyek = Number(aktif.kebutuhan_modal ?? 0);
+        setEstimasiProyeksi({
+          omzet,
+          biayaTotal,
+          labaEstimasi,
+          roiPersen: modalProyek > 0 ? Math.round((labaEstimasi / modalProyek) * 1000) / 10 : 0,
+        });
+      } catch {
+        setEstimasiProyeksi(null);
+      }
     } catch (e) {
       setError(getErrMsg(e, "Gagal memuat data modal."));
     } finally {
@@ -213,6 +277,10 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
     const tanggalMulai = siklusTanggalMulai.trim() || todayIso();
     const kebutuhanModal = Number(siklusModalStr.replace(/\D/g, "") || "0");
     const asetNilai = Number(siklusAsetStr.replace(/\D/g, "") || "0");
+    const targetKg = siklusTargetKgStr.trim() ? Number(siklusTargetKgStr.replace(/\D/g, "")) : null;
+    const targetOmzet = siklusTargetOmzetStr.trim()
+      ? Number(siklusTargetOmzetStr.replace(/\D/g, ""))
+      : null;
     if (!nama || kebutuhanModal <= 0) {
       setSiklusError("Nama siklus dan kebutuhan modal wajib diisi.");
       return;
@@ -232,6 +300,10 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
             tanggal_mulai: tanggalMulai,
             kebutuhan_modal: kebutuhanModal,
             aset_nilai: asetNilai,
+            varietas: siklusVarietas.trim() || null,
+            target_kg: targetKg,
+            target_omzet: targetOmzet,
+            fase: siklusFase || null,
           })
           .eq("id", siklus.id);
         if (err) throw err;
@@ -241,6 +313,10 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           tanggal_mulai: tanggalMulai,
           kebutuhan_modal: kebutuhanModal,
           aset_nilai: asetNilai,
+          varietas: siklusVarietas.trim() || null,
+          target_kg: targetKg,
+          target_omzet: targetOmzet,
+          fase: siklusFase || null,
         });
         if (err) throw err;
       }
@@ -567,6 +643,10 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               setSiklusTanggalMulai(todayIso());
               setSiklusModalStr("12.559.000");
               setSiklusAsetStr("0");
+              setSiklusVarietas("");
+              setSiklusTargetKgStr("");
+              setSiklusTargetOmzetStr("");
+              setSiklusFase("");
               setShowSiklusModal(true);
             }}
           >
@@ -574,6 +654,18 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           </TouchableOpacity>
         </View>
         <Text style={styles.value}>{siklus.nama}</Text>
+        {siklus.varietas || siklus.target_kg || siklus.target_omzet || siklus.fase ? (
+          <Text style={styles.muted}>
+            {[
+              siklus.varietas ? `Varietas: ${siklus.varietas}` : "",
+              siklus.fase ? `Fase: ${siklus.fase}` : "",
+              siklus.target_kg ? `Target: ${siklus.target_kg} kg` : "",
+              siklus.target_omzet ? `Target omzet: ${formatRupiah(Number(siklus.target_omzet))}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.card}>
@@ -586,6 +678,12 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               setSiklusTanggalMulai(siklus.tanggal_mulai);
               setSiklusModalStr(formatInputRibuan(String(siklus.kebutuhan_modal)));
               setSiklusAsetStr(formatInputRibuan(String(siklus.aset_nilai)));
+              setSiklusVarietas(siklus.varietas ?? "");
+              setSiklusTargetKgStr(siklus.target_kg != null ? String(siklus.target_kg) : "");
+              setSiklusTargetOmzetStr(
+                siklus.target_omzet != null ? formatInputRibuan(String(siklus.target_omzet)) : "",
+              );
+              setSiklusFase(siklus.fase ?? "");
               setShowSiklusModal(true);
             }}
           >
@@ -629,6 +727,24 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         </View>
         <Text style={styles.muted}>{formatPersenBps(statusDana.persenTerkumpulBps)} terkumpul</Text>
       </View>
+
+      {estimasiProyeksi ? (
+        <View style={styles.card}>
+          <Text style={styles.label}>Estimasi Proyeksi Berjalan</Text>
+          <Text style={styles.muted}>
+            Omzet panen: {formatRupiah(estimasiProyeksi.omzet)} · Total biaya berjalan:{" "}
+            {formatRupiah(estimasiProyeksi.biayaTotal)}
+          </Text>
+          <Text style={styles.value}>
+            Estimasi laba: {formatRupiah(estimasiProyeksi.labaEstimasi)} (
+            {estimasiProyeksi.roiPersen}% ROI sementara)
+          </Text>
+          <Text style={[styles.muted, { fontSize: 12 }]}>
+            Estimasi awal — posisi final dihitung di rekap & penutupan. Detail: Laporan → Proyeksi
+            Siklus.
+          </Text>
+        </View>
+      ) : null}
 
       <View style={styles.card}>
         <Text style={styles.label}>Status dana (MoU Pasal 4)</Text>
@@ -1190,6 +1306,51 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               onChangeText={(t) => setSiklusAsetStr(formatInputRibuan(t))}
               keyboardType="numeric"
             />
+            <Text style={styles.label}>Varietas cabai (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={siklusVarietas}
+              onChangeText={setSiklusVarietas}
+              placeholder="Contoh: Cabai Rawit, Cabai Keriting"
+            />
+            <Text style={styles.label}>Target hasil (kg, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={siklusTargetKgStr}
+              onChangeText={setSiklusTargetKgStr}
+              placeholder="Contoh: 8000"
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Target omzet (Rp, opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={siklusTargetOmzetStr}
+              onChangeText={(t) => setSiklusTargetOmzetStr(formatInputRibuan(t))}
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Fase tanaman (opsional)</Text>
+            <View style={styles.chipRow}>
+              {(
+                [
+                  { key: "", label: "-" },
+                  { key: "persiapan", label: "Persiapan" },
+                  { key: "vegetatif", label: "Vegetatif" },
+                  { key: "generatif", label: "Generatif" },
+                  { key: "reproduksi", label: "Reproduksi" },
+                  { key: "pascapanen", label: "Pascapanen" },
+                ] as const
+              ).map((f) => (
+                <TouchableOpacity
+                  key={f.key}
+                  style={[styles.chip, siklusFase === f.key && styles.chipActive]}
+                  onPress={() => setSiklusFase(f.key)}
+                >
+                  <Text style={[styles.chipText, siklusFase === f.key && styles.chipTextActive]}>
+                    {f.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
             {siklusError ? (
               <Text style={{ color: "#C62828", fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
             ) : null}

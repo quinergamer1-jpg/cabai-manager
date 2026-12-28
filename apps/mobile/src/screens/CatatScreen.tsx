@@ -28,10 +28,14 @@ import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
 import { KameraCapModal } from "../components/KameraCapModal";
 import { FormAktivitasModal } from "../components/FormAktivitasModal";
+import {
+  FormAktivitasLahanModal,
+  type JenisAktivitasLahan,
+} from "../components/FormAktivitasLahanModal";
 import { FormBeliModal } from "../components/FormBeliModal";
 import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
 
-type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran";
+type ModeForm = null | "beli" | "aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran" | "aktivitas_lahan";
 type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan";
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
 
@@ -253,7 +257,10 @@ export default function CatatScreen({
   const [akunList, setAkunList] = useState<AkunDana[]>([]);
 
   // Form Pengamatan
-  const [obsJenis, setObsJenis] = useState<"pertumbuhan" | "hama" | "penyakit">("hama");
+  const [obsJenis, setObsJenis] = useState<"pertumbuhan" | "hama" | "penyakit" | "cuaca">("hama");
+  const [obsCurahHujan, setObsCurahHujan] = useState("");
+  const [obsKeteranganCuaca, setObsKeteranganCuaca] = useState("");
+  const [jenisAktivitasLahan, setJenisAktivitasLahan] = useState<JenisAktivitasLahan>("penyiraman");
   const [obsTingkat, setObsTingkat] = useState<"ringan" | "sedang" | "berat">("ringan");
   const [obsPetakId, setObsPetakId] = useState<string | null>(null);
   const [obsTindakan, setObsTindakan] = useState("");
@@ -1544,19 +1551,28 @@ export default function CatatScreen({
         petak_id: obsPetakId,
         tanggal: todayIso(),
         jenis: obsJenis,
-        tingkat: obsTingkat,
-        tindakan: obsTindakan.trim() || null,
-        jumlah_mati: obsJumlahMati.trim() ? Number(obsJumlahMati.replace(/\D/g, "") || "0") : null,
+        tingkat: obsJenis === "cuaca" ? null : obsTingkat,
+        tindakan: obsJenis === "cuaca" ? obsKeteranganCuaca.trim() || null : obsTindakan.trim() || null,
+        curah_hujan_mm:
+          obsJenis === "cuaca" && obsCurahHujan.trim()
+            ? Number(obsCurahHujan.replace(",", "."))
+            : null,
+        jumlah_mati:
+          obsJenis === "cuaca" || !obsJumlahMati.trim()
+            ? null
+            : Number(obsJumlahMati.replace(/\D/g, "") || "0"),
         bukti_ref: obsBukti.trim() || null,
         created_by: penggunaId,
       });
       if (error) throw error;
-      if (obsTingkat === "berat") {
+      if (obsJenis !== "cuaca" && obsTingkat === "berat") {
         Alert.alert("Pengingat", "Serangan tingkat berat tercatat. Segera lakukan tindakan pengendalian.");
       }
       setObsTindakan("");
       setObsJumlahMati("");
       setObsBukti("");
+      setObsCurahHujan("");
+      setObsKeteranganCuaca("");
       setObsPetakId(null);
       setMode(null);
       await muatData();
@@ -2003,6 +2019,31 @@ export default function CatatScreen({
         >
           <Text style={[styles.menuCardText, { color: "#B71C1C" }]}>Pengeluaran Ops (Olah Lahan / Sewa)</Text>
         </TouchableOpacity>
+      </View>
+
+      <Text style={styles.sectionTitle}>Aktivitas Lahan</Text>
+      <View style={styles.chipRow}>
+        {(
+          [
+            { key: "penyiraman", label: "💧 Penyiraman", warna: "#0277BD" },
+            { key: "pemangkasan", label: "✂️ Pemangkasan", warna: "#6A1B9A" },
+            { key: "penyiangan", label: "🌿 Penyiangan", warna: "#558B2F" },
+            { key: "penanaman", label: "🌱 Penanaman", warna: "#8D6E63" },
+          ] as const
+        ).map((a) => (
+          <TouchableOpacity
+            key={a.key}
+            style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: a.warna, backgroundColor: "#FAFAFA", flex: 1, minWidth: 140 }]}
+            onPress={() =>
+              bukaDenganCekPetak(() => {
+                setJenisAktivitasLahan(a.key);
+                setMode("aktivitas_lahan");
+              })
+            }
+          >
+            <Text style={[styles.menuCardText, { color: a.warna, fontSize: 13 }]}>{a.label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       <View style={[styles.chipRow, { marginTop: 6 }]}>
@@ -2577,6 +2618,16 @@ export default function CatatScreen({
         akunList={akunList}
         onClose={() => setMode(null)}
         onBukaBeli={() => setMode("beli")}
+        onSaved={muatData}
+      />
+
+      <FormAktivitasLahanModal
+        visible={mode === "aktivitas_lahan"}
+        siklusId={siklusId ?? ""}
+        jenis={jenisAktivitasLahan}
+        petakList={petakList}
+        pekerjaList={pekerjaList}
+        onClose={() => setMode(null)}
         onSaved={muatData}
       />
 
@@ -3462,7 +3513,7 @@ export default function CatatScreen({
             </View>
             <Text style={styles.label}>Jenis</Text>
             <View style={styles.chipRow}>
-              {(["pertumbuhan", "hama", "penyakit"] as const).map((j) => (
+              {(["pertumbuhan", "hama", "penyakit", "cuaca"] as const).map((j) => (
                 <TouchableOpacity
                   key={j}
                   style={[styles.chip, obsJenis === j && styles.chipActive]}
@@ -3472,6 +3523,26 @@ export default function CatatScreen({
                 </TouchableOpacity>
               ))}
             </View>
+            {obsJenis === "cuaca" ? (
+              <>
+                <Text style={styles.label}>Curah hujan (mm, opsional — isi 0 bila tidak hujan)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={obsCurahHujan}
+                  onChangeText={setObsCurahHujan}
+                  placeholder="Contoh: 12.5"
+                  keyboardType="decimal-pad"
+                />
+                <Text style={styles.label}>Keterangan cuaca</Text>
+                <TextInput
+                  style={styles.input}
+                  value={obsKeteranganCuaca}
+                  onChangeText={setObsKeteranganCuaca}
+                  placeholder="Contoh: Hujan sedang sejak pagi, angin kencang"
+                />
+              </>
+            ) : (
+              <>
             <Text style={styles.label}>Tingkat</Text>
             <View style={styles.chipRow}>
               {(["ringan", "sedang", "berat"] as const).map((t) => (
@@ -3499,19 +3570,25 @@ export default function CatatScreen({
               onChangeText={setObsTindakan}
               placeholder="Tindakan yang dilakukan"
             />
-            <Text style={styles.label}>ID Foto Telegram (opsional)</Text>
-            <TextInput
-              style={styles.input}
-              value={obsBukti}
-              onChangeText={setObsBukti}
-              placeholder="ID pesan Telegram"
-            />
-            <TouchableOpacity
-              style={[styles.secondaryBtn, { marginTop: 8, marginBottom: 4 }]}
-              onPress={() => setKameraTerbuka(true)}
-            >
-              <Text style={styles.secondaryBtnText}>Ambil Foto & Kirim ke Telegram</Text>
-            </TouchableOpacity>
+              </>
+            )}
+            {obsJenis !== "cuaca" ? (
+              <>
+                <Text style={styles.label}>ID Foto Telegram (opsional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={obsBukti}
+                  onChangeText={setObsBukti}
+                  placeholder="ID pesan Telegram"
+                />
+                <TouchableOpacity
+                  style={[styles.secondaryBtn, { marginTop: 8, marginBottom: 4 }]}
+                  onPress={() => setKameraTerbuka(true)}
+                >
+                  <Text style={styles.secondaryBtnText}>Ambil Foto & Kirim ke Telegram</Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
             </ScrollView>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
@@ -3526,9 +3603,16 @@ export default function CatatScreen({
                     baris: [
                       `Petak: ${petakNama}`,
                       `Jenis: ${obsJenis}`,
-                      `Tingkat: ${obsTingkat}`,
-                      `Tanaman mati: ${obsJumlahMati.trim() ? obsJumlahMati.trim() : "-"}`,
-                      `Tindakan: ${obsTindakan.trim() || "-"}`,
+                      ...(obsJenis === "cuaca"
+                        ? [
+                            `Curah hujan: ${obsCurahHujan.trim() ? `${obsCurahHujan.trim()} mm` : "-"}`,
+                            `Keterangan: ${obsKeteranganCuaca.trim() || "-"}`,
+                          ]
+                        : [
+                            `Tingkat: ${obsTingkat}`,
+                            `Tanaman mati: ${obsJumlahMati.trim() ? obsJumlahMati.trim() : "-"}`,
+                            `Tindakan: ${obsTindakan.trim() || "-"}`,
+                          ]),
                     ],
                     onConfirm: simpanPengamatan,
                   });
@@ -3547,7 +3631,7 @@ export default function CatatScreen({
         onClose={() => setKameraTerbuka(false)}
         namaPetak={petakList.find((p) => p.id === appPetakId)?.nama ?? petakList[0]?.nama ?? "Lahan Utama"}
         tanggalTanam={tanggalTanam}
-        initialJenis={obsJenis}
+        initialJenis={obsJenis === "cuaca" ? "pertumbuhan" : obsJenis}
         initialTingkat={obsTingkat}
         onSuccess={(hasil) => {
           setObsBukti(hasil.messageId);

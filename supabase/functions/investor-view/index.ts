@@ -207,6 +207,7 @@ Deno.serve(async (req) => {
       kuitRows,
       utangRows,
       utangPelRows,
+      siklusDetailRows,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
       safe(supabase.from("kas_masuk").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
@@ -341,6 +342,14 @@ Deno.serve(async (req) => {
           .select("utang_id, jumlah")
           .eq("siklus_id", inv.siklus_id)
           .is("deleted_at", null),
+      ),
+      // Kolom baru migrasi 0031 — diambil terpisah agar aman bila migrasi belum jalan
+      safe(
+        supabase
+          .from("siklus")
+          .select("varietas, target_kg, target_omzet, fase, tanggal_mulai")
+          .eq("id", inv.siklus_id)
+          .maybeSingle(),
       ),
     ]);
 
@@ -707,6 +716,17 @@ Deno.serve(async (req) => {
           status: siklus?.status ?? "berjalan",
           kebutuhan_modal: Number(siklus?.kebutuhan_modal ?? 0),
           aset_nilai: Number(siklus?.aset_nilai ?? 0),
+          varietas: (siklusDetailRows as any)?.varietas ?? null,
+          target_kg:
+            (siklusDetailRows as any)?.target_kg != null
+              ? Number((siklusDetailRows as any).target_kg)
+              : null,
+          target_omzet:
+            (siklusDetailRows as any)?.target_omzet != null
+              ? Number((siklusDetailRows as any).target_omzet)
+              : null,
+          fase: (siklusDetailRows as any)?.fase ?? null,
+          tanggal_mulai: (siklusDetailRows as any)?.tanggal_mulai ?? siklus?.tanggal_mulai ?? null,
         },
         posisi: {
           setoran_sendiri: totalSetoranSendiri,
