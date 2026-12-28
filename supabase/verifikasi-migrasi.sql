@@ -62,8 +62,6 @@ select migrasi, deskripsi, ok from (
   union all
   select '0001' as migrasi, 'function is_karyawan' as deskripsi, (exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='is_karyawan')) as ok
   union all
-  select '0001' as migrasi, 'index on' as deskripsi, (exists(select 1 from pg_indexes where schemaname='public' and indexname='on')) as ok
-  union all
   select '0001' as migrasi, 'policy pengelola_all pada siklus' as deskripsi, (exists(select 1 from pg_policies where schemaname='public' and tablename='siklus' and policyname='pengelola_all')) as ok
   union all
   select '0001' as migrasi, 'policy pengelola_all pada investor' as deskripsi, (exists(select 1 from pg_policies where schemaname='public' and tablename='investor' and policyname='pengelola_all')) as ok
@@ -113,10 +111,6 @@ select migrasi, deskripsi, ok from (
   select '0001' as migrasi, 'policy karyawan_absensi pada absensi' as deskripsi, (exists(select 1 from pg_policies where schemaname='public' and tablename='absensi' and policyname='karyawan_absensi')) as ok
   union all
   select '0003' as migrasi, 'tabel pengingat_log' as deskripsi, (to_regclass('public.pengingat_log') is not null) as ok
-  union all
-  select '0003' as migrasi, 'function log_pengingat_audit' as deskripsi, (exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='log_pengingat_audit')) as ok
-  union all
-  select '0003' as migrasi, 'index on' as deskripsi, (exists(select 1 from pg_indexes where schemaname='public' and indexname='on')) as ok
   union all
   select '0003' as migrasi, 'policy pengelola_all pada pengingat_log' as deskripsi, (exists(select 1 from pg_policies where schemaname='public' and tablename='pengingat_log' and policyname='pengelola_all')) as ok
   union all
@@ -451,8 +445,6 @@ select migrasi, deskripsi, ok from (
   select '0022' as migrasi, 'kolom gagal_total_catatan.dilaporkan_at' as deskripsi, (exists(select 1 from information_schema.columns where table_schema='public' and table_name='gagal_total_catatan' and column_name='dilaporkan_at')) as ok
   union all
   select '0022' as migrasi, 'function terbitkan_kuitansi' as deskripsi, (exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='terbitkan_kuitansi')) as ok
-  union all
-  select '0022' as migrasi, 'function trg_kuitansi_periode_bagian' as deskripsi, (exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='trg_kuitansi_periode_bagian')) as ok
   union all
   select '0022' as migrasi, 'function trg_kuitansi_penutupan_porsi' as deskripsi, (exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='trg_kuitansi_penutupan_porsi')) as ok
   union all

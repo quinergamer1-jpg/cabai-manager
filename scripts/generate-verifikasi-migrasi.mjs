@@ -11,8 +11,23 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = join(root, "supabase", "migrations");
 const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
 
+const stripComments = (s) =>
+  s
+    .replace(/--[^\n]*/g, "")
+    .replace(/\/\*[\s\S]*?\*\//g, "");
+
 const checks = []; // { migrasi, deskripsi, sql }
 const seen = new Set();
+const fungsiDihapus = new Set();
+
+// Kumpulkan dulu function yang sengaja di-drop migrasi berikutnya
+// (mis. log_pengingat_audit dibuat 0003, digantikan audit_perubahan di 0005).
+for (const file of files) {
+  const sql = stripComments(readFileSync(join(dir, file), "utf8"));
+  for (const m of sql.matchAll(/drop\s+function\s+(?:if\s+exists\s+)?(?:public\.)?"?(\w+)"?/gi)) {
+    fungsiDihapus.add(m[1]);
+  }
+}
 
 function add(migrasi, deskripsi, sql) {
   const key = `${migrasi}|${deskripsi}`;
@@ -20,11 +35,6 @@ function add(migrasi, deskripsi, sql) {
   seen.add(key);
   checks.push({ migrasi, deskripsi, sql });
 }
-
-const stripComments = (s) =>
-  s
-    .replace(/--[^\n]*/g, "")
-    .replace(/\/\*[\s\S]*?\*\//g, "");
 
 for (const file of files) {
   const versi = file.slice(0, 4);
@@ -65,6 +75,7 @@ for (const file of files) {
   for (const m of sql.matchAll(
     /create\s+(?:or\s+replace\s+)?function\s+(?:public\.)?"?(\w+)"?/gi,
   )) {
+    if (fungsiDihapus.has(m[1])) continue;
     add(
       versi,
       `function ${m[1]}`,
@@ -72,10 +83,11 @@ for (const file of files) {
     );
   }
 
-  // create index
+  // create index (lewati "create index on ..." tanpa nama — nama auto Postgres)
   for (const m of sql.matchAll(
     /create\s+(?:unique\s+)?index\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?"?(\w+)"?/gi,
   )) {
+    if (m[1].toLowerCase() === "on") continue;
     add(
       versi,
       `index ${m[1]}`,
