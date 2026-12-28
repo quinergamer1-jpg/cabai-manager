@@ -2082,6 +2082,8 @@ export default function CatatScreen({
             { key: "pemangkasan", label: "Pemangkasan", desc: "Pangkas / jarang", warna: "#6A1B9A" },
             { key: "penyiangan", label: "Penyiangan", desc: "Cabut rumput", warna: "#558B2F" },
             { key: "penanaman", label: "Penanaman", desc: "Bibit & varietas", warna: "#8D6E63" },
+            { key: "pembersihan", label: "Pembersihan", desc: "Herbisida pra-tanam", warna: "#5D4037" },
+            { key: "pascapanen", label: "Pascapanen", desc: "Sortir & packing", warna: "#00695C" },
           ] as const
         ).map((a) => (
           <TouchableOpacity

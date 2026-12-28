@@ -538,6 +538,8 @@ const LABEL_JENIS_APP: Record<string, string> = {
   pemangkasan: "Pemangkasan",
   penyiangan: "Penyiangan",
   penanaman: "Penanaman",
+  pembersihan: "Pembersihan lahan",
+  pascapanen: "Pascapanen / Sortir",
 };
 
 export function cetakLaporanAktivitas(params: {

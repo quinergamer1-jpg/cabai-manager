@@ -21,6 +21,7 @@ interface PetakRow {
   nama: string;
   luas_m2: number | null;
   jumlah_tanaman?: number | null;
+  target_kg?: number | null;
   lokasi_maps?: string | null;
 }
 
@@ -35,6 +36,9 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
   const [nama, setNama] = useState("");
   const [luasStr, setLuasStr] = useState("");
   const [jumlahTanamanStr, setJumlahTanamanStr] = useState("");
+  const [targetKgStr, setTargetKgStr] = useState("");
+  const [saranTarget, setSaranTarget] = useState<string | null>(null);
+  const [matiPerPetak, setMatiPerPetak] = useState<Record<string, number>>({});
   const [lokasiMaps, setLokasiMaps] = useState("");
 
   const muatData = useCallback(async () => {
@@ -53,12 +57,25 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
 
       const { data, error } = await supabase
         .from("petak")
-        .select("id, siklus_id, nama, luas_m2, jumlah_tanaman, lokasi_maps")
+        .select("id, siklus_id, nama, luas_m2, jumlah_tanaman, target_kg, lokasi_maps")
         .eq("siklus_id", aktifId)
         .is("deleted_at", null)
         .order("nama", { ascending: true });
       if (error) throw error;
-      setPetakList(data ?? []);
+      const petakRows = data ?? [];
+      setPetakList(petakRows);
+
+      const { data: obsRows } = await supabase
+        .from("pengamatan")
+        .select("petak_id, jumlah_mati")
+        .eq("siklus_id", aktifId);
+      const mati: Record<string, number> = {};
+      for (const o of obsRows ?? []) {
+        if (o.petak_id && o.jumlah_mati) {
+          mati[o.petak_id] = (mati[o.petak_id] ?? 0) + Number(o.jumlah_mati);
+        }
+      }
+      setMatiPerPetak(mati);
     } catch (e) {
       Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data petak/lahan."));
     } finally {
@@ -69,6 +86,43 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
   useEffect(() => {
     muatData();
   }, [muatData]);
+
+  // Saran target dari siklus sebelumnya: petak bernama sama → realisasi kg
+  // (petikan) atau target_kg yang pernah diisi.
+  async function sarankanTarget() {
+    if (!siklusId || !nama.trim()) return;
+    try {
+      const { data: prevPetak } = await supabase
+        .from("petak")
+        .select("id, siklus_id, target_kg")
+        .ilike("nama", nama.trim())
+        .neq("siklus_id", siklusId)
+        .is("deleted_at", null);
+      const kandidat = (prevPetak ?? []) as { id: string; siklus_id: string; target_kg: number | null }[];
+      if (kandidat.length === 0) {
+        setSaranTarget("Belum ada petak bernama sama di siklus lain.");
+        return;
+      }
+      let terbaik: { kg: number; target: number | null } | null = null;
+      for (const pk of kandidat) {
+        const { data: petik } = await supabase
+          .from("petikan")
+          .select("kg")
+          .eq("petak_id", pk.id);
+        const kg = (petik ?? []).reduce((s, r) => s + Number(r.kg ?? 0), 0);
+        if (!terbaik || kg > terbaik.kg) terbaik = { kg, target: pk.target_kg };
+      }
+      if (!terbaik) return;
+      const saran = terbaik.target ?? (terbaik.kg > 0 ? Math.round(terbaik.kg) : null);
+      setSaranTarget(
+        `Siklus lalu: panen ${terbaik.kg.toLocaleString("id-ID")} kg` +
+          (terbaik.target ? ` · target lama ${Number(terbaik.target).toLocaleString("id-ID")} kg` : ""),
+      );
+      if (saran && !targetKgStr.trim()) setTargetKgStr(String(saran));
+    } catch {
+      setSaranTarget(null);
+    }
+  }
 
   async function simpan() {
     if (!siklusId) return;
@@ -83,6 +137,7 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
       return;
     }
     const jmlTanaman = jumlahTanamanStr.trim() ? Math.round(Number(jumlahTanamanStr.replace(/\D/g, ""))) : null;
+    const targetKg = targetKgStr.trim() ? Math.round(Number(targetKgStr.replace(/\D/g, ""))) : null;
     const mapsClean = lokasiMaps.trim() || null;
 
     konfirmasiSimpan(
@@ -98,6 +153,7 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                 nama: trimmed,
                 luas_m2: luasNum,
                 jumlah_tanaman: jmlTanaman,
+                target_kg: targetKg,
                 lokasi_maps: mapsClean,
               })
               .eq("id", editing.id);
@@ -108,6 +164,7 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
               nama: trimmed,
               luas_m2: luasNum,
               jumlah_tanaman: jmlTanaman,
+              target_kg: targetKg,
               lokasi_maps: mapsClean,
             });
             if (error) throw error;
@@ -116,6 +173,8 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
           setNama("");
           setLuasStr("");
           setJumlahTanamanStr("");
+          setTargetKgStr("");
+          setSaranTarget(null);
           setLokasiMaps("");
           setShowModal(false);
           await muatData();
@@ -165,6 +224,9 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
               setEditing(null);
               setNama("");
               setLuasStr("");
+              setJumlahTanamanStr("");
+              setTargetKgStr("");
+              setSaranTarget(null);
               setShowModal(true);
             }}
           >
@@ -187,6 +249,8 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                   setNama(p.nama);
                   setLuasStr(p.luas_m2 ? String(p.luas_m2) : "");
                   setJumlahTanamanStr(p.jumlah_tanaman ? String(p.jumlah_tanaman) : "");
+                  setTargetKgStr(p.target_kg ? String(p.target_kg) : "");
+                  setSaranTarget(null);
                   setLokasiMaps(p.lokasi_maps ?? "");
                   setShowModal(true);
                 }}
@@ -219,7 +283,17 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                 <Text style={styles.muted}>
                   {p.luas_m2 ? `Luas: ${p.luas_m2} m²` : "Luas belum diisi"}
                   {p.jumlah_tanaman ? ` · ${p.jumlah_tanaman} tanaman` : ""}
+                  {p.target_kg ? ` · Target: ${Number(p.target_kg).toLocaleString("id-ID")} kg` : ""}
                 </Text>
+                {p.jumlah_tanaman ? (
+                  <Text style={styles.muted}>
+                    Populasi berjalan: ±
+                    {Math.max(0, p.jumlah_tanaman - (matiPerPetak[p.id] ?? 0)).toLocaleString("id-ID")} tanaman
+                    {(matiPerPetak[p.id] ?? 0) > 0
+                      ? ` (mati ${matiPerPetak[p.id].toLocaleString("id-ID")})`
+                      : ""}
+                  </Text>
+                ) : null}
                 {p.lokasi_maps ? (
                   <TouchableOpacity
                     onPress={() => {
@@ -273,6 +347,22 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
               placeholder="Contoh: 1400"
               keyboardType="numeric"
             />
+            <Text style={styles.label}>Target panen kg (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={targetKgStr}
+              onChangeText={setTargetKgStr}
+              placeholder="Contoh: 800"
+              keyboardType="numeric"
+            />
+            {!editing && nama.trim() ? (
+              <TouchableOpacity onPress={sarankanTarget} style={{ marginTop: 4 }}>
+                <Text style={{ color: "#1565C0", fontSize: 13, fontWeight: "600" }}>
+                  💡 Sarankan dari siklus sebelumnya
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+            {saranTarget ? <Text style={styles.muted}>{saranTarget}</Text> : null}
             <Text style={styles.label}>Link Google Maps / Koordinat (opsional)</Text>
             <TextInput
               style={styles.input}

@@ -16,13 +16,17 @@ export type JenisAktivitasLahan =
   | "penyiraman"
   | "pemangkasan"
   | "penyiangan"
-  | "penanaman";
+  | "penanaman"
+  | "pembersihan"
+  | "pascapanen";
 
 const LABEL_JENIS: Record<JenisAktivitasLahan, string> = {
   penyiraman: "Penyiraman / Irigasi",
   pemangkasan: "Pemangkasan / Penjarangan",
   penyiangan: "Penyiangan / Cabut Rumput",
   penanaman: "Penanaman / Bibit",
+  pembersihan: "Pembersihan Lahan",
+  pascapanen: "Pascapanen / Sortir",
 };
 
 function hstPadaTanggal(
@@ -98,8 +102,9 @@ export function FormAktivitasLahanModal({
     }
   }, [visible, cuacaTerakhir]);
   const perluJumlah = jenis === "pemangkasan" || jenis === "penanaman";
-  const perluVolume = jenis === "penyiraman";
+  const perluVolume = jenis === "penyiraman" || jenis === "pembersihan";
   const perluVarietas = jenis === "penanaman";
+  const tampilJumlahOpsional = jenis === "pascapanen";
 
   const pekerjaTerfilter = useMemo(() => {
     const q = cariPekerja.trim().toLowerCase();
@@ -135,7 +140,7 @@ export function FormAktivitasLahanModal({
       Alert.alert("Validasi", `Jumlah ${jenis === "penanaman" ? "bibit" : "tanaman"} wajib diisi.`);
       return;
     }
-    if (perluVolume && (volAir == null || volAir <= 0)) {
+    if (perluVolume && jenis !== "pembersihan" && (volAir == null || volAir <= 0)) {
       Alert.alert("Validasi", "Volume air (liter) wajib diisi untuk penyiraman.");
       return;
     }
@@ -149,7 +154,7 @@ export function FormAktivitasLahanModal({
       const catatanParts = [
         keterangan.trim(),
         perluVarietas && varietas.trim() ? `Varietas: ${varietas.trim()}` : "",
-        perluJumlah ? `Jumlah: ${jml}` : "",
+        perluJumlah || tampilJumlahOpsional ? `Jumlah: ${jml}` : "",
       ].filter(Boolean);
 
       const { error: errApp } = await supabase.from("aplikasi").insert({
@@ -164,7 +169,7 @@ export function FormAktivitasLahanModal({
         waktu: waktu.trim() ? `${waktu.trim()}:00` : null,
         pekerja_ids: pekerjaIds,
         volume_air_liter: perluVolume ? volAir : null,
-        jumlah_habis: perluJumlah ? jml : 0,
+        jumlah_habis: perluJumlah || tampilJumlahOpsional ? jml : 0,
         cuaca: cuaca,
         catatan: catatanParts.join(" · ") || null,
         created_by: penggunaId,
@@ -275,7 +280,9 @@ export function FormAktivitasLahanModal({
 
             {perluVolume ? (
               <>
-                <Text style={styles.label}>Volume air (liter)</Text>
+                <Text style={styles.label}>
+                  {jenis === "pembersihan" ? "Volume larutan herbisida (liter, opsional)" : "Volume air (liter)"}
+                </Text>
                 <TextInput
                   style={styles.input}
                   value={volumeAir}
@@ -285,16 +292,26 @@ export function FormAktivitasLahanModal({
                 />
               </>
             ) : null}
-            {perluJumlah ? (
+            {perluJumlah || tampilJumlahOpsional ? (
               <>
                 <Text style={styles.label}>
-                  {jenis === "penanaman" ? "Jumlah bibit" : "Jumlah tanaman"}
+                  {jenis === "penanaman"
+                    ? "Jumlah bibit"
+                    : jenis === "pascapanen"
+                      ? "Jumlah kg disortir (opsional)"
+                      : "Jumlah tanaman"}
                 </Text>
                 <TextInput
                   style={styles.input}
                   value={jumlah}
                   onChangeText={setJumlah}
-                  placeholder={jenis === "penanaman" ? "Contoh: 1200" : "Contoh: 300"}
+                  placeholder={
+                    jenis === "penanaman"
+                      ? "Contoh: 1200"
+                      : jenis === "pascapanen"
+                        ? "Contoh: 50"
+                        : "Contoh: 300"
+                  }
                   keyboardType="numeric"
                 />
               </>

@@ -292,6 +292,8 @@ const LABEL_JENIS: Record<string, string> = {
   pemangkasan: "Pemangkasan",
   penyiangan: "Penyiangan",
   penanaman: "Penanaman",
+  pembersihan: "Pembersihan lahan",
+  pascapanen: "Pascapanen / Sortir",
 };
 const LABEL_KATEGORI: Record<string, string> = {
   bibit: "Bibit",
