@@ -14,10 +14,12 @@ import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { formatPersenBps, formatRupiah } from "../lib/format";
 import { getErrMsg, hitungHst, todayIso } from "../lib/utils";
 import { hitungProyeksiBerjalan } from "../lib/proyeksi";
+import { muatDataBiayaBerjalan } from "../lib/biayaBerjalan";
 import {
   cetakLaporanAktivitas,
   cetakLaporanArusKasAkun,
   cetakLaporanBiayaAktivitas,
+  cetakLaporanBiayaBerjalan,
   cetakLaporanCuaca,
   cetakLaporanKesehatan,
   cetakLaporanModal,
@@ -41,7 +43,8 @@ type JenisLaporan =
   | "proyeksi"
   | "pemakaian"
   | "cuaca"
-  | "lahan";
+  | "lahan"
+  | "biaya_berjalan";
 
 const JENIS_LABEL: Record<JenisLaporan, string> = {
   aktivitas: "Aktivitas",
@@ -56,6 +59,7 @@ const JENIS_LABEL: Record<JenisLaporan, string> = {
   pemakaian: "Pemakaian Produk",
   cuaca: "Cuaca",
   lahan: "Riwayat Lahan",
+  biaya_berjalan: "Biaya Berjalan",
 };
 
 interface SiklusRingkas {
@@ -364,6 +368,13 @@ export default function LaporanScreen({
             sumber_dana: k.sumber_dana ?? "kas",
           })),
         });
+      } else if (jenis === "biaya_berjalan") {
+        const data = await muatDataBiayaBerjalan(siklus.id, sampai);
+        if (!data) {
+          Alert.alert("Kosong", "Tidak ada data siklus.");
+          return;
+        }
+        cetakLaporanBiayaBerjalan({ data });
       } else if (jenis === "kas") {
         const { data: akun } = await supabase
           .from("akun_dana")
@@ -827,14 +838,17 @@ export default function LaporanScreen({
           </View>
           <Text style={[styles.muted, { fontSize: 12, marginTop: 8 }]}>
             PDF berisi rincian transaksi + blok tanda tangan. Kirim Telegram = ringkasan teks ke grup pengelola.
+            {jenis === "biaya_berjalan" ? " (Telegram belum tersedia untuk jenis ini)" : ""}
           </Text>
           <View style={styles.rowBtns}>
             <TouchableOpacity
               style={[styles.secondaryBtn, styles.flexBtn]}
               onPress={kirimTelegram}
-              disabled={generating}
+              disabled={generating || jenis === "biaya_berjalan"}
             >
-              <Text style={styles.secondaryBtnText}>Telegram</Text>
+              <Text style={styles.secondaryBtnText}>
+                {jenis === "biaya_berjalan" ? "Telegram —" : "Telegram"}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.primaryBtn, styles.flexBtn]}

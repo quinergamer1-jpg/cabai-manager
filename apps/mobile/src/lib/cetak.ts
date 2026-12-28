@@ -1212,3 +1212,158 @@ export function cetakLaporanRiwayatLahan(params: {
   `;
   bukaPrintHtml("Riwayat Lahan", html);
 }
+
+const LABEL_KATEGORI_BIAYA: Record<string, string> = {
+  bibit: "Bibit", pupuk_dasar: "Pupuk dasar", pupuk_susulan: "Pupuk susulan",
+  pupuk_daun: "Pupuk daun", obat: "Obat", tenaga_kerja: "Tenaga kerja",
+  penanaman: "Penanaman", penaburan: "Penaburan", irigasi: "Irigasi",
+  pemangkasan: "Pemangkasan", penyiangan: "Penyiangan", perawatan: "Perawatan",
+  transport: "Transport", lain: "Lain-lain",
+};
+
+function fmtKg(kg: number): string {
+  return `${kg.toLocaleString("id-ID", { maximumFractionDigits: 1 })} kg`;
+}
+
+/**
+ * PDF "Biaya Berjalan": ringkasan biaya, konversi rupiah→kg cabai,
+ * rincian per hari petikan, upah per pekerja, dan riwayat pengeluaran.
+ */
+export function cetakLaporanBiayaBerjalan(params: {
+  data: import("./biayaBerjalan").DataBiayaBerjalan;
+  hargaReferensi?: number;
+}) {
+  const { data, hargaReferensi } = params;
+  const proj = data.proj;
+  const harga = hargaReferensi && hargaReferensi > 0 ? hargaReferensi : data.hargaRata2;
+  const kg = (rupiah: number) => (harga && harga > 0 ? rupiah / harga : 0);
+
+  // Baris konversi: kategori + upah per pekerja + produk + utang
+  const konv: { label: string; rupiah: number; sub?: string }[] = [];
+  const perKat = new Map<string, number>();
+  for (const r of data.pengeluaran) {
+    perKat.set(r.kategori, (perKat.get(r.kategori) ?? 0) + Number(r.total));
+  }
+  for (const [k, v] of [...perKat.entries()].sort((a, b) => b[1] - a[1])) {
+    konv.push({ label: LABEL_KATEGORI_BIAYA[k] ?? k, rupiah: v });
+  }
+  for (const u of data.upahList) {
+    if (u.totalUpah > 0)
+      konv.push({
+        label: `Upah — ${u.nama}`,
+        rupiah: u.totalUpah,
+        sub: u.sisa > 0 ? `sisa ${formatRupiah(u.sisa)}` : "lunas",
+      });
+  }
+  for (const pt of data.produkTerpakai) {
+    konv.push({ label: `Produk — ${pt.nama}`, rupiah: pt.nilaiTerpakai, sub: `${pt.qtyTerpakai} unit` });
+  }
+  for (const u of data.utangList) {
+    konv.push({ label: `Utang belum — ${u.jenis}`, rupiah: u.sisa });
+  }
+  konv.sort((a, b) => b.rupiah - a.rupiah);
+  const totalKonv = konv.reduce((a, r) => a + r.rupiah, 0);
+
+  const rowsRingkasan = proj
+    ? `
+      <tr><td>Omzet panen (petikan)</td><td style="text-align:right">${formatRupiah(proj.omzet)} (${proj.kgPanen} kg)</td></tr>
+      <tr><td>Biaya operasional (pengeluaran)</td><td style="text-align:right">${formatRupiah(proj.biayaOperasional)}</td></tr>
+      <tr><td>Upah belum dibayar</td><td style="text-align:right">${formatRupiah(proj.upahBelum)}</td></tr>
+      <tr><td>Utang belum lunas</td><td style="text-align:right">${formatRupiah(proj.utangBelum)}</td></tr>
+      <tr><td>Produk terpakai (FIFO)</td><td style="text-align:right">${formatRupiah(proj.biayaProdukTerpakai)}</td></tr>
+      <tr><td><strong>Total biaya berjalan</strong></td><td style="text-align:right"><strong>${formatRupiah(proj.biayaTotal)}</strong></td></tr>
+      <tr><td>Estimasi laba kotor</td><td style="text-align:right"><strong>${formatRupiah(proj.labaEstimasi)}</strong></td></tr>`
+    : "<tr><td colspan='2'>Belum ada data proyeksi.</td></tr>";
+
+  const rowsKonv = konv
+    .map(
+      (r) =>
+        `<tr><td>${r.label}${r.sub ? `<br><span style="font-size:11px;color:#666">${r.sub}</span>` : ""}</td>
+        <td style="text-align:right">${formatRupiah(r.rupiah)}</td>
+        <td style="text-align:right">${harga ? fmtKg(kg(r.rupiah)) : "-"}</td></tr>`,
+    )
+    .join("");
+
+  const rowsPetik = data.perPetikanHari
+    .map((h) => {
+      const kgTotal = harga && h.hargaPerKg > 0 ? h.totalBiaya / h.hargaPerKg : 0;
+      const bersihKg = h.kg - kgTotal;
+      return `<tr>
+        <td>${h.tanggal}</td>
+        <td style="text-align:right">${fmtKg(h.kg)} @ ${formatRupiah(h.hargaPerKg)}</td>
+        <td style="text-align:right">${formatRupiah(h.biayaPanen)}</td>
+        <td style="text-align:right">${formatRupiah(h.upahPetik)}</td>
+        <td style="text-align:right">${formatRupiah(h.totalBiaya)}</td>
+        <td style="text-align:right">${h.hargaPerKg ? fmtKg(kgTotal) : "-"}</td>
+        <td style="text-align:right">${formatRupiah(h.omzet - h.totalBiaya)}<br><span style="font-size:11px;color:#666">= ${bersihKg >= 0 ? fmtKg(bersihKg) : "-" + fmtKg(-bersihKg)}</span></td>
+      </tr>`;
+    })
+    .join("");
+
+  const rowsUpah = data.upahList
+    .map(
+      (u) =>
+        `<tr><td>${u.nama}</td><td style="text-align:right">${formatRupiah(u.totalUpah)}</td>
+        <td style="text-align:right">${formatRupiah(u.terbayar)}</td>
+        <td style="text-align:right">${formatRupiah(u.sisa)}</td>
+        <td style="text-align:right">${harga ? fmtKg(kg(u.totalUpah)) : "-"}</td></tr>`,
+    )
+    .join("");
+
+  const rowsKeluar = data.pengeluaran
+    .slice(0, 80)
+    .map(
+      (r) =>
+        `<tr><td>${r.tanggal}</td><td>${LABEL_KATEGORI_BIAYA[r.kategori] ?? r.kategori}</td>
+        <td>${r.barang_jasa}${r.kegiatan ? ` — ${r.kegiatan}` : ""}${r.metode ? ` (${r.metode})` : ""}</td>
+        <td style="text-align:right">${formatRupiah(Number(r.total))}</td></tr>`,
+    )
+    .join("");
+
+  const kgBiaya = harga ? kg(totalKonv) : 0;
+  const kgOmzet = proj?.kgPanen ?? 0;
+
+  const html = `
+    ${kepalaLaporan("BIAYA BERJALAN & KONVERSI KE KG CABAI", data.siklusNama)}
+    <p style="font-size:12px;color:#666">
+      Harga referensi konversi: <strong>${harga ? formatRupiah(harga) + "/kg" : "belum ada petikan"}</strong>
+      ${data.hargaRata2 ? `(rata-rata tertimbang petikan ${formatRupiah(data.hargaRata2)}/kg)` : ""}.
+      Konversi = rupiah biaya ÷ harga jual per kg → kg cabai yang harus dijual untuk menutup biaya tsb.
+    </p>
+    <h3 style="text-align:left;font-size:14px">Ringkasan biaya berjalan</h3>
+    <table><tbody>${rowsRingkasan}</tbody></table>
+    <h3 style="text-align:left;font-size:14px">Konversi biaya ke kg cabai</h3>
+    <table>
+      <thead><tr><th>Komponen biaya</th><th style="text-align:right"> Rupiah</th><th style="text-align:right">Ekuivalen kg</th></tr></thead>
+      <tbody>
+        ${rowsKonv}
+        <tr><td><strong>Total biaya tercatat</strong></td>
+        <td style="text-align:right"><strong>${formatRupiah(totalKonv)}</strong></td>
+        <td style="text-align:right"><strong>${harga ? fmtKg(kgBiaya) : "-"}</strong></td></tr>
+        ${proj ? `<tr><td>Omzet panen (kg cabai)</td><td style="text-align:right">—</td><td style="text-align:right"><strong>${fmtKg(kgOmzet)}</strong></td></tr>
+        <tr><td><strong>Bersih estimasi (omzet − biaya berjalan)</strong></td><td style="text-align:right"><strong>${formatRupiah(proj.labaEstimasi)}</strong></td><td style="text-align:right"><strong>${fmtKg(Math.max(0, kgOmzet - kg(proj.biayaTotal)))}</strong></td></tr>` : ""}
+      </tbody>
+    </table>
+    <p style="font-size:11px;color:#666">Catatan: upah pada tabel konversi = akumulasi penuh; pada ringkasan = yang belum dibayar. Produk terpakai dinilai FIFO. Utang tidak bertanggal tetap kumulatif.</p>
+    ${data.perPetikanHari.length > 0 ? `
+    <h3 style="text-align:left;font-size:14px">Per petikan (per hari)</h3>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Panen</th><th>Biaya Panen</th><th>Upah Petik</th><th>Total Biaya</th><th>Ekuivalen kg</th><th>Bersih petikan</th></tr></thead>
+      <tbody>${rowsPetik}</tbody>
+    </table>` : ""}
+    ${data.upahList.length > 0 ? `
+    <h3 style="text-align:left;font-size:14px">Upah per pekerja</h3>
+    <table>
+      <thead><tr><th>Pekerja</th><th>Total Upah</th><th>Terbayar</th><th>Sisa</th><th>Ekuivalen kg</th></tr></thead>
+      <tbody>${rowsUpah}</tbody>
+    </table>` : ""}
+    <h3 style="text-align:left;font-size:14px">Riwayat pengeluaran</h3>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Kategori</th><th>Barang/Jasa · Kegiatan</th><th style="text-align:right">Total</th></tr></thead>
+      <tbody>${rowsKeluar || "<tr><td colspan='4'>Belum ada pengeluaran.</td></tr>"}</tbody>
+    </table>
+    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Biaya Berjalan", html);
+}

@@ -2,9 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { konversiBiayaKeKg } from "@cabai/core";
 import { formatRupiah } from "../lib/format";
-import { supabase } from "../lib/supabase";
-import { fetchSiklusAktif } from "../lib/siklusAktif";
-import { hitungProyeksiBerjalan, type ProyeksiBerjalan } from "../lib/proyeksi";
+import { muatDataBiayaBerjalan, type DataBiayaBerjalan, type PengeluaranRow } from "../lib/biayaBerjalan";
+import { cetakLaporanBiayaBerjalan } from "../lib/cetak";
 
 const LABEL_KATEGORI: Record<string, string> = {
   bibit: "Bibit",
@@ -23,26 +22,8 @@ const LABEL_KATEGORI: Record<string, string> = {
   lain: "Lain-lain",
 };
 
-interface PengeluaranRow {
-  id: string;
-  tanggal: string;
-  kategori: string;
-  barang_jasa: string;
-  total: number;
-  kegiatan: string | null;
-  metode: string | null;
-}
-
-interface UpahPekerja {
-  nama: string;
-  totalUpah: number;
-  terbayar: number;
-  sisa: number;
-}
-
-interface UtangRow {
-  jenis: string;
-  sisa: number;
+function kgText(kg: number): string {
+  return `${kg.toLocaleString("id-ID", { maximumFractionDigits: 1 })} kg`;
 }
 
 export default function BiayaBerjalanScreen({
@@ -53,165 +34,94 @@ export default function BiayaBerjalanScreen({
   siklusId: string | null;
 }) {
   const [loading, setLoading] = useState(true);
-  const [siklusNama, setSiklusNama] = useState("");
-  const [proj, setProj] = useState<ProyeksiBerjalan | null>(null);
-  const [pengeluaran, setPengeluaran] = useState<PengeluaranRow[]>([]);
-  const [upahList, setUpahList] = useState<UpahPekerja[]>([]);
-  const [utangList, setUtangList] = useState<UtangRow[]>([]);
-  const [produkNama, setProdukNama] = useState<Map<string, string>>(new Map());
+  const [data, setData] = useState<DataBiayaBerjalan | null>(null);
   const [hargaRef, setHargaRef] = useState("");
-  const [hargaAuto, setHargaAuto] = useState<number | null>(null);
+  const [hargaAutoTerisi, setHargaAutoTerisi] = useState(false);
 
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      const kolom = "id, nama";
-      let s: { id: string; nama: string } | null = null;
-      if (siklusId) {
-        const { data: list } = await supabase
-          .from("siklus")
-          .select(kolom)
-          .eq("id", siklusId)
-          .is("ditutup_at", null)
-          .limit(1);
-        s = list?.[0] ?? null;
+      const d = await muatDataBiayaBerjalan(siklusId);
+      setData(d);
+      if (d?.hargaRata2 && !hargaAutoTerisi) {
+        setHargaRef(String(d.hargaRata2));
+        setHargaAutoTerisi(true);
       }
-      if (!s) s = await fetchSiklusAktif(kolom);
-      if (!s) {
-        setProj(null);
-        setSiklusNama("");
-        return;
-      }
-      setSiklusNama(s.nama);
-
-      const [p, keluar, pekerja, absensi, utang, utPel, produk, petik] = await Promise.all([
-        hitungProyeksiBerjalan(s.id).catch(() => null),
-        supabase
-          .from("pengeluaran")
-          .select("id, tanggal, kategori, barang_jasa, total, kegiatan, metode")
-          .eq("siklus_id", s.id)
-          .order("tanggal", { ascending: false })
-          .limit(300),
-        supabase.from("pekerja").select("id, nama").eq("siklus_id", s.id).is("deleted_at", null),
-        supabase
-          .from("absensi")
-          .select("pekerja_id, upah, terbayar, status_bayar")
-          .eq("siklus_id", s.id)
-          .limit(5000),
-        supabase
-          .from("utang")
-          .select("id, jenis, jumlah")
-          .eq("siklus_id", s.id)
-          .eq("status", "belum_lunas")
-          .is("deleted_at", null),
-        supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", s.id).is("deleted_at", null),
-        supabase.from("produk").select("id, nama").is("deleted_at", null),
-        supabase.from("petikan").select("kg, harga_per_kg").eq("siklus_id", s.id),
-      ]);
-
-      setProj(p);
-      setPengeluaran((keluar.data ?? []) as PengeluaranRow[]);
-
-      // Upah per pekerja (akumulasi penuh, tandai sisa belum dibayar)
-      const namaMap = new Map((pekerja.data ?? []).map((w: any) => [w.id, w.nama]));
-      const upahMap = new Map<string, { total: number; terbayar: number }>();
-      for (const a of absensi.data ?? []) {
-        const cur = upahMap.get(a.pekerja_id) ?? { total: 0, terbayar: 0 };
-        cur.total += Number(a.upah ?? 0);
-        cur.terbayar += Number(a.terbayar ?? 0);
-        upahMap.set(a.pekerja_id, cur);
-      }
-      setUpahList(
-        [...upahMap.entries()]
-          .map(([id, v]) => ({
-            nama: namaMap.get(id) ?? "Pekerja",
-            totalUpah: v.total,
-            terbayar: v.terbayar,
-            sisa: Math.max(0, v.total - v.terbayar),
-          }))
-          .sort((a, b) => b.totalUpah - a.totalUpah),
-      );
-
-      // Utang belum per jenis (sisa setelah pelunasan)
-      const pelMap = new Map<string, number>();
-      for (const pl of utPel.data ?? []) {
-        pelMap.set(pl.utang_id, (pelMap.get(pl.utang_id) ?? 0) + Number(pl.jumlah));
-      }
-      const utMap = new Map<string, number>();
-      for (const u of utang.data ?? []) {
-        const sisa = Math.max(0, Number(u.jumlah) - (pelMap.get(u.id) ?? 0));
-        utMap.set(u.jenis, (utMap.get(u.jenis) ?? 0) + sisa);
-      }
-      setUtangList([...utMap.entries()].map(([jenis, sisa]) => ({ jenis, sisa })).filter((u) => u.sisa > 0));
-
-      setProdukNama(new Map((produk.data ?? []).map((pr: any) => [pr.id, pr.nama])));
-
-      // Harga referensi = rata-rata tertimbang harga_per_kg petikan
-      const rows = petik.data ?? [];
-      const totalKg = rows.reduce((a, r: any) => a + Number(r.kg ?? 0), 0);
-      const auto =
-        totalKg > 0
-          ? Math.round(rows.reduce((a, r: any) => a + Number(r.kg ?? 0) * Number(r.harga_per_kg ?? 0), 0) / totalKg)
-          : null;
-      setHargaAuto(auto);
-      if (!hargaRef) setHargaRef(auto ? String(auto) : "");
     } finally {
       setLoading(false);
     }
-  }, [siklusId, hargaRef]);
+  }, [siklusId, hargaAutoTerisi]);
 
   useEffect(() => {
     muat();
   }, [muat]);
 
+  const proj = data?.proj ?? null;
   const hargaRefNum = Number(hargaRef.replace(/\D/g, "") || "0");
   const kg = (rupiah: number) => konversiBiayaKeKg(rupiah, hargaRefNum);
 
-  // Pengeluaran per kategori untuk tabel konversi
   const perKategori = useMemo(() => {
     const m = new Map<string, number>();
-    for (const r of pengeluaran) m.set(r.kategori, (m.get(r.kategori) ?? 0) + Number(r.total));
+    for (const r of data?.pengeluaran ?? []) {
+      m.set(r.kategori, (m.get(r.kategori) ?? 0) + Number(r.total));
+    }
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
-  }, [pengeluaran]);
+  }, [data?.pengeluaran]);
 
   const barisKonversi = useMemo(() => {
+    if (!data || !proj) return [];
     const rows: { label: string; rupiah: number; sub?: string }[] = [];
     for (const [kat, total] of perKategori) {
       rows.push({ label: LABEL_KATEGORI[kat] ?? kat, rupiah: total });
     }
-    for (const u of upahList) {
+    for (const u of data.upahList) {
       if (u.totalUpah > 0)
-        rows.push({ label: `Upah — ${u.nama}`, rupiah: u.totalUpah, sub: u.sisa > 0 ? `sisa ${formatRupiah(u.sisa)}` : "lunas" });
-    }
-    if (proj) {
-      for (const pt of proj.produkTerpakai) {
         rows.push({
-          label: `Produk — ${produkNama.get(pt.produk_id) ?? "?"}`,
-          rupiah: pt.nilaiTerpakai,
-          sub: `${pt.qtyTerpakai} ${"unit"}`,
+          label: `Upah — ${u.nama}`,
+          rupiah: u.totalUpah,
+          sub: u.sisa > 0 ? `sisa ${formatRupiah(u.sisa)}` : "lunas",
         });
-      }
-      for (const u of utangList) {
-        rows.push({ label: `Utang belum — ${u.jenis}`, rupiah: u.sisa });
-      }
+    }
+    for (const pt of data.produkTerpakai) {
+      rows.push({
+        label: `Produk — ${pt.nama}`,
+        rupiah: pt.nilaiTerpakai,
+        sub: `${pt.qtyTerpakai} unit`,
+      });
+    }
+    for (const u of data.utangList) {
+      rows.push({ label: `Utang belum — ${u.jenis}`, rupiah: u.sisa });
     }
     return rows.sort((a, b) => b.rupiah - a.rupiah);
-  }, [perKategori, upahList, proj, produkNama, utangList]);
+  }, [data, proj, perKategori]);
 
   const totalKonversi = barisKonversi.reduce((a, r) => a + r.rupiah, 0);
+  const kgBiaya = kg(totalKonversi);
+  const kgOmzet = proj ? proj.kgPanen : 0;
+  const kgBersih = kgOmzet - kgBiaya;
 
   return (
     <ScrollView style={styles.stack} contentContainerStyle={{ paddingBottom: 48 }}>
-      <TouchableOpacity style={styles.backBtn} onPress={onBack}>
-        <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
-      </TouchableOpacity>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <TouchableOpacity style={styles.backBtn} onPress={onBack}>
+          <Text style={styles.backBtnText}>← Kembali ke Lainnya</Text>
+        </TouchableOpacity>
+        {data && proj ? (
+          <TouchableOpacity
+            style={styles.pdfBtn}
+            onPress={() => cetakLaporanBiayaBerjalan({ data, hargaReferensi: hargaRefNum || undefined })}
+          >
+            <Text style={styles.pdfBtnText}>🖨 PDF</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
 
       <Text style={styles.sectionTitle}>Biaya Berjalan</Text>
-      {siklusNama ? <Text style={styles.muted}>Siklus: {siklusNama}</Text> : null}
+      {data ? <Text style={styles.muted}>Siklus: {data.siklusNama}</Text> : null}
 
       {loading ? (
         <ActivityIndicator size="large" color="#1B5E20" />
-      ) : !proj ? (
+      ) : !data || !proj ? (
         <View style={styles.card}>
           <Text style={styles.muted}>Belum ada siklus aktif.</Text>
         </View>
@@ -237,7 +147,7 @@ export default function BiayaBerjalanScreen({
             <Text style={styles.label}>Konversi biaya ke kg cabai</Text>
             <Text style={styles.muted}>
               Berapa kg cabai yang harus dijual untuk menutup tiap biaya, pada harga referensi.
-              {hargaAuto ? ` Otomatis dari rata-rata petikan (${formatRupiah(hargaAuto)}/kg) — bisa diubah.` : " Belum ada petikan — isi harga manual."}
+              {data.hargaRata2 ? ` Otomatis dari rata-rata petikan (${formatRupiah(data.hargaRata2)}/kg) — bisa diubah.` : " Belum ada petikan — isi harga manual."}
             </Text>
             <TextInput
               style={styles.input}
@@ -249,6 +159,17 @@ export default function BiayaBerjalanScreen({
             />
             {hargaRefNum > 0 ? (
               <>
+                {/* Ringkasan posisi dalam kg */}
+                <View style={styles.ringkasanKg}>
+                  <Text style={styles.ringkasanKgLabel}>Modal terpakai ≈</Text>
+                  <Text style={styles.ringkasanKgNilai}>{kgText(kgBiaya)}</Text>
+                  <Text style={styles.muted}>
+                    Omzet panen {kgText(kgOmzet)} − biaya {kgText(kgBiaya)} ={" "}
+                    <Text style={{ color: kgBersih >= 0 ? "#1B5E20" : "#C62828", fontWeight: "700" }}>
+                      bersih {kgText(Math.max(0, kgBersih))}
+                    </Text>
+                  </Text>
+                </View>
                 {barisKonversi.map((r, i) => (
                   <View key={i} style={styles.konvRow}>
                     <View style={{ flex: 1 }}>
@@ -257,7 +178,7 @@ export default function BiayaBerjalanScreen({
                     </View>
                     <View style={{ alignItems: "flex-end" }}>
                       <Text style={styles.konvRupiah}>{formatRupiah(r.rupiah)}</Text>
-                      <Text style={styles.konvKg}>= {kg(r.rupiah).toLocaleString("id-ID", { maximumFractionDigits: 1 })} kg</Text>
+                      <Text style={styles.konvKg}>= {kgText(kg(r.rupiah))}</Text>
                     </View>
                   </View>
                 ))}
@@ -265,9 +186,7 @@ export default function BiayaBerjalanScreen({
                   <Text style={[styles.konvLabel, { fontWeight: "800" }]}>Total biaya tercatat</Text>
                   <View style={{ alignItems: "flex-end" }}>
                     <Text style={[styles.konvRupiah, { fontWeight: "800" }]}>{formatRupiah(totalKonversi)}</Text>
-                    <Text style={[styles.konvKg, { fontWeight: "800" }]}>
-                      = {kg(totalKonversi).toLocaleString("id-ID", { maximumFractionDigits: 1 })} kg
-                    </Text>
+                    <Text style={[styles.konvKg, { fontWeight: "800" }]}>= {kgText(kg(totalKonversi))}</Text>
                   </View>
                 </View>
                 <Text style={[styles.muted, { marginTop: 6 }]}>
@@ -278,10 +197,44 @@ export default function BiayaBerjalanScreen({
             ) : null}
           </View>
 
-          {upahList.length > 0 ? (
+          {data.perPetikanHari.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.label}>Per petikan (per hari) — konversi kg</Text>
+              <Text style={styles.muted}>
+                Biaya panen = pengeluaran berkegiatan Petik/Panen hari itu. Upah petik = absensi
+                jenis petik hari itu. Konversi memakai harga/kg petikan hari tersebut.
+              </Text>
+              {data.perPetikanHari.map((h) => {
+                const kgPanen = konversiBiayaKeKg(h.biayaPanen, h.hargaPerKg);
+                const kgUpah = konversiBiayaKeKg(h.upahPetik, h.hargaPerKg);
+                const kgTotal = konversiBiayaKeKg(h.totalBiaya, h.hargaPerKg);
+                const kgBersihPetik = h.kg - kgTotal;
+                return (
+                  <View key={h.tanggal} style={styles.petikanBox}>
+                    <Text style={styles.petikanJudul}>
+                      {h.tanggal} — {kgText(h.kg)} @ {formatRupiah(h.hargaPerKg)}/kg = {formatRupiah(h.omzet)}
+                    </Text>
+                    <Baris label="Biaya panen tercatat" nilai={h.biayaPanen} />
+                    <Baris label="  → kg cabai" nilai={0} teks={`${kgText(kgPanen)}`} />
+                    <Baris label="Upah petik hari itu" nilai={h.upahPetik} />
+                    <Baris label="  → kg cabai" nilai={0} teks={`${kgText(kgUpah)}`} />
+                    <Baris label="Total biaya petikan" nilai={h.totalBiaya} />
+                    <Baris
+                      label="Bersih petikan (omzet − biaya)"
+                      nilai={0}
+                      teks={`${formatRupiah(h.omzet - h.totalBiaya)} = ${kgText(Math.max(0, kgBersihPetik))}`}
+                      kuat
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+
+          {data.upahList.length > 0 ? (
             <View style={styles.card}>
               <Text style={styles.label}>Upah per pekerja (siklus)</Text>
-              {upahList.map((u, i) => (
+              {data.upahList.map((u, i) => (
                 <View key={i} style={styles.konvRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.konvLabel}>{u.nama}</Text>
@@ -297,11 +250,11 @@ export default function BiayaBerjalanScreen({
           ) : null}
 
           <View style={styles.card}>
-            <Text style={styles.label}>Riwayat pengeluaran ({pengeluaran.length})</Text>
-            {pengeluaran.length === 0 ? (
+            <Text style={styles.label}>Riwayat pengeluaran ({data.pengeluaran.length})</Text>
+            {data.pengeluaran.length === 0 ? (
               <Text style={styles.muted}>Belum ada pengeluaran tercatat.</Text>
             ) : (
-              pengeluaran.slice(0, 60).map((r) => (
+              data.pengeluaran.slice(0, 60).map((r: PengeluaranRow) => (
                 <View key={r.id} style={styles.riwayatRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.konvLabel}>
@@ -324,11 +277,23 @@ export default function BiayaBerjalanScreen({
   );
 }
 
-function Baris({ label, nilai }: { label: string; nilai: number }) {
+function Baris({
+  label,
+  nilai,
+  teks,
+  kuat,
+}: {
+  label: string;
+  nilai: number;
+  teks?: string;
+  kuat?: boolean;
+}) {
   return (
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{formatRupiah(nilai)}</Text>
+      <Text style={[styles.rowValue, kuat && { color: "#1B5E20", fontWeight: "800" }]}>
+        {teks ?? formatRupiah(nilai)}
+      </Text>
     </View>
   );
 }
@@ -337,6 +302,13 @@ const styles = StyleSheet.create({
   stack: { flex: 1, backgroundColor: "#F5F5F5", padding: 16, gap: 10 },
   backBtn: { paddingVertical: 8 },
   backBtnText: { color: "#1565C0", fontWeight: "700" },
+  pdfBtn: {
+    backgroundColor: "#1B5E20",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  pdfBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
   sectionTitle: { fontSize: 20, fontWeight: "800", color: "#263238" },
   card: {
     backgroundColor: "#FFFFFF",
@@ -368,6 +340,15 @@ const styles = StyleSheet.create({
     color: "#263238",
     backgroundColor: "#FAFAFA",
   },
+  ringkasanKg: {
+    backgroundColor: "#F1F8E9",
+    borderRadius: 8,
+    padding: 10,
+    gap: 2,
+    marginBottom: 4,
+  },
+  ringkasanKgLabel: { fontSize: 12, fontWeight: "700", color: "#33691E" },
+  ringkasanKgNilai: { fontSize: 18, fontWeight: "800", color: "#1B5E20" },
   konvRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -380,6 +361,15 @@ const styles = StyleSheet.create({
   konvLabel: { fontSize: 13, fontWeight: "600", color: "#37474F" },
   konvRupiah: { fontSize: 12, fontWeight: "700", color: "#263238" },
   konvKg: { fontSize: 11, color: "#2E7D32", fontWeight: "700" },
+  petikanBox: {
+    borderWidth: 1,
+    borderColor: "#E0E0E0",
+    borderRadius: 8,
+    padding: 10,
+    marginTop: 8,
+    gap: 2,
+  },
+  petikanJudul: { fontSize: 13, fontWeight: "800", color: "#263238", marginBottom: 4 },
   riwayatRow: {
     flexDirection: "row",
     justifyContent: "space-between",
