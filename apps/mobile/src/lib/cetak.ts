@@ -522,3 +522,219 @@ export function cetakLaporanPekerja(params: {
   `;
   bukaPrintHtml(`Laporan Pekerja — ${params.namaPekerja}`, html);
 }
+
+function kepalaLaporan(judul: string, sub: string): string {
+  return `<h1>${judul}</h1><h2>${sub} · Dicetak: ${new Date().toISOString().slice(0, 10)}</h2>`;
+}
+
+const LABEL_JENIS_APP: Record<string, string> = {
+  pupuk_dasar: "Pupuk dasar",
+  pupuk_susulan: "Pupuk susulan",
+  kocor: "Kocor",
+  semprot: "Semprot",
+};
+
+export function cetakLaporanAktivitas(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  baris: {
+    tanggal: string;
+    petak: string;
+    jenis: string;
+    produk: string;
+    jumlah: number;
+    satuan: string;
+    dosis?: number | null;
+    cuaca?: string | null;
+    operator?: string;
+  }[];
+}) {
+  const rows = params.baris
+    .map(
+      (b) =>
+        `<tr>
+          <td>${b.tanggal}</td><td>${b.petak}</td>
+          <td>${LABEL_JENIS_APP[b.jenis] ?? b.jenis}</td>
+          <td>${b.produk}</td>
+          <td style="text-align:right">${b.jumlah} ${b.satuan}${b.dosis ? ` (dosis ${b.dosis})` : ""}</td>
+          <td>${b.cuaca ?? "-"}</td><td>${b.operator ?? "-"}</td>
+        </tr>`,
+    )
+    .join("");
+  const html = `
+    ${kepalaLaporan("LAPORAN AKTIVITAS LAPANGAN", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    <table>
+      <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Produk</th><th>Jumlah Habis</th><th>Cuaca</th><th>Operator</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='7'>Tidak ada aktivitas pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Aktivitas", html);
+}
+
+export function cetakLaporanPanen(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  baris: {
+    tanggal: string;
+    petak: string;
+    kg: number;
+    grade: string;
+    harga_per_kg: number;
+    omzet: number;
+    pembeli: string;
+  }[];
+}) {
+  const rows = params.baris
+    .map(
+      (b) =>
+        `<tr>
+          <td>${b.tanggal}</td><td>${b.petak}</td><td style="text-align:right">${b.kg}</td>
+          <td>${b.grade || "-"}</td><td style="text-align:right">${formatRupiah(b.harga_per_kg)}</td>
+          <td style="text-align:right">${formatRupiah(b.omzet)}</td><td>${b.pembeli || "-"}</td>
+        </tr>`,
+    )
+    .join("");
+  const perGrade = new Map<string, { kg: number; omzet: number }>();
+  for (const b of params.baris) {
+    const g = b.grade || "Tanpa grade";
+    const cur = perGrade.get(g) ?? { kg: 0, omzet: 0 };
+    cur.kg += b.kg;
+    cur.omzet += b.omzet;
+    perGrade.set(g, cur);
+  }
+  const gradeRows = [...perGrade.entries()]
+    .map(
+      ([g, v]) =>
+        `<tr><td>${g}</td><td style="text-align:right">${v.kg} kg</td><td style="text-align:right">${formatRupiah(v.omzet)}</td></tr>`,
+    )
+    .join("");
+  const totalKg = params.baris.reduce((a, b) => a + b.kg, 0);
+  const totalOmzet = params.baris.reduce((a, b) => a + b.omzet, 0);
+  const html = `
+    ${kepalaLaporan("LAPORAN PANEN", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    <table>
+      <thead><tr><th>Tanggal</th><th>Petak</th><th>Kg</th><th>Grade</th><th>Harga/kg</th><th>Omzet</th><th>Pembeli</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='7'>Tidak ada petikan pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Rekap per grade</h3>
+    <table>
+      <thead><tr><th>Grade</th><th>Total Kg</th><th>Total Omzet</th></tr></thead>
+      <tbody>${gradeRows || "<tr><td colspan='3'>-</td></tr>"}</tbody>
+    </table>
+    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+      <div>Total panen: <strong>${totalKg} kg</strong></div>
+      <div>Total omzet: <strong>${formatRupiah(totalOmzet)}</strong></div>
+    </div>
+    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Panen", html);
+}
+
+export function cetakLaporanStokPembelian(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  pembelian: {
+    tanggal: string;
+    supplier: string;
+    produk: string;
+    jumlah: number;
+    satuan: string;
+    total: number;
+    sumber_dana: string;
+  }[];
+  stok: { produk: string; satuan: string; masuk: number; keluar: number; sisa: number }[];
+}) {
+  const rowsBeli = params.pembelian
+    .map(
+      (b) =>
+        `<tr>
+          <td>${b.tanggal}</td><td>${b.supplier || "-"}</td><td>${b.produk}</td>
+          <td style="text-align:right">${b.jumlah} ${b.satuan}</td>
+          <td style="text-align:right">${formatRupiah(b.total)}</td><td>${b.sumber_dana}</td>
+        </tr>`,
+    )
+    .join("");
+  const rowsStok = params.stok
+    .map(
+      (s) =>
+        `<tr><td>${s.produk}</td><td style="text-align:right">${s.masuk} ${s.satuan}</td>
+        <td style="text-align:right">${s.keluar} ${s.satuan}</td>
+        <td style="text-align:right"><strong>${s.sisa} ${s.satuan}</strong></td></tr>`,
+    )
+    .join("");
+  const totalBeli = params.pembelian.reduce((a, b) => a + b.total, 0);
+  const html = `
+    ${kepalaLaporan("LAPORAN PEMBELIAN & STOK", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    <h3 style="text-align:left;font-size:14px">Pembelian periode ini (total ${formatRupiah(totalBeli)})</h3>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Supplier</th><th>Produk</th><th>Jumlah</th><th>Total</th><th>Sumber</th></tr></thead>
+      <tbody>${rowsBeli || "<tr><td colspan='6'>Tidak ada pembelian pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Posisi stok per produk (sepanjang siklus)</h3>
+    <table>
+      <thead><tr><th>Produk</th><th>Masuk</th><th>Terpakai</th><th>Sisa</th></tr></thead>
+      <tbody>${rowsStok || "<tr><td colspan='4'>Belum ada produk.</td></tr>"}</tbody>
+    </table>
+    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Pembelian & Stok", html);
+}
+
+export function cetakLaporanModal(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  baris: {
+    tanggal: string;
+    investor: string;
+    tahap: number;
+    jumlah: number;
+    cara_bayar: string;
+  }[];
+}) {
+  const rows = params.baris
+    .map(
+      (b) =>
+        `<tr>
+          <td>${b.tanggal}</td><td>${b.investor}</td><td style="text-align:center">Tahap ${b.tahap}</td>
+          <td style="text-align:right">${formatRupiah(b.jumlah)}</td><td>${b.cara_bayar}</td>
+        </tr>`,
+    )
+    .join("");
+  const perInv = new Map<string, number>();
+  for (const b of params.baris) {
+    perInv.set(b.investor, (perInv.get(b.investor) ?? 0) + b.jumlah);
+  }
+  const invRows = [...perInv.entries()]
+    .map(
+      ([n, v]) =>
+        `<tr><td>${n}</td><td style="text-align:right">${formatRupiah(v)}</td></tr>`,
+    )
+    .join("");
+  const total = params.baris.reduce((a, b) => a + b.jumlah, 0);
+  const html = `
+    ${kepalaLaporan("LAPORAN PENERIMAAN MODAL", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    <table>
+      <thead><tr><th>Tanggal</th><th>Investor</th><th>Tahap</th><th>Jumlah</th><th>Cara Bayar</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='5'>Tidak ada setoran pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Total per investor</h3>
+    <table>
+      <thead><tr><th>Investor</th><th>Total Setoran</th></tr></thead>
+      <tbody>${invRows || "<tr><td colspan='2'>-</td></tr>"}</tbody>
+    </table>
+    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+      <div>Total setoran periode ini: <strong>${formatRupiah(total)}</strong></div>
+    </div>
+    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Saksi Investor,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Penerimaan Modal", html);
+}

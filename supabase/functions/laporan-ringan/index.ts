@@ -1,0 +1,185 @@
+// supabase/functions/laporan-ringan/index.ts
+// Ringkasan laporan (aktivitas/panen/stok/modal) ke Telegram pengelola.
+// POST body: { jenis: "aktivitas"|"panen"|"stok"|"modal", siklus_id?, dari?, sampai? }
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const TELEGRAM_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") ?? "";
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+};
+
+function formatRp(n: number): string {
+  return "Rp" + Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+const LABEL_JENIS: Record<string, string> = {
+  pupuk_dasar: "Pupuk dasar",
+  pupuk_susulan: "Pupuk susulan",
+  kocor: "Kocor",
+  semprot: "Semprot",
+};
+
+async function kirimPesan(chatId: number, text: string): Promise<void> {
+  if (!TELEGRAM_BOT_TOKEN) return;
+  await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+  });
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  try {
+    const body = await req.json().catch(() => ({}));
+    const jenis = String(body.jenis ?? "");
+    const sampai = body.sampai ?? new Date().toISOString().slice(0, 10);
+    const dari = body.dari ?? new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+
+    let siklusId: string | null = body.siklus_id ?? null;
+    let siklusNama = "";
+    if (siklusId) {
+      const { data: s } = await supabase.from("siklus").select("id, nama").eq("id", siklusId).maybeSingle();
+      siklusNama = s?.nama ?? "";
+    } else {
+      const { data: s } = await supabase
+        .from("siklus")
+        .select("id, nama")
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      siklusId = s?.id ?? null;
+      siklusNama = s?.nama ?? "";
+    }
+    if (!siklusId) {
+      return new Response(JSON.stringify({ ok: false, error: "Tidak ada siklus aktif" }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const judulJenis: Record<string, string> = {
+      aktivitas: "Aktivitas Lapangan",
+      panen: "Panen",
+      stok: "Pembelian & Stok",
+      modal: "Penerimaan Modal",
+    };
+    if (!judulJenis[jenis]) {
+      return new Response(JSON.stringify({ ok: false, error: "Jenis laporan tidak dikenal" }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const baris: string[] = [`📋 *${judulJenis[jenis]}* — ${siklusNama}`, `${dari} s/d ${sampai}`, ""];
+
+    if (jenis === "aktivitas") {
+      const [{ data: app }, { data: petak }, { data: prod }] = await Promise.all([
+        supabase.from("aplikasi").select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId).is("deleted_at", null),
+        supabase.from("produk").select("id, nama").is("deleted_at", null),
+      ]);
+      const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
+      const prMap = new Map((prod ?? []).map((p: any) => [p.id, p.nama]));
+      const perJenis = new Map<string, number>();
+      for (const a of app ?? []) perJenis.set(a.jenis, (perJenis.get(a.jenis) ?? 0) + 1);
+      baris.push(`Total: ${app?.length ?? 0} aktivitas`);
+      for (const [j, n] of perJenis) baris.push(`• ${LABEL_JENIS[j] ?? j}: ${n}x`);
+      baris.push("", "*Rincian:*");
+      for (const a of (app ?? []).slice(0, 15)) {
+        baris.push(`• ${a.tanggal} ${LABEL_JENIS[a.jenis] ?? a.jenis} ${pMap.get(a.petak_id) ?? ""} — ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis})` : ""}`);
+      }
+      if ((app?.length ?? 0) > 15) baris.push(`…dan ${(app?.length ?? 0) - 15} lainnya`);
+    } else if (jenis === "panen") {
+      const [{ data: petik }, { data: petak }] = await Promise.all([
+        supabase.from("petikan").select("tanggal, kg, grade, omzet, pembeli, petak_id").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId).is("deleted_at", null),
+      ]);
+      const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
+      const kg = (petik ?? []).reduce((a, r) => a + Number(r.kg), 0);
+      const omzet = (petik ?? []).reduce((a, r) => a + Number(r.omzet), 0);
+      baris.push(`Total: ${kg} kg · omzet ${formatRp(omzet)} (${petik?.length ?? 0} petikan)`);
+      const perGrade = new Map<string, { kg: number; omzet: number }>();
+      for (const p of petik ?? []) {
+        const g = p.grade || "Tanpa grade";
+        const c = perGrade.get(g) ?? { kg: 0, omzet: 0 };
+        c.kg += Number(p.kg); c.omzet += Number(p.omzet);
+        perGrade.set(g, c);
+      }
+      for (const [g, v] of perGrade) baris.push(`• Grade ${g}: ${v.kg} kg = ${formatRp(v.omzet)}`);
+      for (const p of (petik ?? []).slice(0, 10)) {
+        baris.push(`• ${p.tanggal} ${pMap.get(p.petak_id) ?? ""} — ${p.kg} kg${p.grade ? ` (${p.grade})` : ""} = ${formatRp(Number(p.omzet))}${p.pembeli ? ` · ${p.pembeli}` : ""}`);
+      }
+      if ((petik?.length ?? 0) > 10) baris.push(`…dan ${(petik?.length ?? 0) - 10} petikan lainnya`);
+    } else if (jenis === "stok") {
+      const [{ data: beli }, { data: prod }] = await Promise.all([
+        supabase.from("pembelian").select("tanggal, supplier, produk_id, jumlah, total, sumber_dana").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("produk").select("id, nama").is("deleted_at", null),
+      ]);
+      const prMap = new Map((prod ?? []).map((p: any) => [p.id, p.nama]));
+      const total = (beli ?? []).reduce((a, r) => a + Number(r.total), 0);
+      baris.push(`Total pembelian: ${formatRp(total)} (${beli?.length ?? 0} nota)`);
+      const perProd = new Map<string, number>();
+      for (const b of beli ?? []) {
+        const n = prMap.get(b.produk_id) ?? "?";
+        perProd.set(n, (perProd.get(n) ?? 0) + Number(b.total));
+      }
+      for (const [n, v] of [...perProd.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) {
+        baris.push(`• ${n}: ${formatRp(v)}`);
+      }
+      baris.push("", "_Posisi stok lengkap (masuk − terpakai) ada di PDF._");
+    } else {
+      // modal
+      const { data: invs } = await supabase.from("investor").select("id, nama").eq("siklus_id", siklusId).is("deleted_at", null);
+      const invIds = (invs ?? []).map((i: any) => i.id);
+      const invMap = new Map((invs ?? []).map((i: any) => [i.id, i.nama ?? "Investor"]));
+      let setoran: any[] = [];
+      if (invIds.length > 0) {
+        const { data } = await supabase.from("setoran").select("investor_id, tahap, tanggal, jumlah, cara_bayar").in("investor_id", invIds).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal");
+        setoran = data ?? [];
+      }
+      const total = setoran.reduce((a, r) => a + Number(r.jumlah), 0);
+      baris.push(`Total setoran: ${formatRp(total)} (${setoran.length} transaksi)`);
+      const perInv = new Map<string, number>();
+      for (const s of setoran) perInv.set(invMap.get(s.investor_id) ?? "?", (perInv.get(invMap.get(s.investor_id) ?? "?") ?? 0) + Number(s.jumlah));
+      for (const [n, v] of perInv) baris.push(`• ${n}: ${formatRp(v)}`);
+      for (const s of setoran.slice(0, 10)) {
+        baris.push(`• ${s.tanggal} ${invMap.get(s.investor_id) ?? "?"} tahap ${s.tahap} — ${formatRp(Number(s.jumlah))} (${s.cara_bayar})`);
+      }
+      if (setoran.length > 10) baris.push(`…dan ${setoran.length - 10} lainnya`);
+    }
+
+    const pesan = baris.join("\n");
+    const { data: chats } = await supabase
+      .from("chat_telegram")
+      .select("chat_id, siklus_id")
+      .eq("aktif", true)
+      .eq("peran", "pengelola");
+    const target = (chats ?? []).filter((c: any) => !c.siklus_id || c.siklus_id === siklusId);
+    const finalTargets = target.length > 0 ? target : (chats ?? []);
+
+    let terkirim = 0;
+    for (const c of finalTargets) {
+      await kirimPesan(Number(c.chat_id), pesan.length > 4000 ? pesan.slice(0, 3990) + "\n\n…(terpotong)" : pesan);
+      terkirim++;
+    }
+
+    return new Response(JSON.stringify({ ok: true, terkirim }), {
+      status: 200,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (err) {
+    return new Response(JSON.stringify({ ok: false, error: String(err) }), {
+      status: 200,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+});
