@@ -31,6 +31,22 @@ const LABEL_JENIS: Record<string, string> = {
   penyiangan: "Penyiangan",
   penanaman: "Penanaman",
 };
+const LABEL_KATEGORI: Record<string, string> = {
+  bibit: "Bibit",
+  pupuk_dasar: "Pupuk dasar",
+  pupuk_susulan: "Pupuk susulan",
+  pupuk_daun: "Pupuk daun",
+  obat: "Obat",
+  tenaga_kerja: "Tenaga kerja",
+  penanaman: "Penanaman",
+  penaburan: "Penaburan",
+  irigasi: "Irigasi",
+  pemangkasan: "Pemangkasan",
+  penyiangan: "Penyiangan",
+  perawatan: "Perawatan",
+  transport: "Transport",
+  lain: "Lainnya",
+};
 
 async function kirimPesan(chatId: number, text: string): Promise<void> {
   if (!TELEGRAM_BOT_TOKEN) return;
@@ -97,7 +113,7 @@ Deno.serve(async (req: Request) => {
 
     if (jenis === "aktivitas") {
       const [{ data: app }, { data: petak }, { data: prod }] = await Promise.all([
-        supabase.from("aplikasi").select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("aplikasi").select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis, volume_air_liter, target_serangan").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
         supabase.from("petak").select("id, nama").eq("siklus_id", siklusId),
         supabase.from("produk").select("id, nama").is("deleted_at", null),
       ]);
@@ -109,7 +125,7 @@ Deno.serve(async (req: Request) => {
       for (const [j, n] of perJenis) baris.push(`• ${LABEL_JENIS[j] ?? j}: ${n}x`);
       baris.push("", "*Rincian:*");
       for (const a of (app ?? []).slice(0, 15)) {
-        baris.push(`• ${a.tanggal} ${LABEL_JENIS[a.jenis] ?? a.jenis} ${pMap.get(a.petak_id) ?? ""} — ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis})` : ""}`);
+        baris.push(`• ${a.tanggal} ${LABEL_JENIS[a.jenis] ?? a.jenis} ${pMap.get(a.petak_id) ?? ""} — ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis}${a.satuan_dosis ? ` ${a.satuan_dosis}` : ""})` : ""}${a.volume_air_liter != null ? ` · ${a.volume_air_liter}L air` : ""}${a.target_serangan ? ` · 🎯 ${a.target_serangan}` : ""}`);
       }
       if ((app?.length ?? 0) > 15) baris.push(`…dan ${(app?.length ?? 0) - 15} lainnya`);
     } else if (jenis === "panen") {
@@ -223,7 +239,7 @@ Deno.serve(async (req: Request) => {
       const totKeluar = [...perKat.values()].reduce((a, b) => a + b, 0);
       baris.push("", `Pengeluaran lain: ${formatRp(totKeluar)}`);
       for (const [k, v] of [...perKat.entries()].sort((a, b) => b[1] - a[1])) {
-        baris.push(`• ${k}: ${formatRp(v)}`);
+        baris.push(`• ${LABEL_KATEGORI[k] ?? k}: ${formatRp(v)}`);
       }
       const perKegiatan = new Map<string, number>();
       for (const k of keluar ?? []) {

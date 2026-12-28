@@ -234,7 +234,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("aplikasi")
-          .select("jenis, tanggal, jumlah_habis, catatan, petak:petak_id(nama), produk:produk_id(nama)")
+          .select("jenis, tanggal, jumlah_habis, dosis, satuan_dosis, volume_air_liter, cuaca, suhu_c, target_serangan, catatan, petak:petak_id(nama), produk:produk_id(nama)")
           .eq("siklus_id", inv.siklus_id)
           .order("tanggal", { ascending: false })
           .limit(30),
@@ -242,7 +242,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("pengamatan")
-          .select("tanggal, jenis, tingkat, tindakan, jumlah_mati, bukti_ref, petak:petak_id(nama)")
+          .select("tanggal, jenis, tingkat, tindakan, curah_hujan_mm, keterangan_cuaca, cuaca, jumlah_mati, bukti_ref, petak:petak_id(nama)")
           .eq("siklus_id", inv.siklus_id)
           .order("tanggal", { ascending: false })
           .limit(100),
@@ -450,6 +450,12 @@ Deno.serve(async (req) => {
       tanggal: a.tanggal,
       jenis: a.jenis,
       jumlah_habis: Number(a.jumlah_habis),
+      dosis: a.dosis != null ? Number(a.dosis) : null,
+      satuan_dosis: a.satuan_dosis ?? null,
+      volume_air_liter: a.volume_air_liter != null ? Number(a.volume_air_liter) : null,
+      cuaca: a.cuaca ?? null,
+      suhu_c: a.suhu_c != null ? Number(a.suhu_c) : null,
+      target_serangan: a.target_serangan ?? null,
       produk: (a.produk as { nama: string } | null)?.nama ?? "-",
       petak: (a.petak as { nama: string } | null)?.nama ?? null,
       catatan: a.catatan ?? null,
@@ -459,6 +465,9 @@ Deno.serve(async (req) => {
       jenis: o.jenis,
       tingkat: o.tingkat,
       tindakan: o.tindakan,
+      curah_hujan_mm: o.curah_hujan_mm != null ? Number(o.curah_hujan_mm) : null,
+      keterangan_cuaca: o.keterangan_cuaca ?? null,
+      cuaca: o.cuaca ?? null,
       jumlah_mati: o.jumlah_mati != null ? Number(o.jumlah_mati) : null,
       bukti_ref: o.bukti_ref ?? null,
       petak: (o.petak as { nama: string } | null)?.nama ?? null,

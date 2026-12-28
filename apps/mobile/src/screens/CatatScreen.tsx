@@ -2632,6 +2632,7 @@ export default function CatatScreen({
         siklusId={siklusId ?? ""}
         jenis={jenisAplikasi}
         hst={hst}
+        tanggalMulai={tanggalTanam}
         petakList={petakList}
         produkList={produkList}
         stokMap={stokMap}
@@ -2652,6 +2653,8 @@ export default function CatatScreen({
         onClose={() => setMode(null)}
         onSaved={muatData}
         cuacaTerakhir={cuacaTerakhir}
+        tanggalMulai={tanggalTanam}
+        hst={hst}
       />
 
       {/* Pilih jenis aplikasi: pupuk dasar/susulan/daun, kocor/fertigasi, semprot */}

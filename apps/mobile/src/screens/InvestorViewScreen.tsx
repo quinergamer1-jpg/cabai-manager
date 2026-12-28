@@ -16,7 +16,8 @@ import {
   hitungTargetPanenKg,
   type ItemPangsa,
 } from "@cabai/core";
-import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
+import { formatHst, formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
+import { hitungHst } from "../lib/utils";
 
 interface InvestorData {
   investor: { nama: string; status: string };
@@ -83,6 +84,12 @@ interface InvestorData {
       tanggal: string;
       jenis: string;
       jumlah_habis: number;
+      dosis?: number | null;
+      satuan_dosis?: string | null;
+      volume_air_liter?: number | null;
+      cuaca?: string | null;
+      suhu_c?: number | null;
+      target_serangan?: string | null;
       produk: string;
       petak: string | null;
       catatan: string | null;
@@ -92,6 +99,9 @@ interface InvestorData {
       jenis: string;
       tingkat: string | null;
       tindakan: string | null;
+      curah_hujan_mm?: number | null;
+      keterangan_cuaca?: string | null;
+      cuaca?: string | null;
       jumlah_mati?: number | null;
       bukti_ref?: string | null;
       petak: string | null;
@@ -267,8 +277,14 @@ function StackedBar({ items }: { items: ItemPangsa[] }) {
 const LABEL_JENIS: Record<string, string> = {
   pupuk_dasar: "Pupuk Dasar",
   pupuk_susulan: "Pupuk Susulan",
-  kocor: "Kocor",
+  pupuk_daun: "Pupuk Daun",
+  penaburan: "Penaburan / Tabur",
+  kocor: "Kocor / Fertigasi",
   semprot: "Semprot",
+  penyiraman: "Penyiraman",
+  pemangkasan: "Pemangkasan",
+  penyiangan: "Penyiangan",
+  penanaman: "Penanaman",
 };
 const LABEL_KATEGORI: Record<string, string> = {
   bibit: "Bibit",
@@ -277,6 +293,13 @@ const LABEL_KATEGORI: Record<string, string> = {
   pupuk_daun: "Pupuk Daun",
   obat: "Obat",
   tenaga_kerja: "Tenaga Kerja",
+  penanaman: "Penanaman",
+  penaburan: "Penaburan",
+  irigasi: "Irigasi",
+  pemangkasan: "Pemangkasan",
+  penyiangan: "Penyiangan",
+  perawatan: "Perawatan",
+  transport: "Transport",
   lain: "Lainnya",
 };
 const LABEL_SUMBER: Record<string, string> = { kas: "Kas", aset: "Aset", cadangan: "Cadangan", campuran: "Campuran" };
@@ -445,18 +468,19 @@ export default function InvestorViewScreen({ token }: { token: string }) {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Cabai Manager · Laporan Investor</Text>
         <Text style={styles.headerSub}>{data.siklus.nama}</Text>
-        {data.siklus.varietas || data.siklus.target_kg || data.siklus.fase ? (
-          <Text style={styles.headerSub}>
-            {[
-              data.siklus.varietas ? `Varietas ${data.siklus.varietas}` : "",
-              data.siklus.fase ? `Fase ${data.siklus.fase}` : "",
-              data.siklus.target_kg ? `Target ${data.siklus.target_kg} kg` : "",
-              data.siklus.target_omzet ? `Target omzet ${formatRupiah(data.siklus.target_omzet)}` : "",
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
-        ) : null}
+        {(() => {
+          const hst = hitungHst(data.siklus.tanggal_mulai);
+          const info = [
+            data.siklus.varietas ? `Varietas ${data.siklus.varietas}` : "",
+            data.siklus.fase ? `Fase ${data.siklus.fase}` : "",
+            data.siklus.target_kg ? `Target ${data.siklus.target_kg} kg` : "",
+            data.siklus.target_omzet ? `Target omzet ${formatRupiah(data.siklus.target_omzet)}` : "",
+            hst != null ? formatHst(hst) : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return info ? <Text style={styles.headerSub}>{info}</Text> : null;
+        })()}
       </View>
 
       <View style={styles.card}>
@@ -665,7 +689,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           </Text>
           {data.budidaya.aplikasi_per_jenis.length > 0 ? (
             <Text style={styles.muted}>
-              Aktivitas: {data.budidaya.aplikasi_per_jenis.map((a) => `${a.jenis} (${a.jumlah}x)`).join(", ")}
+              Aktivitas: {data.budidaya.aplikasi_per_jenis.map((a) => `${LABEL_JENIS[a.jenis] ?? a.jenis} (${a.jumlah}x)`).join(", ")}
             </Text>
           ) : null}
           <Text style={styles.muted}>
@@ -956,7 +980,13 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                 <View key={i} style={styles.rowItem}>
                   <Text style={styles.muted}>
                     {a.tanggal} · {LABEL_JENIS[a.jenis] ?? a.jenis} · {a.produk} {a.jumlah_habis}
+                    {a.satuan_dosis ? ` ${a.satuan_dosis}` : ""}
+                    {a.dosis != null ? ` (dosis ${a.dosis})` : ""}
+                    {a.volume_air_liter != null ? ` · ${a.volume_air_liter}L air` : ""}
                     {a.petak ? ` · Petak ${a.petak}` : ""}
+                    {a.cuaca ? ` · ${a.cuaca.replace("_", " ")}` : ""}
+                    {a.suhu_c != null ? ` · ${a.suhu_c}°C` : ""}
+                    {a.target_serangan ? ` · 🎯 ${a.target_serangan}` : ""}
                   </Text>
                   {a.catatan ? <Text style={[styles.muted, { fontSize: 12 }]}>📝 {a.catatan}</Text> : null}
                 </View>
@@ -973,11 +1003,16 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                 <View key={i} style={styles.rowItem}>
                   <Text style={styles.muted}>
                     {o.tanggal} · {o.jenis}
+                    {o.cuaca ? ` (${o.cuaca.replace("_", " ")})` : ""}
+                    {o.curah_hujan_mm != null ? ` · ${o.curah_hujan_mm} mm` : ""}
                     {o.tingkat ? ` (${o.tingkat})` : ""}
                     {o.petak ? ` · Petak ${o.petak}` : ""}
                     {o.jumlah_mati ? ` · 🪦 ${o.jumlah_mati} mati` : ""}
                   </Text>
-                  {o.tindakan ? <Text style={[styles.muted, { fontSize: 12 }]}>Tindakan: {o.tindakan}</Text> : null}
+                  {o.keterangan_cuaca && o.jenis === "cuaca" ? (
+                    <Text style={[styles.muted, { fontSize: 12 }]}>Cuaca: {o.keterangan_cuaca}</Text>
+                  ) : null}
+                  {o.tindakan && o.jenis !== "cuaca" ? <Text style={[styles.muted, { fontSize: 12 }]}>Tindakan: {o.tindakan}</Text> : null}
                   {o.bukti_ref ? (
                     o.bukti_ref.startsWith("http") ? (
                       <TouchableOpacity

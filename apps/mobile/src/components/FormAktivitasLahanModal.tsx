@@ -25,6 +25,18 @@ const LABEL_JENIS: Record<JenisAktivitasLahan, string> = {
   penanaman: "Penanaman / Bibit",
 };
 
+function hstPadaTanggal(
+  tanggalMulai: string | null | undefined,
+  tanggal: string,
+): number | null {
+  if (!tanggalMulai || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return null;
+  const a = Date.parse(tanggalMulai.slice(0, 10) + "T00:00:00Z");
+  const b = Date.parse(tanggal.slice(0, 10) + "T00:00:00Z");
+  if (Number.isNaN(a) || Number.isNaN(b)) return null;
+  const h = Math.floor((b - a) / 86400000);
+  return h >= 0 ? h : null;
+}
+
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
 
 interface CuacaTerakhirInfo {
@@ -43,6 +55,8 @@ interface Props {
   onClose: () => void;
   onSaved: () => Promise<void> | void;
   cuacaTerakhir?: CuacaTerakhirInfo | null;
+  tanggalMulai?: string | null;
+  hst?: number | null;
 }
 
 export function FormAktivitasLahanModal({
@@ -54,6 +68,8 @@ export function FormAktivitasLahanModal({
   onClose,
   onSaved,
   cuacaTerakhir = null,
+  tanggalMulai = null,
+  hst = null,
 }: Props) {
   const [petakId, setPetakId] = useState<string | null>(null); // null = Semua Petak
   const [pekerjaIds, setPekerjaIds] = useState<string[]>([]);
@@ -67,6 +83,7 @@ export function FormAktivitasLahanModal({
   const [saving, setSaving] = useState(false);
 
   const label = LABEL_JENIS[jenis];
+  const hstTampil = hstPadaTanggal(tanggalMulai, tanggal) ?? hst;
 
   // Sinkron cuaca dari pengamatan cuaca terakhir (bila ada)
   useEffect(() => {
@@ -190,6 +207,7 @@ export function FormAktivitasLahanModal({
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <Text style={styles.title}>Catat {label}</Text>
+          {hstTampil !== null ? <Text style={styles.muted}>HST {hstTampil} hari</Text> : null}
           <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll} nestedScrollEnabled>
             <Text style={styles.label}>Petak / Lahan</Text>
             <View style={styles.chipRow}>

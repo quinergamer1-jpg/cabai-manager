@@ -12,7 +12,7 @@ import { cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { formatPersenBps, formatRupiah } from "../lib/format";
-import { getErrMsg, todayIso } from "../lib/utils";
+import { getErrMsg, hitungHst, todayIso } from "../lib/utils";
 import {
   cetakLaporanAktivitas,
   cetakLaporanArusKasAkun,
@@ -60,6 +60,7 @@ const JENIS_LABEL: Record<JenisLaporan, string> = {
 interface SiklusRingkas {
   id: string;
   nama: string;
+  tanggal_mulai: string | null;
   kebutuhan_modal: number;
   aset_nilai: number;
   batas_status_dana: string;
@@ -79,7 +80,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
     setLoading(true);
     try {
       const aktif = await fetchSiklusAktif<SiklusRingkas>(
-        "id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, target_kg, target_omzet",
+        "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, target_kg, target_omzet",
       );
       setSiklus(aktif ?? null);
     } catch (e) {
@@ -135,7 +136,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
         const [{ data: app }, petakMap, produkMap, { data: ops }] = await Promise.all([
           supabase
             .from("aplikasi")
-            .select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis, cuaca, operator_id, catatan")
+            .select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis, volume_air_liter, cuaca, suhu_c, target_serangan, operator_id, catatan")
             .eq("siklus_id", siklus.id)
             .gte("tanggal", dari)
             .lte("tanggal", sampai)
@@ -151,13 +152,17 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           sampai,
           baris: (app ?? []).map((a: any) => ({
             tanggal: a.tanggal,
+            hst: hitungHst(siklus.tanggal_mulai, a.tanggal),
             petak: a.petak_id ? petakMap.get(a.petak_id) ?? "-" : "Semua Petak",
             jenis: a.jenis,
             produk: produkMap.get(a.produk_id)?.nama ?? "-",
             jumlah: Number(a.jumlah_habis),
             satuan: produkMap.get(a.produk_id)?.satuan ?? a.satuan_dosis ?? "",
             dosis: a.dosis != null ? Number(a.dosis) : null,
+            volumeAir: a.volume_air_liter != null ? Number(a.volume_air_liter) : null,
             cuaca: a.cuaca,
+            suhu: a.suhu_c != null ? Number(a.suhu_c) : null,
+            catatan: a.catatan ?? null,
             operator: a.operator_id ? opMap.get(a.operator_id) : undefined,
           })),
         });
@@ -178,6 +183,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           targetOmzet: siklus.target_omzet,
           baris: (petik ?? []).map((p: any) => ({
             tanggal: p.tanggal,
+            hst: hitungHst(siklus.tanggal_mulai, p.tanggal),
             petak: p.petak_id ? petakMap.get(p.petak_id) ?? "-" : "-",
             kg: Number(p.kg),
             grade: p.grade ?? "",
@@ -444,7 +450,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
         const [{ data: app }, petakMap, produkMap, { data: ops }] = await Promise.all([
           supabase
             .from("aplikasi")
-            .select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis, operator_id, catatan")
+            .select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis, volume_air_liter, target_serangan, operator_id, catatan")
             .eq("siklus_id", siklus.id)
             .gte("tanggal", dari)
             .lte("tanggal", sampai)
@@ -483,6 +489,8 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             satuan: prod?.satuan ?? "",
             dosis: a.dosis != null ? Number(a.dosis) : null,
             satuanDosis: a.satuan_dosis ?? "",
+            volumeAir: a.volume_air_liter != null ? Number(a.volume_air_liter) : null,
+            targetSerangan: a.target_serangan ?? null,
             operator: a.operator_id ? opMap.get(a.operator_id) ?? "-" : "-",
           };
         });

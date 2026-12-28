@@ -546,13 +546,17 @@ export function cetakLaporanAktivitas(params: {
   sampai: string;
   baris: {
     tanggal: string;
+    hst?: number | null;
     petak: string;
     jenis: string;
     produk: string;
     jumlah: number;
     satuan: string;
     dosis?: number | null;
+    volumeAir?: number | null;
     cuaca?: string | null;
+    suhu?: number | null;
+    catatan?: string | null;
     operator?: string;
   }[];
 }) {
@@ -560,19 +564,20 @@ export function cetakLaporanAktivitas(params: {
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.petak}</td>
+          <td>${b.tanggal}</td><td>${b.hst != null ? `HST ${b.hst}` : "-"}</td><td>${b.petak}</td>
           <td>${LABEL_JENIS_APP[b.jenis] ?? b.jenis}</td>
           <td>${b.produk}</td>
-          <td style="text-align:right">${b.jumlah} ${b.satuan}${b.dosis ? ` (dosis ${b.dosis})` : ""}</td>
-          <td>${b.cuaca ?? "-"}</td><td>${b.operator ?? "-"}</td>
+          <td style="text-align:right">${b.jumlah} ${b.satuan}${b.dosis ? ` (dosis ${b.dosis})` : ""}${b.volumeAir != null ? ` · ${b.volumeAir}L air` : ""}</td>
+          <td>${b.cuaca ?? "-"}${b.suhu != null ? ` · ${b.suhu}°C` : ""}</td>
+          <td>${b.operator ?? "-"}</td><td>${b.catatan ?? "-"}</td>
         </tr>`,
     )
     .join("");
   const html = `
     ${kepalaLaporan("LAPORAN AKTIVITAS LAPANGAN", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
     <table>
-      <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Produk</th><th>Jumlah Habis</th><th>Cuaca</th><th>Operator</th></tr></thead>
-      <tbody>${rows || "<tr><td colspan='7'>Tidak ada aktivitas pada periode ini.</td></tr>"}</tbody>
+      <thead><tr><th>Tanggal</th><th>HST</th><th>Petak</th><th>Jenis</th><th>Produk</th><th>Jumlah Habis</th><th>Cuaca/Suhu</th><th>Operator</th><th>Catatan</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='9'>Tidak ada aktivitas pada periode ini.</td></tr>"}</tbody>
     </table>
     <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
     <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
@@ -588,6 +593,7 @@ export function cetakLaporanPanen(params: {
   targetOmzet?: number | null;
   baris: {
     tanggal: string;
+    hst?: number | null;
     petak: string;
     kg: number;
     grade: string;
@@ -600,7 +606,7 @@ export function cetakLaporanPanen(params: {
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.petak}</td><td style="text-align:right">${b.kg}</td>
+          <td>${b.tanggal}</td><td>${b.hst != null ? `HST ${b.hst}` : "-"}</td><td>${b.petak}</td><td style="text-align:right">${b.kg}</td>
           <td>${b.grade || "-"}</td><td style="text-align:right">${formatRupiah(b.harga_per_kg)}</td>
           <td style="text-align:right">${formatRupiah(b.omzet)}</td><td>${b.pembeli || "-"}</td>
         </tr>`,
@@ -625,8 +631,8 @@ export function cetakLaporanPanen(params: {
   const html = `
     ${kepalaLaporan("LAPORAN PANEN", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
     <table>
-      <thead><tr><th>Tanggal</th><th>Petak</th><th>Kg</th><th>Grade</th><th>Harga/kg</th><th>Omzet</th><th>Pembeli</th></tr></thead>
-      <tbody>${rows || "<tr><td colspan='7'>Tidak ada petikan pada periode ini.</td></tr>"}</tbody>
+      <thead><tr><th>Tanggal</th><th>HST</th><th>Petak</th><th>Kg</th><th>Grade</th><th>Harga/kg</th><th>Omzet</th><th>Pembeli</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='8'>Tidak ada petikan pada periode ini.</td></tr>"}</tbody>
     </table>
     <h3 style="text-align:left;font-size:14px">Rekap per grade</h3>
     <table>
@@ -1060,6 +1066,8 @@ export function cetakLaporanPemakaian(params: {
     satuan: string;
     dosis: number | null;
     satuanDosis: string;
+    volumeAir?: number | null;
+    targetSerangan?: string | null;
     operator: string;
   }[];
 }) {
@@ -1079,9 +1087,11 @@ export function cetakLaporanPemakaian(params: {
     .map(
       (d) =>
         `<tr>
-          <td>${d.tanggal}</td><td>${d.petak}</td><td>${d.jenis}</td><td>${d.produk}</td>
+          <td>${d.tanggal}</td><td>${d.petak}</td><td>${LABEL_JENIS_APP[d.jenis] ?? d.jenis}</td><td>${d.produk}</td>
           <td style="text-align:right">${d.jumlah} ${d.satuan}</td>
           <td style="text-align:right">${d.dosis != null ? `${d.dosis} ${d.satuanDosis}` : "-"}</td>
+          <td style="text-align:right">${d.volumeAir != null ? `${d.volumeAir} L` : "-"}</td>
+          <td>${d.targetSerangan ?? "-"}</td>
           <td>${d.operator || "-"}</td>
         </tr>`,
     )
@@ -1095,8 +1105,8 @@ export function cetakLaporanPemakaian(params: {
     </table>
     <h3 style="text-align:left;font-size:14px">Rincian pemakaian</h3>
     <table>
-      <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Produk</th><th>Jumlah Habis</th><th>Dosis</th><th>Operator</th></tr></thead>
-      <tbody>${rowsDetail || "<tr><td colspan='7'>Tidak ada data.</td></tr>"}</tbody>
+      <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Produk</th><th>Jumlah Habis</th><th>Dosis</th><th>Volume Air</th><th>Target Serangan</th><th>Operator</th></tr></thead>
+      <tbody>${rowsDetail || "<tr><td colspan='9'>Tidak ada data.</td></tr>"}</tbody>
     </table>
     <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
     <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>

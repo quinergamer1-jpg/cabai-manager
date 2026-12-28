@@ -44,6 +44,18 @@ const OPSI_KEGUNAAN: Record<JenisAktivitas, string[] | null> = {
 };
 
 const PERLU_TARGET = new Set<JenisAktivitas>(["kocor", "semprot"]);
+
+function hstPadaTanggal(
+  tanggalMulai: string | null | undefined,
+  tanggal: string,
+): number | null {
+  if (!tanggalMulai || !/^\d{4}-\d{2}-\d{2}$/.test(tanggal)) return null;
+  const a = Date.parse(tanggalMulai.slice(0, 10) + "T00:00:00Z");
+  const b = Date.parse(tanggal.slice(0, 10) + "T00:00:00Z");
+  if (Number.isNaN(a) || Number.isNaN(b)) return null;
+  const h = Math.floor((b - a) / 86400000);
+  return h >= 0 ? h : null;
+}
 type MetodeBayar = "tunai" | "transfer" | "cadangan" | "hutang";
 
 export interface FormAktivitasModalProps {
@@ -51,6 +63,7 @@ export interface FormAktivitasModalProps {
   siklusId: string;
   jenis: JenisAktivitas;
   hst: number | null;
+  tanggalMulai?: string | null;
   totalTanaman?: number;
   petakList: Array<{ id: string; nama: string }>;
   produkList: Array<{
@@ -106,6 +119,7 @@ export function FormAktivitasModal({
   siklusId,
   jenis,
   hst,
+  tanggalMulai = null,
   totalTanaman = 0,
   petakList,
   produkList,
@@ -204,6 +218,7 @@ export function FormAktivitasModal({
   }, [jmlTangki, ukuranTangki, pakaiTakaran]);
 
   const jumlahPetakTerpilih = petakIds.length > 0 ? petakIds.length : 1;
+  const hstTampil = hstPadaTanggal(tanggalMulai, tanggal) ?? hst;
 
   const biayaProdukOnly = useMemo(
     () => mixList.reduce((a, b) => a + b.estimasiBiaya, 0),
@@ -306,7 +321,10 @@ export function FormAktivitasModal({
           ? petakIds.map((id) => petakList.find((p) => p.id === id)?.nama ?? "?").join(", ")
           : "Semua Petak";
       const ketLabel = kegunaan ?? "Nutrisi";
-      const ket = `[${ketLabel}]${targetSerangan.trim() ? ` target: ${targetSerangan.trim()}` : ""} ${pakaiTakaran ? "tanpa air" : `${volumeAir}L air`} · Petak: ${petakNama}${catatan.trim() ? ` · ${catatan.trim()}` : ""}`;
+      const pekerjaNama = pekerjaIds
+        .map((id) => pekerjaList.find((p) => p.id === id)?.nama ?? "?")
+        .join(", ");
+      const ket = `[${ketLabel}]${targetSerangan.trim() ? ` target: ${targetSerangan.trim()}` : ""} ${pakaiTakaran ? "tanpa air" : `${volumeAir}L air`} · Petak: ${petakNama}${pekerjaNama ? ` · Pekerja: ${pekerjaNama}` : ""}${catatan.trim() ? ` · ${catatan.trim()}` : ""}`;
 
       // 1. Insert aplikasi: 1 baris per produk. petak_id diisi bila 1 petak;
       // multi-petak tetap tercatat lengkap di catatan (jumlah_habis = total,
@@ -425,8 +443,8 @@ export function FormAktivitasModal({
               <Text style={styles.title}>
                 Catat {LABEL_JENIS[jenis]}
               </Text>
-              {hst !== null ? (
-                <Text style={styles.hstBadge}>{formatHst(hst)}</Text>
+              {hstTampil !== null ? (
+                <Text style={styles.hstBadge}>{formatHst(hstTampil)}</Text>
               ) : null}
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={onClose}>

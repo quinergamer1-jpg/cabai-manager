@@ -102,11 +102,14 @@ File: `supabase/migrations/0031_aktivitas_lahan_lengkap.sql`
 - [x] Tanggal aplikasi/petik/pengamatan bisa di-backdate (chip Hari ini/Kemarin + input YYYY-MM-DD, tervalidasi)
 - [x] `aplikasi` kini menyimpan `dosis` + `satuan_dosis` (per L / per petak) + `suhu_c` (opsional)
 - [x] Pupuk dasar/susulan: toggle Bentuk **Larutan (pakai air)** vs **Padat (tabur, tanpa air → takaran per petak)** — pupuk padat tidak lagi dipaksa pakai dosis per liter
+- [x] HST per tanggal kejadian: form aktivitas menghitung HST dari `tanggal_mulai` → tanggal input; PDF Aktivitas & Panen punya kolom HST; header halaman investor menampilkan HST berjalan
+- [x] PDF Aktivitas: kolom HST, Suhu, Catatan (termasuk target serangan), volume air; PDF Pemakaian: kolom Volume Air + Target Serangan + label jenis
+- [x] investor-view: select & mapping dosis/satuan_dosis/volume_air/temperatur/target_serangan; pengamatan membawa curah hujan & keterangan cuaca; InvestorViewScreen menampilkan field baru + label jenis lengkap
+- [x] laporan-ringan: label jenis & kategori lengkap; rincian aktivitas memuat dosis+satuan, volume air, target serangan
 
 ## Belum dikerjakan / catatan
 
-- Kategori `pengeluaran` diperluas di migrasi 0031, tapi form Pengeluaran Ops di CatatScreen masih memakai daftar kategori lama — perlu diselaraskan kalau mau memakai kategori baru (penanaman, penaburan, irigasi, pemangkasan, penyiangan, perawatan, transport).
-- Umur tanaman dihitung implisit dari `tanggal_mulai`; belum ada tampilan HST di header investor (sudah ada `formatHst` di CatatScreen).
+- Umur tanaman dihitung implisit dari `tanggal_mulai`; HST kini tampil di form (per tanggal), PDF, dan header investor.
 - Aktivitas non-produk tidak mengurangi stok & tidak mencatat biaya produk — upah pekerja dicatat ke absensi (status belum) seperti alur biasa.
 - Penyiraman memakai `volume_air_liter`; pemangkasan/penanaman memakai `jumlah_habis` untuk jumlah unit.
 
