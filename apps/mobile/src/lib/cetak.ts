@@ -463,3 +463,62 @@ export function cetakRekapPeriode(params: {
   `;
   bukaPrintHtml(`Rekap Periode #${p.nomor}`, html);
 }
+
+export function cetakLaporanPekerja(params: {
+  namaPekerja: string;
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  baris: {
+    tanggal: string;
+    kegiatan: string;
+    jumlah_hari: number;
+    upah: number;
+    terbayar: number;
+    status_bayar: string;
+  }[];
+}) {
+  const totalUpah = params.baris.reduce((a, b) => a + b.upah, 0);
+  const totalTerbayar = params.baris.reduce((a, b) => a + b.terbayar, 0);
+  const totalSisa = params.baris.reduce(
+    (a, b) => a + Math.max(0, b.upah - b.terbayar),
+    0,
+  );
+  const totalHari = params.baris.reduce((a, b) => a + Number(b.jumlah_hari), 0);
+
+  const rows = params.baris
+    .map(
+      (b) =>
+        `<tr>
+          <td>${b.tanggal}</td>
+          <td>${b.kegiatan || "-"}</td>
+          <td style="text-align:right">${b.jumlah_hari}</td>
+          <td style="text-align:right">${formatRupiah(b.upah)}</td>
+          <td style="text-align:right">${b.terbayar > 0 ? formatRupiah(b.terbayar) : "-"}</td>
+          <td>${b.status_bayar === "lunas" ? "Lunas" : "Belum"}</td>
+        </tr>`,
+    )
+    .join("");
+
+  const html = `
+    <h1>LAPORAN PEKERJA — ABSENSI & UPAH</h1>
+    <h2>${params.namaPekerja} · Siklus: ${params.siklusNama} · Periode: ${params.dari} s/d ${params.sampai} · Dicetak: ${new Date().toISOString().slice(0, 10)}</h2>
+    <table>
+      <thead>
+        <tr><th>Tanggal</th><th>Kegiatan</th><th>Hari</th><th>Upah</th><th>Terbayar</th><th>Status</th></tr>
+      </thead>
+      <tbody>${rows || "<tr><td colspan='6'>Tidak ada catatan pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+      <div>Total hari kerja: <strong>${totalHari}</strong></div>
+      <div>Total upah: <strong>${formatRupiah(totalUpah)}</strong></div>
+      <div>Sudah dibayar: <strong style="color:#1B5E20">${formatRupiah(totalTerbayar)}</strong></div>
+      <div>Sisa upah: <strong style="color:#C62828">${formatRupiah(totalSisa)}</strong></div>
+    </div>
+    <div class="ttd">
+      <div class="ttd-box">Pekerja,<div class="ttd-space"></div>( ............................ )</div>
+      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    </div>
+  `;
+  bukaPrintHtml(`Laporan Pekerja — ${params.namaPekerja}`, html);
+}

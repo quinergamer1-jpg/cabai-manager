@@ -16,6 +16,7 @@ import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, waLink } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { cetakLaporanPekerja } from "../lib/cetak";
 
 const PILIHAN_UPAH = [30_000, 40_000, 50_000, 55_000] as const;
 
@@ -42,6 +43,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [siklusId, setSiklusId] = useState<string | null>(null);
+  const [siklusNama, setSiklusNama] = useState("");
+
+  // Modal laporan pekerja (PDF)
+  const [showLaporanModal, setShowLaporanModal] = useState(false);
+  const [lapPekerjaId, setLapPekerjaId] = useState<string>("semua");
+  const [lapRentang, setLapRentang] = useState<"minggu" | "bulan" | "siklus">("bulan");
   const [pekerjaList, setPekerjaList] = useState<PekerjaRow[]>([]);
   const [absensiList, setAbsensiList] = useState<AbsensiRow[]>([]);
 
@@ -70,8 +77,9 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     try {
       let aktifId = siklusIdProp ?? null;
       if (!aktifId) {
-        const aktif = await fetchSiklusAktif<{ id: string }>("id");
+        const aktif = await fetchSiklusAktif<{ id: string; nama: string }>("id, nama");
         aktifId = aktif?.id ?? null;
+        setSiklusNama(aktif?.nama ?? "");
       }
       setSiklusId(aktifId);
       if (!aktifId) return;
@@ -231,6 +239,57 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     }
   }, [detailPekerjaTarget]);
 
+  function rentangTanggal(r: "minggu" | "bulan" | "siklus"): { dari: string; sampai: string } {
+    const sekarang = new Date();
+    const sampai = sekarang.toISOString().slice(0, 10);
+    if (r === "minggu") {
+      const dari = new Date(sekarang.getTime() - 7 * 86400000).toISOString().slice(0, 10);
+      return { dari, sampai };
+    }
+    if (r === "bulan") {
+      return { dari: `${sampai.slice(0, 7)}-01`, sampai };
+    }
+    return { dari: "2000-01-01", sampai };
+  }
+
+  async function buatLaporanPekerjaPdf() {
+    if (!siklusId) return;
+    try {
+      const { dari, sampai } = rentangTanggal(lapRentang);
+      let q = supabase
+        .from("absensi")
+        .select("pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
+        .gte("tanggal", dari)
+        .lte("tanggal", sampai)
+        .order("tanggal", { ascending: true });
+      if (lapPekerjaId !== "semua") q = q.eq("pekerja_id", lapPekerjaId);
+      const { data, error } = await q;
+      if (error) throw error;
+      const baris = (data ?? []).map((a: any) => ({
+        tanggal: a.tanggal,
+        kegiatan: a.kegiatan ?? "",
+        jumlah_hari: Number(a.jumlah_hari),
+        upah: Number(a.upah),
+        terbayar: Number(a.terbayar ?? 0),
+        status_bayar: a.status_bayar,
+      }));
+      const nama =
+        lapPekerjaId === "semua"
+          ? `SEMUA PEKERJA (${pekerjaList.length})`
+          : pekerjaList.find((p) => p.id === lapPekerjaId)?.nama ?? "Pekerja";
+      cetakLaporanPekerja({
+        namaPekerja: nama,
+        siklusNama: siklusNama || siklusId,
+        dari,
+        sampai,
+        baris,
+      });
+      setShowLaporanModal(false);
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal membuat laporan pekerja."));
+    }
+  }
+
   const pekerjaMap = new Map(pekerjaList.map((p) => [p.id, p.nama ?? "Pekerja"]));
 
   // Total upah belum dibayar per pekerja (dari absensi)
@@ -277,6 +336,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               onPress={() => setShowPekerjaModal(true)}
             >
               <Text style={styles.primaryBtnText}>+ Pekerja</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.secondaryBtn, styles.flexBtn]}
+              onPress={() => setShowLaporanModal(true)}
+            >
+              <Text style={styles.secondaryBtnText}>Laporan Pekerja (PDF)</Text>
             </TouchableOpacity>
           </View>
 
@@ -419,6 +484,74 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
           </View>
         </>
       )}
+
+      {/* Modal Laporan Pekerja */}
+      <Modal visible={showLaporanModal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Laporan Pekerja (PDF)</Text>
+            <Text style={styles.label}>Pilih pekerja</Text>
+            <View style={[styles.chipRow, { marginBottom: 10 }]}>
+              <TouchableOpacity
+                style={[styles.chip, lapPekerjaId === "semua" && styles.chipActive]}
+                onPress={() => setLapPekerjaId("semua")}
+              >
+                <Text style={[styles.chipText, lapPekerjaId === "semua" && styles.chipTextActive]}>
+                  Semua
+                </Text>
+              </TouchableOpacity>
+              {pekerjaList.map((p) => (
+                <TouchableOpacity
+                  key={p.id}
+                  style={[styles.chip, lapPekerjaId === p.id && styles.chipActive]}
+                  onPress={() => setLapPekerjaId(p.id)}
+                >
+                  <Text style={[styles.chipText, lapPekerjaId === p.id && styles.chipTextActive]}>
+                    {p.nama ?? "Pekerja"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={styles.label}>Periode</Text>
+            <View style={styles.chipRow}>
+              {(
+                [
+                  { key: "minggu", label: "7 Hari Terakhir" },
+                  { key: "bulan", label: "Bulan Ini" },
+                  { key: "siklus", label: "Semua" },
+                ] as const
+              ).map((r) => (
+                <TouchableOpacity
+                  key={r.key}
+                  style={[styles.chip, lapRentang === r.key && styles.chipActive]}
+                  onPress={() => setLapRentang(r.key)}
+                >
+                  <Text style={[styles.chipText, lapRentang === r.key && styles.chipTextActive]}>
+                    {r.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <Text style={[styles.muted, { fontSize: 12, marginTop: 6 }]}>
+              Isi laporan: tanggal, kegiatan, hari kerja, upah, status bayar — plus blok tanda tangan pekerja & pengelola.
+            </Text>
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowLaporanModal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={buatLaporanPekerjaPdf}
+              >
+                <Text style={styles.primaryBtnText}>Buat PDF</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Modal Tambah Pekerja */}
       <Modal visible={showPekerjaModal} animationType="slide" transparent>
