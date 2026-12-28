@@ -546,6 +546,7 @@ export function cetakLaporanAktivitas(params: {
   sampai: string;
   baris: {
     tanggal: string;
+    waktu?: string | null;
     hst?: number | null;
     petak: string;
     jenis: string;
@@ -564,7 +565,7 @@ export function cetakLaporanAktivitas(params: {
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.hst != null ? `HST ${b.hst}` : "-"}</td><td>${b.petak}</td>
+          <td>${b.tanggal}${b.waktu ? ` ${b.waktu}` : ""}</td><td>${b.hst != null ? `HST ${b.hst}` : "-"}</td><td>${b.petak}</td>
           <td>${LABEL_JENIS_APP[b.jenis] ?? b.jenis}</td>
           <td>${b.produk}</td>
           <td style="text-align:right">${b.jumlah} ${b.satuan}${b.dosis ? ` (dosis ${b.dosis})` : ""}${b.volumeAir != null ? ` · ${b.volumeAir}L air` : ""}</td>
@@ -1008,6 +1009,10 @@ export function cetakLaporanProyeksi(params: {
   biayaOperasional: number;
   upahBelum: number;
   utangBelum: number;
+  utangPembelian?: number;
+  totalBeliProduk?: number;
+  biayaProdukTerpakai?: number;
+  nilaiStokEstimasi?: number;
   biayaTotal: number;
   labaEstimasi: number;
   roiPersen: string;
@@ -1032,7 +1037,9 @@ export function cetakLaporanProyeksi(params: {
         <tr><td>Biaya operasional tercatat (pengeluaran)</td><td style="text-align:right">${formatRupiah(params.biayaOperasional)}</td></tr>
         <tr><td>Upah belum dibayar (kewajiban)</td><td style="text-align:right">${formatRupiah(params.upahBelum)}</td></tr>
         <tr><td>Utang belum lunas (kewajiban)</td><td style="text-align:right">${formatRupiah(params.utangBelum)}</td></tr>
+        <tr><td>Biaya produk terpakai (estimasi)</td><td style="text-align:right">${formatRupiah(params.biayaProdukTerpakai ?? 0)}</td></tr>
         <tr><td><strong>Total biaya berjalan</strong></td><td style="text-align:right"><strong>${formatRupiah(params.biayaTotal)}</strong></td></tr>
+        <tr><td colspan="2" style="font-size:11px;color:#666">Memo produk: total dibeli ${formatRupiah(params.totalBeliProduk ?? 0)} · estimasi nilai stok sisa ${formatRupiah(params.nilaiStokEstimasi ?? 0)}${(params.utangPembelian ?? 0) > 0 ? ` · utang pembelian belum lunas ${formatRupiah(params.utangPembelian ?? 0)}` : ""}</td></tr>
         <tr><td><strong>Estimasi laba kotor</strong> (omzet − biaya)</td><td style="text-align:right"><strong>${formatRupiah(params.labaEstimasi)}</strong></td></tr>
         <tr><td>ROI sementara (laba ÷ modal proyek)</td><td style="text-align:right">${params.roiPersen}</td></tr>
         <tr><td>Biaya per tanaman (${params.totalTanaman || 0} tanaman)</td><td style="text-align:right">${formatRupiah(params.biayaPerTanaman)}</td></tr>

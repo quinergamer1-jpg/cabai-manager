@@ -144,6 +144,7 @@ export function FormAktivitasModal({
   const [targetSerangan, setTargetSerangan] = useState("");
   const [cuaca, setCuaca] = useState<Cuaca>("cerah");
   const [tanggal, setTanggal] = useState(todayIso());
+  const [waktu, setWaktu] = useState("");
   const [suhu, setSuhu] = useState("");
   const [catatan, setCatatan] = useState("");
 
@@ -305,6 +306,10 @@ export function FormAktivitasModal({
       Alert.alert("Validasi", "Tanggal aplikasi tidak valid (format YYYY-MM-DD).");
       return;
     }
+    if (waktu.trim() && !/^([01]\d|2[0-3]):[0-5]\d$/.test(waktu.trim())) {
+      Alert.alert("Validasi", "Jam tidak valid (format HH:MM, contoh 07:30).");
+      return;
+    }
     if (OPSI_KEGUNAAN[jenis] && !kegunaan) {
       Alert.alert("Validasi", "Pilih kegunaan aktivitas (hama/penyakit/nutrisi).");
       return;
@@ -342,6 +347,8 @@ export function FormAktivitasModal({
         suhu_c: suhu.trim() ? Number(suhu.replace(",", ".")) : null,
         target_serangan: PERLU_TARGET.has(jenis) && targetSerangan.trim() ? targetSerangan.trim() : null,
         jumlah_habis: m.jumlahHabis,
+        waktu: waktu.trim() ? `${waktu.trim()}:00` : null,
+        pekerja_ids: pekerjaIds,
         cuaca,
         catatan: ket,
         created_by: penggunaId,
@@ -422,6 +429,7 @@ export function FormAktivitasModal({
       setCatatan("");
       setTargetSerangan("");
       setSuhu("");
+      setWaktu("");
       setBentuk("larutan");
       setTanggal(todayIso());
       await onSaved();
@@ -567,6 +575,15 @@ export function FormAktivitasModal({
                   value={tanggal}
                   onChangeText={setTanggal}
                   placeholder="YYYY-MM-DD"
+                />
+
+                <Text style={styles.label}>Jam (opsional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={waktu}
+                  onChangeText={setWaktu}
+                  placeholder="07:30"
+                  keyboardType="numbers-and-punctuation"
                 />
 
                 <Text style={styles.label}>Cuaca</Text>
@@ -988,7 +1005,7 @@ export function FormAktivitasModal({
               <Text style={styles.confirmItem}>
                 • Kegunaan: {kegunaan ?? "Nutrisi"}
               </Text>
-              <Text style={styles.confirmItem}>• Tanggal: {tanggal}{suhu.trim() ? ` · Suhu: ${suhu}°C` : ""}</Text>
+              <Text style={styles.confirmItem}>• Tanggal: {tanggal}{waktu.trim() ? ` ${waktu.trim()} WIB` : ""}{suhu.trim() ? ` · Suhu: ${suhu}°C` : ""}</Text>
               <Text style={styles.confirmItem}>• Cuaca: {cuaca} · Volume air: {volumeAir} L</Text>
               <Text style={styles.confirmItem}>• Produk ({mixList.length}): {mixList.map((m) => `${m.nama} ${m.jumlahHabis}${m.satuan}`).join(", ")}</Text>
               <Text style={styles.confirmItem}>• Pekerja ({pekerjaIds.length}): {formatRupiah(totalUpahPekerja)} [{metodePekerja}]</Text>

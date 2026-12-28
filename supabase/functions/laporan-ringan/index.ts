@@ -307,13 +307,15 @@ Deno.serve(async (req: Request) => {
       const { data: s } = await supabase.from("siklus").select("kebutuhan_modal, aset_nilai, persen_minimum_dana").eq("id", siklusId).maybeSingle();
       const { data: invs } = await supabase.from("investor").select("id").eq("siklus_id", siklusId).is("deleted_at", null);
       const invIds = (invs ?? []).map((i: any) => i.id);
-      const [{ data: petik }, { data: keluar }, { data: setoran }, { data: petak }] = await Promise.all([
+      const [{ data: petik }, { data: keluar }, { data: setoran }, { data: petak }, { data: beli }, { data: app }] = await Promise.all([
         supabase.from("petikan").select("kg, omzet").eq("siklus_id", siklusId).lte("tanggal", sampai),
         supabase.from("pengeluaran").select("total").eq("siklus_id", siklusId).lte("tanggal", sampai),
         invIds.length
           ? supabase.from("setoran").select("jumlah").in("investor_id", invIds)
           : Promise.resolve({ data: [] as any[] }),
         supabase.from("petak").select("jumlah_tanaman").eq("siklus_id", siklusId),
+        supabase.from("pembelian").select("produk_id, jumlah, total").eq("siklus_id", siklusId),
+        supabase.from("aplikasi").select("produk_id, jumlah_habis").eq("siklus_id", siklusId),
       ]);
       const omzet = (petik ?? []).reduce((a, r: any) => a + Number(r.omzet), 0);
       const kg = (petik ?? []).reduce((a, r: any) => a + Number(r.kg), 0);
@@ -321,12 +323,32 @@ Deno.serve(async (req: Request) => {
       const dana = (setoran ?? []).reduce((a, r: any) => a + Number(r.jumlah), 0);
       const totalTanaman = (petak ?? []).reduce((a, r: any) => a + (r.jumlah_tanaman != null ? Number(r.jumlah_tanaman) : 0), 0);
       const modalProyek = Number(s?.kebutuhan_modal ?? 0);
+      const beliPerProduk = new Map<string, { qty: number; nilai: number }>();
+      for (const b of beli ?? []) {
+        if (!b.produk_id) continue;
+        const cur = beliPerProduk.get(b.produk_id) ?? { qty: 0, nilai: 0 };
+        cur.qty += Number(b.jumlah ?? 0);
+        cur.nilai += Number(b.total ?? 0);
+        beliPerProduk.set(b.produk_id, cur);
+      }
+      const totalBeli = (beli ?? []).reduce((a, r: any) => a + Number(r.total), 0);
+      let biayaProduk = 0;
+      for (const a of app ?? []) {
+        if (!a.produk_id) continue;
+        const b = beliPerProduk.get(a.produk_id);
+        if (b && b.qty > 0) biayaProduk += Number(a.jumlah_habis ?? 0) * (b.nilai / b.qty);
+      }
+      biayaProduk = Math.round(biayaProduk);
+      const nilaiStok = Math.max(0, totalBeli - biayaProduk);
       baris.push(`_Estimasi berjalan per ${sampai} — posisi final di rekap & penutupan._`, "");
       baris.push(`Dana terkumpul: ${formatRp(dana)} dari kebutuhan ${formatRp(modalProyek)}`);
       baris.push(`Omzet panen: ${formatRp(omzet)} (${kg} kg)`);
       baris.push(`Biaya operasional tercatat: ${formatRp(biayaOp)}`);
-      baris.push(`Estimasi laba kotor (omzet − biaya op): ${formatRp(omzet - biayaOp)}`);
-      if (totalTanaman > 0) baris.push(`Biaya per tanaman (per ${totalTanaman} tanaman): ${formatRp(Math.round(biayaOp / totalTanaman))}`);
+      if (totalBeli > 0) {
+        baris.push(`Produk: dibeli ${formatRp(totalBeli)} · terpakai ${formatRp(biayaProduk)} · sisa stok ±${formatRp(nilaiStok)}`);
+      }
+      baris.push(`Estimasi laba kotor (omzet − biaya op − produk terpakai): ${formatRp(omzet - biayaOp - biayaProduk)}`);
+      if (totalTanaman > 0) baris.push(`Biaya per tanaman (per ${totalTanaman} tanaman, blm termasuk upah/utang): ${formatRp(Math.round((biayaOp + biayaProduk) / totalTanaman))}`);
       baris.push("", "_Upah belum & utang belum diperhitungkan di rekap — lihat PDF untuk rincian lengkap._");
     } else if (jenis === "pemakaian") {
       const [{ data: app }, { data: petak }, { data: prod }] = await Promise.all([

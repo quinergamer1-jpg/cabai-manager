@@ -163,6 +163,10 @@ interface InvestorData {
     biaya_operasional: number;
     upah_belum: number;
     utang_belum: number;
+    utang_pembelian?: number;
+    total_beli_produk?: number;
+    biaya_produk_terpakai?: number;
+    nilai_stok_estimasi?: number;
     biaya_total: number;
     laba_estimasi: number;
     roi_persen: number;
@@ -632,8 +636,19 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                 Total biaya berjalan: {formatRupiah(data.proyeksi_berjalan.biaya_total)} (operasional{" "}
                 {formatRupiah(data.proyeksi_berjalan.biaya_operasional)} + upah belum{" "}
                 {formatRupiah(data.proyeksi_berjalan.upah_belum)} + utang{" "}
-                {formatRupiah(data.proyeksi_berjalan.utang_belum)})
+                {formatRupiah(data.proyeksi_berjalan.utang_belum)} + produk terpakai{" "}
+                {formatRupiah(data.proyeksi_berjalan.biaya_produk_terpakai ?? 0)})
               </Text>
+              {(data.proyeksi_berjalan.total_beli_produk ?? 0) > 0 ? (
+                <Text style={[styles.muted, { fontSize: 12 }]}>
+                  Produk: dibeli {formatRupiah(data.proyeksi_berjalan.total_beli_produk ?? 0)} ·
+                  terpakai {formatRupiah(data.proyeksi_berjalan.biaya_produk_terpakai ?? 0)} ·
+                  estimasi sisa stok {formatRupiah(data.proyeksi_berjalan.nilai_stok_estimasi ?? 0)}
+                  {(data.proyeksi_berjalan.utang_pembelian ?? 0) > 0
+                    ? ` · utang beli ${formatRupiah(data.proyeksi_berjalan.utang_pembelian ?? 0)}`
+                    : ""}
+                </Text>
+              ) : null}
               <Text style={styles.muted}>
                 Estimasi laba kotor: {formatRupiah(data.proyeksi_berjalan.laba_estimasi)} · ROI
                 sementara {data.proyeksi_berjalan.roi_persen}%

@@ -133,10 +133,10 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
     setGenerating(true);
     try {
       if (jenis === "aktivitas") {
-        const [{ data: app }, petakMap, produkMap, { data: ops }] = await Promise.all([
+        const [{ data: app }, petakMap, produkMap, { data: ops }, { data: pk }] = await Promise.all([
           supabase
             .from("aplikasi")
-            .select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis, volume_air_liter, cuaca, suhu_c, target_serangan, operator_id, catatan")
+            .select("tanggal, jenis, petak_id, produk_id, jumlah_habis, dosis, satuan_dosis, volume_air_liter, cuaca, suhu_c, target_serangan, operator_id, pekerja_ids, waktu, catatan")
             .eq("siklus_id", siklus.id)
             .gte("tanggal", dari)
             .lte("tanggal", sampai)
@@ -144,14 +144,17 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           namaPetakMap(),
           namaProdukMap(),
           supabase.from("pengguna").select("id, nama"),
+          supabase.from("pekerja").select("id, nama").eq("siklus_id", siklus.id).is("deleted_at", null),
         ]);
         const opMap = new Map((ops ?? []).map((o: any) => [o.id, o.nama]));
+        const pkMap = new Map((pk ?? []).map((p: any) => [p.id, p.nama]));
         cetakLaporanAktivitas({
           siklusNama: siklus.nama,
           dari,
           sampai,
           baris: (app ?? []).map((a: any) => ({
             tanggal: a.tanggal,
+            waktu: a.waktu ? String(a.waktu).slice(0, 5) : null,
             hst: hitungHst(siklus.tanggal_mulai, a.tanggal),
             petak: a.petak_id ? petakMap.get(a.petak_id) ?? "-" : "Semua Petak",
             jenis: a.jenis,
@@ -163,7 +166,12 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             cuaca: a.cuaca,
             suhu: a.suhu_c != null ? Number(a.suhu_c) : null,
             catatan: a.catatan ?? null,
-            operator: a.operator_id ? opMap.get(a.operator_id) : undefined,
+            operator:
+              Array.isArray(a.pekerja_ids) && a.pekerja_ids.length > 0
+                ? a.pekerja_ids.map((id: string) => pkMap.get(id) ?? "?").join(", ")
+                : a.operator_id
+                  ? opMap.get(a.operator_id)
+                  : undefined,
           })),
         });
       } else if (jenis === "panen") {
@@ -601,7 +609,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             .is("deleted_at", null);
           return (p ?? []).map((x: any) => x.id);
         })();
-        const [petik, keluar, upahBelum, ut, utPel, petakRows, setoranRows] = await Promise.all([
+        const [petik, keluar, upahBelum, ut, utPel, petakRows, setoranRows, beliRows, appRows] = await Promise.all([
           supabase
             .from("petikan")
             .select("kg, omzet")
@@ -622,7 +630,7 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
             : Promise.resolve({ data: [] as any[] }),
           supabase
             .from("utang")
-            .select("id, jumlah")
+            .select("id, jumlah, jenis")
             .eq("siklus_id", siklus.id)
             .eq("status", "belum_lunas")
             .is("deleted_at", null),
@@ -631,20 +639,53 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           invIds.length
             ? supabase.from("setoran").select("jumlah").in("investor_id", invIds)
             : Promise.resolve({ data: [] as any[] }),
+          supabase
+            .from("pembelian")
+            .select("produk_id, jumlah, total")
+            .eq("siklus_id", siklus.id),
+          supabase
+            .from("aplikasi")
+            .select("produk_id, jumlah_habis")
+            .eq("siklus_id", siklus.id),
         ]);
         const pelUt = new Map<string, number>();
         for (const p of utPel.data ?? []) {
           pelUt.set(p.utang_id, (pelUt.get(p.utang_id) ?? 0) + Number(p.jumlah));
         }
-        const utangBelum = (ut.data ?? []).reduce(
-          (a, u: any) => a + Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0)),
-          0,
-        );
+        // Utang pembelian (produk kredit) tidak dihitung dua kali: biayanya
+        // sudah diwakili biaya produk terpakai di bawah.
+        const sisaUtang = (u: any) => Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0));
+        const utangBeli = (ut.data ?? [])
+          .filter((u: any) => u.jenis === "pembelian")
+          .reduce((a, u: any) => a + sisaUtang(u), 0);
+        const utangLain = (ut.data ?? [])
+          .filter((u: any) => u.jenis !== "pembelian")
+          .reduce((a, u: any) => a + sisaUtang(u), 0);
+
+        // Biaya produk = estimasi konsumsi: rata-rata harga beli per produk
+        // dikali jumlah terpakai via aplikasi. Sisa = nilai persediaan.
+        const beliPerProduk = new Map<string, { qty: number; nilai: number }>();
+        for (const b of beliRows.data ?? []) {
+          const cur = beliPerProduk.get(b.produk_id) ?? { qty: 0, nilai: 0 };
+          cur.qty += Number(b.jumlah);
+          cur.nilai += Number(b.total);
+          beliPerProduk.set(b.produk_id, cur);
+        }
+        const totalBeliProduk = (beliRows.data ?? []).reduce((a, b: any) => a + Number(b.total), 0);
+        let biayaProdukTerpakai = 0;
+        for (const a of appRows.data ?? []) {
+          if (!a.produk_id) continue;
+          const b = beliPerProduk.get(a.produk_id);
+          if (b && b.qty > 0) biayaProdukTerpakai += Number(a.jumlah_habis) * (b.nilai / b.qty);
+        }
+        biayaProdukTerpakai = Math.round(biayaProdukTerpakai);
+        const nilaiStokEstimasi = Math.max(0, totalBeliProduk - biayaProdukTerpakai);
+
         const omzet = (petik.data ?? []).reduce((a, p: any) => a + Number(p.omzet), 0);
         const kgPanen = (petik.data ?? []).reduce((a, p: any) => a + Number(p.kg), 0);
         const biayaOp = (keluar.data ?? []).reduce((a, k: any) => a + Number(k.total), 0);
         const upahBelumTotal = (upahBelum.data ?? []).reduce((a, u: any) => a + Number(u.upah), 0);
-        const biayaTotal = biayaOp + upahBelumTotal + utangBelum;
+        const biayaTotal = biayaOp + upahBelumTotal + utangLain + biayaProdukTerpakai;
         const labaEstimasi = omzet - biayaTotal;
         const danaTerkumpul = (setoranRows.data ?? []).reduce((a, s: any) => a + Number(s.jumlah), 0);
         const kebutuhanTunai = hitungKebutuhanTunai(siklus.kebutuhan_modal, siklus.aset_nilai);
@@ -668,7 +709,11 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           kgPanen,
           biayaOperasional: biayaOp,
           upahBelum: upahBelumTotal,
-          utangBelum,
+          utangBelum: utangLain,
+          utangPembelian: utangBeli,
+          totalBeliProduk,
+          biayaProdukTerpakai,
+          nilaiStokEstimasi,
           biayaTotal,
           labaEstimasi,
           roiPersen: siklus.kebutuhan_modal > 0 ? `${((labaEstimasi / siklus.kebutuhan_modal) * 100).toFixed(1)}%` : "-",

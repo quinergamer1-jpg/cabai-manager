@@ -47,7 +47,7 @@ interface CuacaTerakhir {
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
 
 const PILIHAN_SATUAN = ["ml", "liter", "gr", "kg", "botol", "pcs"] as const;
-const DEFAULT_GRADES = ["A", "B", "C", "PL"] as const;
+const DEFAULT_GRADES = ["A", "B", "C", "SD", "SP", "PL"] as const;
 
 interface ProdukRow {
   id: string;

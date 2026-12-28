@@ -106,6 +106,11 @@ File: `supabase/migrations/0031_aktivitas_lahan_lengkap.sql`
 - [x] PDF Aktivitas: kolom HST, Suhu, Catatan (termasuk target serangan), volume air; PDF Pemakaian: kolom Volume Air + Target Serangan + label jenis
 - [x] investor-view: select & mapping dosis/satuan_dosis/volume_air/temperatur/target_serangan; pengamatan membawa curah hujan & keterangan cuaca; InvestorViewScreen menampilkan field baru + label jenis lengkap
 - [x] laporan-ringan: label jenis & kategori lengkap; rincian aktivitas memuat dosis+satuan, volume air, target serangan
+- [x] Migrasi 0034: `aplikasi.pekerja_ids uuid[]` + `aplikasi.waktu time` — atribusi operator & jam kegiatan
+- [x] Jam kegiatan (opsional, HH:MM) di FormAktivitasModal & FormAktivitasLahanModal; tersimpan ke `aplikasi.waktu`
+- [x] Laporan Aktivitas: kolom Operator kini nama pekerja (`pekerja_ids`), fallback `operator_id`; tanggal menampilkan jam
+- [x] Grade petikan ditambah SD & SP (DEFAULT_GRADES)
+- [x] Proyeksi biaya berjalan kini memasukkan **biaya produk terpakai** (estimasi: rata-rata harga beli × jumlah aplikasi), memo total dibeli/estimasi sisa stok/utang pembelian — konsisten di PDF, investor-view, dan Telegram. Utang jenis `pembelian` tidak dihitung dobel.
 
 ## Belum dikerjakan / catatan
 

@@ -76,6 +76,7 @@ export function FormAktivitasLahanModal({
   const [cariPekerja, setCariPekerja] = useState("");
   const [cuaca, setCuaca] = useState<Cuaca | null>(null);
   const [tanggal, setTanggal] = useState(todayIso());
+  const [waktu, setWaktu] = useState("");
   const [keterangan, setKeterangan] = useState("");
   const [volumeAir, setVolumeAir] = useState("");
   const [jumlah, setJumlah] = useState("");
@@ -124,6 +125,10 @@ export function FormAktivitasLahanModal({
       Alert.alert("Validasi", "Tanggal tidak valid (format YYYY-MM-DD).");
       return;
     }
+    if (waktu.trim() && !/^([01]\d|2[0-3]):[0-5]\d$/.test(waktu.trim())) {
+      Alert.alert("Validasi", "Jam tidak valid (format HH:MM, contoh 07:30).");
+      return;
+    }
     const jml = jumlah.trim() ? Number(jumlah.replace(/\D/g, "")) : 0;
     const volAir = volumeAir.trim() ? Number(volumeAir.replace(/\D/g, "")) : null;
     if (perluJumlah && jml <= 0) {
@@ -156,6 +161,8 @@ export function FormAktivitasLahanModal({
         produk_id: null,
         dosis: null,
         satuan_dosis: null,
+        waktu: waktu.trim() ? `${waktu.trim()}:00` : null,
+        pekerja_ids: pekerjaIds,
         volume_air_liter: perluVolume ? volAir : null,
         jumlah_habis: perluJumlah ? jml : 0,
         cuaca: cuaca,
@@ -189,6 +196,7 @@ export function FormAktivitasLahanModal({
       setCariPekerja("");
       setCuaca(null);
       setTanggal(todayIso());
+      setWaktu("");
       setKeterangan("");
       setVolumeAir("");
       setJumlah("");
@@ -330,6 +338,14 @@ export function FormAktivitasLahanModal({
               value={tanggal}
               onChangeText={setTanggal}
               placeholder="YYYY-MM-DD"
+            />
+            <Text style={styles.label}>Jam (opsional)</Text>
+            <TextInput
+              style={styles.input}
+              value={waktu}
+              onChangeText={setWaktu}
+              placeholder="07:30"
+              keyboardType="numbers-and-punctuation"
             />
             <Text style={styles.label}>Cuaca saat aktivitas</Text>
             {cuacaTerakhir ? (

@@ -208,6 +208,7 @@ Deno.serve(async (req) => {
       utangRows,
       utangPelRows,
       siklusDetailRows,
+      aplSemuaRows,
     ] = await Promise.all([
       safe(supabase.from("akun_dana").select("id, nama, jenis, saldo_awal, aktif").is("deleted_at", null)),
       safe(supabase.from("kas_masuk").select("akun_id, jumlah, tanggal").is("deleted_at", null)),
@@ -277,7 +278,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("pembelian")
-          .select("total, tanggal, sumber_dana, produk:produk_id(jenis)")
+          .select("total, tanggal, sumber_dana, produk_id, jumlah, produk:produk_id(jenis)")
           .eq("siklus_id", inv.siklus_id),
       ),
       safe(
@@ -331,7 +332,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("utang")
-          .select("id, jumlah")
+          .select("id, jumlah, jenis")
           .eq("siklus_id", inv.siklus_id)
           .eq("status", "belum_lunas")
           .is("deleted_at", null),
@@ -350,6 +351,13 @@ Deno.serve(async (req) => {
           .select("varietas, target_kg, target_omzet, fase, tanggal_mulai")
           .eq("id", inv.siklus_id)
           .maybeSingle(),
+      ),
+      // Semua aplikasi (tanpa limit) untuk estimasi biaya produk terpakai
+      safe(
+        supabase
+          .from("aplikasi")
+          .select("produk_id, jumlah_habis")
+          .eq("siklus_id", inv.siklus_id),
       ),
     ]);
 
@@ -614,15 +622,38 @@ Deno.serve(async (req) => {
     for (const p of utangPelRows as any[]) {
       pelUtMap.set(p.utang_id, (pelUtMap.get(p.utang_id) ?? 0) + Number(p.jumlah));
     }
-    const utangBelum = (utangRows as any[]).reduce(
-      (a, u) => a + Math.max(0, Number(u.jumlah) - (pelUtMap.get(u.id) ?? 0)),
-      0,
-    );
+    // Utang jenis 'pembelian' diwakili biaya produk terpakai — jangan dobel.
+    const sisaUtang = (u: any) => Math.max(0, Number(u.jumlah) - (pelUtMap.get(u.id) ?? 0));
+    const utangPembelian = (utangRows as any[])
+      .filter((u) => u.jenis === "pembelian")
+      .reduce((a, u) => a + sisaUtang(u), 0);
+    const utangBelum = (utangRows as any[])
+      .filter((u) => u.jenis !== "pembelian")
+      .reduce((a, u) => a + sisaUtang(u), 0);
+
+    // Estimasi biaya produk terpakai: rata-rata harga beli per produk
+    // dikali jumlah terpakai via aplikasi. Sisa = nilai persediaan.
+    const beliPerProduk = new Map<string, { qty: number; nilai: number }>();
+    for (const b of pbAllRows as any[]) {
+      if (!b.produk_id) continue;
+      const cur = beliPerProduk.get(b.produk_id) ?? { qty: 0, nilai: 0 };
+      cur.qty += Number(b.jumlah ?? 0);
+      cur.nilai += Number(b.total ?? 0);
+      beliPerProduk.set(b.produk_id, cur);
+    }
+    let biayaProdukTerpakai = 0;
+    for (const a of aplSemuaRows as any[]) {
+      if (!a.produk_id) continue;
+      const b = beliPerProduk.get(a.produk_id);
+      if (b && b.qty > 0) biayaProdukTerpakai += Number(a.jumlah_habis ?? 0) * (b.nilai / b.qty);
+    }
+    biayaProdukTerpakai = Math.round(biayaProdukTerpakai);
+    const nilaiStokEstimasi = Math.max(0, totalBeli - biayaProdukTerpakai);
     const upahBelum = (absRows as any[]).reduce((a, r) => {
       if (r.status_bayar === "lunas") return a;
       return a + Math.max(0, Number(r.upah ?? 0) - Number(r.terbayar ?? 0));
     }, 0);
-    const biayaTotalBerjalan = totalKeluar + upahBelum + utangBelum;
+    const biayaTotalBerjalan = totalKeluar + upahBelum + utangBelum + biayaProdukTerpakai;
     const labaEstimasiBerjalan = totalOmzet - biayaTotalBerjalan;
     const kebutuhanTunai = Math.max(
       0,
@@ -642,6 +673,10 @@ Deno.serve(async (req) => {
       biaya_operasional: totalKeluar,
       upah_belum: upahBelum,
       utang_belum: utangBelum,
+      utang_pembelian: utangPembelian,
+      total_beli_produk: totalBeli,
+      biaya_produk_terpakai: biayaProdukTerpakai,
+      nilai_stok_estimasi: nilaiStokEstimasi,
       biaya_total: biayaTotalBerjalan,
       laba_estimasi: labaEstimasiBerjalan,
       roi_persen:
