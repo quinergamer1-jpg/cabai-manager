@@ -92,6 +92,9 @@ export function FormAktivitasLahanModal({
   const [cariProduk, setCariProduk] = useState("");
   const [herbiId, setHerbiId] = useState("");
   const [herbiDosis, setHerbiDosis] = useState("");
+  const [campuran, setCampuran] = useState<
+    Array<{ produkId: string; nama: string; satuan: string; dosis: number }>
+  >([]);
   const [saving, setSaving] = useState(false);
 
   const label = LABEL_JENIS[jenis];
@@ -113,14 +116,16 @@ export function FormAktivitasLahanModal({
   const perluVarietas = jenis === "penanaman";
   const tampilJumlahOpsional = jenis === "pascapanen";
   const bisaHerbisida = jenis === "pembersihan";
-  const pakaiHerbisida = bisaHerbisida && herbiId !== "";
 
   const produkTerfilter = useMemo(() => {
     const q = cariProduk.trim().toLowerCase();
-    const list = produkList.filter((p) => p.jenis === "semprot" || p.jenis === "lain");
+    const terpakai = new Set(campuran.map((c) => c.produkId));
+    const list = produkList.filter(
+      (p) => (p.jenis === "semprot" || p.jenis === "lain") && !terpakai.has(p.id),
+    );
     if (!q) return list;
     return list.filter((p) => p.nama.toLowerCase().includes(q));
-  }, [produkList, cariProduk]);
+  }, [produkList, cariProduk, campuran]);
 
   const pekerjaTerfilter = useMemo(() => {
     const q = cariPekerja.trim().toLowerCase();
@@ -132,6 +137,25 @@ export function FormAktivitasLahanModal({
     setPekerjaIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     );
+  }
+
+  function tambahCampuran() {
+    const p = produkList.find((x) => x.id === herbiId);
+    const d = Number(herbiDosis.replace(",", "."));
+    if (!p) {
+      Alert.alert("Validasi", "Pilih produk herbisida terlebih dahulu.");
+      return;
+    }
+    if (!Number.isFinite(d) || d <= 0) {
+      Alert.alert("Validasi", "Isi dosis per liter (> 0).");
+      return;
+    }
+    setCampuran((prev) => [
+      ...prev,
+      { produkId: p.id, nama: p.nama, satuan: p.satuan_default, dosis: d },
+    ]);
+    setHerbiId("");
+    setHerbiDosis("");
   }
 
   async function simpan() {
@@ -152,30 +176,25 @@ export function FormAktivitasLahanModal({
     }
     const jml = jumlah.trim() ? Number(jumlah.replace(/\D/g, "")) : 0;
     const volAir = volumeAir.trim() ? Number(volumeAir.replace(/\D/g, "")) : null;
-    const herbi = pakaiHerbisida ? produkList.find((p) => p.id === herbiId) ?? null : null;
-    const herbiDosisNum = herbiDosis.trim() ? Number(herbiDosis.replace(",", ".")) : 0;
-    let jumlahHabisHerbi = 0;
-    if (pakaiHerbisida) {
-      if (!herbi) {
-        Alert.alert("Validasi", "Produk herbisida tidak ditemukan.");
-        return;
-      }
-      if (!Number.isFinite(herbiDosisNum) || herbiDosisNum <= 0) {
-        Alert.alert("Validasi", "Dosis herbisida per liter wajib diisi (> 0).");
-        return;
-      }
+    if (bisaHerbisida && (herbiId || herbiDosis.trim()) && campuran.length === 0) {
+      Alert.alert("Validasi", "Produk herbisida belum masuk campuran — tekan '+ Campuran' atau kosongkan pilihan.");
+      return;
+    }
+    if (campuran.length > 0) {
       if (volAir == null || volAir <= 0) {
-        Alert.alert("Validasi", "Volume larutan (liter) wajib diisi untuk herbisida.");
+        Alert.alert("Validasi", "Volume larutan (liter) wajib diisi untuk campuran herbisida.");
         return;
       }
-      jumlahHabisHerbi = Number((volAir * herbiDosisNum).toFixed(3));
-      const stok = stokMap[herbi.id] ?? 0;
-      if (jumlahHabisHerbi > stok) {
-        Alert.alert(
-          "Stok Kurang",
-          `${herbi.nama}: butuh ${jumlahHabisHerbi} ${herbi.satuan_default}, sisa stok hanya ${stok} ${herbi.satuan_default}.`,
-        );
-        return;
+      for (const c of campuran) {
+        const jh = Number((volAir * c.dosis).toFixed(3));
+        const stok = stokMap[c.produkId] ?? 0;
+        if (jh > stok) {
+          Alert.alert(
+            "Stok Kurang",
+            `${c.nama}: butuh ${jh} ${c.satuan}, sisa stok hanya ${stok} ${c.satuan}.`,
+          );
+          return;
+        }
       }
     }
     if (perluJumlah && jml <= 0) {
@@ -193,32 +212,59 @@ export function FormAktivitasLahanModal({
       const petakNama = petakId
         ? petakList.find((p) => p.id === petakId)?.nama ?? "-"
         : "Semua Petak";
-      const catatanParts = [
-        keterangan.trim(),
-        perluVarietas && varietas.trim() ? `Varietas: ${varietas.trim()}` : "",
-        perluJumlah || tampilJumlahOpsional ? `Jumlah: ${jml}` : "",
-        herbi
-          ? `Herbisida: ${herbi.nama} ${herbiDosisNum} per L × ${volAir}L = ${jumlahHabisHerbi} ${herbi.satuan_default}`
-          : "",
-      ].filter(Boolean);
+      const catatanDasar =
+        [
+          keterangan.trim(),
+          perluVarietas && varietas.trim() ? `Varietas: ${varietas.trim()}` : "",
+          perluJumlah || tampilJumlahOpsional ? `Jumlah: ${jml}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ") || null;
 
-      const { error: errApp } = await supabase.from("aplikasi").insert({
-        id: makeUuid(),
+      const baseRow = {
         siklus_id: siklusId,
         tanggal,
         jenis,
         petak_id: petakId,
-        produk_id: herbi?.id ?? null,
-        dosis: herbi ? herbiDosisNum : null,
-        satuan_dosis: herbi ? "per L" : null,
         waktu: waktu.trim() ? `${waktu.trim()}:00` : null,
         pekerja_ids: pekerjaIds,
         volume_air_liter: perluVolume ? volAir : null,
-        jumlah_habis: herbi ? jumlahHabisHerbi : perluJumlah || tampilJumlahOpsional ? jml : 0,
         cuaca: cuaca,
-        catatan: catatanParts.join(" · ") || null,
         created_by: penggunaId,
-      });
+      };
+      type AppRow = typeof baseRow & {
+        id: string;
+        produk_id: string | null;
+        dosis: number | null;
+        satuan_dosis: string | null;
+        jumlah_habis: number;
+        catatan: string | null;
+      };
+      const appRows: AppRow[] =
+        campuran.length > 0
+          ? campuran.map((c) => ({
+              ...baseRow,
+              id: makeUuid(),
+              produk_id: c.produkId,
+              dosis: c.dosis,
+              satuan_dosis: "per L",
+              jumlah_habis: Number(((volAir ?? 0) * c.dosis).toFixed(3)),
+              catatan:
+                [catatanDasar, `Herbisida: ${c.nama} ${c.dosis}/L`].filter(Boolean).join(" · ") ||
+                null,
+            }))
+          : [
+              {
+                ...baseRow,
+                id: makeUuid(),
+                produk_id: null,
+                dosis: null,
+                satuan_dosis: null,
+                jumlah_habis: perluJumlah || tampilJumlahOpsional ? jml : 0,
+                catatan: catatanDasar,
+              },
+            ];
+      const { error: errApp } = await supabase.from("aplikasi").insert(appRows);
       if (errApp) throw errApp;
 
       // Absensi per pekerja — upah masuk kewajiban (status belum), dibayar via alur upah biasa
@@ -254,6 +300,7 @@ export function FormAktivitasLahanModal({
       setCariProduk("");
       setHerbiId("");
       setHerbiDosis("");
+      setCampuran([]);
       onClose();
       await onSaved();
     } catch (e) {
@@ -347,7 +394,7 @@ export function FormAktivitasLahanModal({
             ) : null}
             {bisaHerbisida ? (
               <>
-                <Text style={styles.label}>Produk herbisida (opsional)</Text>
+                <Text style={styles.label}>Produk herbisida (opsional, bisa campuran)</Text>
                 {produkList.length > 4 ? (
                   <TextInput
                     style={styles.input}
@@ -371,25 +418,62 @@ export function FormAktivitasLahanModal({
                     ))}
                     {produkTerfilter.length === 0 ? (
                       <Text style={styles.muted}>
-                        Tidak ada produk semprot/lain — daftarkan dulu di menu Beli.
+                        {campuran.length > 0
+                          ? "Semua produk sudah masuk campuran."
+                          : "Tidak ada produk semprot/lain — daftarkan dulu di menu Beli."}
                       </Text>
                     ) : null}
                   </View>
                 </ScrollView>
-                {pakaiHerbisida ? (
-                  <>
+                {herbiId ? (
+                  <View style={{ marginTop: 8 }}>
                     <Text style={styles.label}>
-                      Dosis per liter — sisa stok: {stokMap[herbiId] ?? 0}{" "}
+                      Dosis per liter — sisa stok:{" "}
+                      {stokMap[herbiId] ?? 0}{" "}
                       {produkList.find((p) => p.id === herbiId)?.satuan_default ?? ""}
                     </Text>
-                    <TextInput
-                      style={styles.input}
-                      value={herbiDosis}
-                      onChangeText={setHerbiDosis}
-                      placeholder="Contoh: 2 (ml atau gr per liter)"
-                      keyboardType="decimal-pad"
-                    />
-                  </>
+                    <View style={{ flexDirection: "row", gap: 8 }}>
+                      <TextInput
+                        style={[styles.input, { flex: 1 }]}
+                        value={herbiDosis}
+                        onChangeText={setHerbiDosis}
+                        placeholder="Contoh: 2 (ml atau gr per liter)"
+                        keyboardType="decimal-pad"
+                      />
+                      <TouchableOpacity style={styles.primaryBtn} onPress={tambahCampuran}>
+                        <Text style={styles.primaryBtnText}>+ Campuran</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : null}
+                {campuran.length > 0 ? (
+                  <View style={{ marginTop: 8 }}>
+                    <Text style={styles.label}>Campuran herbisida:</Text>
+                    {campuran.map((c, i) => (
+                      <View
+                        key={c.produkId}
+                        style={{
+                          flexDirection: "row",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          paddingVertical: 4,
+                        }}
+                      >
+                        <Text style={{ fontSize: 13, color: "#333" }}>
+                          {c.nama} — {c.dosis}/{c.satuan} per L
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() =>
+                            setCampuran((prev) => prev.filter((_, idx) => idx !== i))
+                          }
+                        >
+                          <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 13 }}>
+                            Hapus
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    ))}
+                  </View>
                 ) : null}
               </>
             ) : null}
