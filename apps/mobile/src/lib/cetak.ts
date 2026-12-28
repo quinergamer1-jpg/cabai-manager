@@ -907,3 +907,102 @@ export function cetakLaporanArusKasAkun(params: {
   `;
   bukaPrintHtml("Laporan Arus Kas per Akun", html);
 }
+
+export function cetakLaporanKesehatan(params: {
+  siklusNama: string;
+  dari: string;
+  sampai: string;
+  baris: {
+    tanggal: string;
+    petak: string;
+    jenis: string;
+    tingkat: string;
+    jumlah_mati: number | null;
+    tindakan: string;
+  }[];
+  perPetak: { petak: string; totalMati: number; pengamatan: number }[];
+}) {
+  const rows = params.baris
+    .map(
+      (b) =>
+        `<tr>
+          <td>${b.tanggal}</td><td>${b.petak}</td><td>${b.jenis}</td>
+          <td>${b.tingkat || "-"}</td>
+          <td style="text-align:right">${b.jumlah_mati != null ? b.jumlah_mati : "-"}</td>
+          <td>${b.tindakan || "-"}</td>
+        </tr>`,
+    )
+    .join("");
+  const rowsPetak = params.perPetak
+    .map(
+      (p) =>
+        `<tr><td>${p.petak}</td><td style="text-align:right">${p.pengamatan}</td><td style="text-align:right">${p.totalMati}</td></tr>`,
+    )
+    .join("");
+  const totalMati = params.baris.reduce((a, b) => a + (b.jumlah_mati ?? 0), 0);
+  const html = `
+    ${kepalaLaporan("LAPORAN KESEHATAN & MORTALITAS LAHAN", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
+    <p>Total kematian tercatat: <strong>${totalMati} tanaman</strong> dari ${params.baris.length} pengamatan.</p>
+    <h3 style="text-align:left;font-size:14px">Rincian pengamatan</h3>
+    <table>
+      <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Tingkat</th><th>Mati</th><th>Tindakan</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='6'>Tidak ada pengamatan pada periode ini.</td></tr>"}</tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Rekap per petak</h3>
+    <table>
+      <thead><tr><th>Petak</th><th>Jumlah Pengamatan</th><th>Total Mati</th></tr></thead>
+      <tbody>${rowsPetak || "<tr><td colspan='3'>-</td></tr>"}</tbody>
+    </table>
+    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Laporan Kesehatan Lahan", html);
+}
+
+export function cetakLaporanProyeksi(params: {
+  siklusNama: string;
+  sampai: string;
+  modalProyek: number;
+  asetNilai: number;
+  danaTerkumpul: number;
+  persenTerkumpul: string;
+  omzet: number;
+  kgPanen: number;
+  biayaOperasional: number;
+  upahBelum: number;
+  utangBelum: number;
+  biayaTotal: number;
+  labaEstimasi: number;
+  roiPersen: string;
+  totalTanaman: number;
+  biayaPerTanaman: number;
+}) {
+  const html = `
+    ${kepalaLaporan("RINGKASAN PROYEK BERJALAN (ESTIMASI)", `${params.siklusNama} · per ${params.sampai}`)}
+    <p style="font-size:12px;color:#666">Angka di bawah adalah <strong>estimasi berjalan</strong> — posisi final dihitung ulang di rekap periode & penutupan siklus.</p>
+    <h3 style="text-align:left;font-size:14px">Pendanaan</h3>
+    <table>
+      <tbody>
+        <tr><td>Kebutuhan modal proyek (estimasi)</td><td style="text-align:right">${formatRupiah(params.modalProyek)}</td></tr>
+        <tr><td>Aset non-tunai pengelola</td><td style="text-align:right">${formatRupiah(params.asetNilai)}</td></tr>
+        <tr><td><strong>Dana tunai terkumpul dari investor</strong></td><td style="text-align:right"><strong>${formatRupiah(params.danaTerkumpul)}</strong> (${params.persenTerkumpul})</td></tr>
+      </tbody>
+    </table>
+    <h3 style="text-align:left;font-size:14px">Kinerja sampai tanggal ini</h3>
+    <table>
+      <tbody>
+        <tr><td>Omzet panen (petikan)</td><td style="text-align:right">${formatRupiah(params.omzet)} (${params.kgPanen} kg)</td></tr>
+        <tr><td>Biaya operasional tercatat (pengeluaran)</td><td style="text-align:right">${formatRupiah(params.biayaOperasional)}</td></tr>
+        <tr><td>Upah belum dibayar (kewajiban)</td><td style="text-align:right">${formatRupiah(params.upahBelum)}</td></tr>
+        <tr><td>Utang belum lunas (kewajiban)</td><td style="text-align:right">${formatRupiah(params.utangBelum)}</td></tr>
+        <tr><td><strong>Total biaya berjalan</strong></td><td style="text-align:right"><strong>${formatRupiah(params.biayaTotal)}</strong></td></tr>
+        <tr><td><strong>Estimasi laba kotor</strong> (omzet − biaya)</td><td style="text-align:right"><strong>${formatRupiah(params.labaEstimasi)}</strong></td></tr>
+        <tr><td>ROI sementara (laba ÷ modal proyek)</td><td style="text-align:right">${params.roiPersen}</td></tr>
+        <tr><td>Biaya per tanaman (${params.totalTanaman || 0} tanaman)</td><td style="text-align:right">${formatRupiah(params.biayaPerTanaman)}</td></tr>
+      </tbody>
+    </table>
+    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
+    <div class="ttd-box">Saksi Investor,<div class="ttd-space"></div>( ............................ )</div></div>
+  `;
+  bukaPrintHtml("Ringkasan Proyek Berjalan", html);
+}

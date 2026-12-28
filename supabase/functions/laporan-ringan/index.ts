@@ -74,6 +74,8 @@ Deno.serve(async (req: Request) => {
       utang: "Utang & Piutang",
       biaya: "Biaya per Aktivitas",
       kas: "Arus Kas per Akun",
+      kesehatan: "Kesehatan & Mortalitas Lahan",
+      proyeksi: "Proyeksi Siklus (Estimasi)",
     };
     if (!judulJenis[jenis]) {
       return new Response(JSON.stringify({ ok: false, error: "Jenis laporan tidak dikenal" }), {
@@ -159,7 +161,7 @@ Deno.serve(async (req: Request) => {
       if (setoran.length > 10) baris.push(`…dan ${setoran.length - 10} lainnya`);
     } else if (jenis === "utang") {
       const [{ data: piu }, { data: piuPel }, { data: ut }, { data: utPel }] = await Promise.all([
-        supabase.from("penjualan_piutang").select("id, pembeli, jumlah, jatuh_tempo, status, created_at"),
+        supabase.from("penjualan_piutang").select("id, pembeli, jumlah, jatuh_tempo, status, created_at").or(`siklus_id.is.null,siklus_id.eq.${siklusId}`),
         supabase.from("penjualan_piutang_pelunasan").select("piutang_id, jumlah").is("deleted_at", null),
         supabase.from("utang").select("id, tanggal, pihak, jenis, barang_jasa, jumlah, status").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
         supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", siklusId).is("deleted_at", null),
@@ -245,6 +247,51 @@ Deno.serve(async (req: Request) => {
         baris.push(`• ${a.nama} (${a.jenis}): saldo awal ${formatRp(Number(a.saldo_awal))} · +${formatRp(masuk)} / -${formatRp(keluar)} → ${formatRp(Number(a.saldo_awal) + masuk - keluar)}`);
       }
       baris.push("", "_Rincian mutasi per akun ada di PDF._");
+    } else if (jenis === "kesehatan") {
+      const [{ data: petak }, { data: obs }] = await Promise.all([
+        supabase.from("petak").select("id, nama").eq("siklus_id", siklusId),
+        supabase.from("pengamatan").select("tanggal, petak_id, jenis, tingkat, jumlah_mati, tindakan").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+      ]);
+      const pMap = new Map((petak ?? []).map((p: any) => [p.id, p.nama]));
+      const totalMati = (obs ?? []).reduce((a, o: any) => a + Number(o.jumlah_mati ?? 0), 0);
+      baris.push(`${obs?.length ?? 0} pengamatan · total kematian ${totalMati} tanaman`);
+      const perPetak = new Map<string, number>();
+      for (const o of obs ?? []) {
+        const n = o.petak_id ? pMap.get(o.petak_id) ?? "-" : "Umum";
+        perPetak.set(n, (perPetak.get(n) ?? 0) + Number(o.jumlah_mati ?? 0));
+      }
+      for (const [n, v] of [...perPetak.entries()].sort((a, b) => b[1] - a[1])) {
+        baris.push(`• ${n}: ${v} mati`);
+      }
+      baris.push("", "*15 pengamatan terakhir:*" );
+      for (const o of (obs ?? []).slice(-15).reverse()) {
+        baris.push(`• ${o.tanggal} ${o.petak_id ? pMap.get(o.petak_id) ?? "" : "Umum"} — ${o.jenis}${o.tingkat ? ` (${o.tingkat})` : ""}${o.jumlah_mati ? ` · ${o.jumlah_mati} mati` : ""}${o.tindakan ? ` · ${o.tindakan}` : ""}`);
+      }
+    } else if (jenis === "proyeksi") {
+      const { data: s } = await supabase.from("siklus").select("kebutuhan_modal, aset_nilai, persen_minimum_dana").eq("id", siklusId).maybeSingle();
+      const { data: invs } = await supabase.from("investor").select("id").eq("siklus_id", siklusId).is("deleted_at", null);
+      const invIds = (invs ?? []).map((i: any) => i.id);
+      const [{ data: petik }, { data: keluar }, { data: setoran }, { data: petak }] = await Promise.all([
+        supabase.from("petikan").select("kg, omzet").eq("siklus_id", siklusId).lte("tanggal", sampai),
+        supabase.from("pengeluaran").select("total").eq("siklus_id", siklusId).lte("tanggal", sampai),
+        invIds.length
+          ? supabase.from("setoran").select("jumlah").in("investor_id", invIds)
+          : Promise.resolve({ data: [] as any[] }),
+        supabase.from("petak").select("jumlah_tanaman").eq("siklus_id", siklusId),
+      ]);
+      const omzet = (petik ?? []).reduce((a, r: any) => a + Number(r.omzet), 0);
+      const kg = (petik ?? []).reduce((a, r: any) => a + Number(r.kg), 0);
+      const biayaOp = (keluar ?? []).reduce((a, r: any) => a + Number(r.total), 0);
+      const dana = (setoran ?? []).reduce((a, r: any) => a + Number(r.jumlah), 0);
+      const totalTanaman = (petak ?? []).reduce((a, r: any) => a + (r.jumlah_tanaman != null ? Number(r.jumlah_tanaman) : 0), 0);
+      const modalProyek = Number(s?.kebutuhan_modal ?? 0);
+      baris.push(`_Estimasi berjalan per ${sampai} — posisi final di rekap & penutupan._`, "");
+      baris.push(`Dana terkumpul: ${formatRp(dana)} dari kebutuhan ${formatRp(modalProyek)}`);
+      baris.push(`Omzet panen: ${formatRp(omzet)} (${kg} kg)`);
+      baris.push(`Biaya operasional tercatat: ${formatRp(biayaOp)}`);
+      baris.push(`Estimasi laba kotor (omzet − biaya op): ${formatRp(omzet - biayaOp)}`);
+      if (totalTanaman > 0) baris.push(`Biaya per tanaman (per ${totalTanaman} tanaman): ${formatRp(Math.round(biayaOp / totalTanaman))}`);
+      baris.push("", "_Upah belum & utang belum diperhitungkan di rekap — lihat PDF untuk rincian lengkap._");
     }
 
     const pesan = baris.join("\n");

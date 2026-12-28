@@ -8,20 +8,33 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
+import { formatPersenBps, formatRupiah } from "../lib/format";
 import { getErrMsg, todayIso } from "../lib/utils";
 import {
   cetakLaporanAktivitas,
   cetakLaporanArusKasAkun,
   cetakLaporanBiayaAktivitas,
+  cetakLaporanKesehatan,
   cetakLaporanModal,
   cetakLaporanPanen,
+  cetakLaporanProyeksi,
   cetakLaporanStokPembelian,
   cetakLaporanUtangPiutang,
 } from "../lib/cetak";
 
-type JenisLaporan = "aktivitas" | "panen" | "stok" | "modal" | "utang" | "biaya" | "kas";
+type JenisLaporan =
+  | "aktivitas"
+  | "panen"
+  | "stok"
+  | "modal"
+  | "utang"
+  | "biaya"
+  | "kas"
+  | "kesehatan"
+  | "proyeksi";
 
 const JENIS_LABEL: Record<JenisLaporan, string> = {
   aktivitas: "Aktivitas",
@@ -31,11 +44,17 @@ const JENIS_LABEL: Record<JenisLaporan, string> = {
   utang: "Utang & Piutang",
   biaya: "Biaya per Aktivitas",
   kas: "Arus Kas per Akun",
+  kesehatan: "Kesehatan Lahan",
+  proyeksi: "Proyeksi Siklus",
 };
 
 interface SiklusRingkas {
   id: string;
   nama: string;
+  kebutuhan_modal: number;
+  aset_nilai: number;
+  batas_status_dana: string;
+  persen_minimum_dana: number;
 }
 
 export default function LaporanScreen({ onBack }: { onBack: () => void }) {
@@ -48,7 +67,9 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<SiklusRingkas>("id, nama");
+      const aktif = await fetchSiklusAktif<SiklusRingkas>(
+        "id, nama, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana",
+      );
       setSiklus(aktif ?? null);
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal memuat siklus."));
@@ -211,7 +232,8 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
           await Promise.all([
             supabase
               .from("penjualan_piutang")
-              .select("id, pembeli, jumlah, jatuh_tempo, status, created_at"),
+              .select("id, pembeli, jumlah, jatuh_tempo, status, created_at")
+              .or(`siklus_id.is.null,siklus_id.eq.${siklus.id}`),
             supabase
               .from("penjualan_piutang_pelunasan")
               .select("piutang_id, jumlah")
@@ -367,6 +389,132 @@ export default function LaporanScreen({ onBack }: { onBack: () => void }) {
               mutasi,
             };
           }),
+        });
+      } else if (jenis === "kesehatan") {
+        const [petakMap, { data: obs }] = await Promise.all([
+          namaPetakMap(),
+          supabase
+            .from("pengamatan")
+            .select("tanggal, petak_id, jenis, tingkat, jumlah_mati, tindakan")
+            .eq("siklus_id", siklus.id)
+            .gte("tanggal", dari)
+            .lte("tanggal", sampai)
+            .order("tanggal", { ascending: true }),
+        ]);
+        const perPetak = new Map<string, { totalMati: number; pengamatan: number }>();
+        for (const o of obs ?? []) {
+          const nama = o.petak_id ? petakMap.get(o.petak_id) ?? "-" : "Umum";
+          const cur = perPetak.get(nama) ?? { totalMati: 0, pengamatan: 0 };
+          cur.totalMati += Number(o.jumlah_mati ?? 0);
+          cur.pengamatan += 1;
+          perPetak.set(nama, cur);
+        }
+        cetakLaporanKesehatan({
+          siklusNama: siklus.nama,
+          dari,
+          sampai,
+          baris: (obs ?? []).map((o: any) => ({
+            tanggal: o.tanggal,
+            petak: o.petak_id ? petakMap.get(o.petak_id) ?? "-" : "Umum",
+            jenis: o.jenis,
+            tingkat: o.tingkat ?? "",
+            jumlah_mati: o.jumlah_mati != null ? Number(o.jumlah_mati) : null,
+            tindakan: o.tindakan ?? "",
+          })),
+          perPetak: [...perPetak.entries()]
+            .map(([petak, v]) => ({ petak, ...v }))
+            .sort((a, b) => b.totalMati - a.totalMati),
+        });
+      } else if (jenis === "proyeksi") {
+        const invIds = await (async () => {
+          const { data: invs } = await supabase
+            .from("investor")
+            .select("id")
+            .eq("siklus_id", siklus.id)
+            .is("deleted_at", null);
+          return (invs ?? []).map((i: any) => i.id);
+        })();
+        const pekerjaIds = await (async () => {
+          const { data: p } = await supabase
+            .from("pekerja")
+            .select("id")
+            .eq("siklus_id", siklus.id)
+            .is("deleted_at", null);
+          return (p ?? []).map((x: any) => x.id);
+        })();
+        const [petik, keluar, upahBelum, ut, utPel, petakRows, setoranRows] = await Promise.all([
+          supabase
+            .from("petikan")
+            .select("kg, omzet")
+            .eq("siklus_id", siklus.id)
+            .lte("tanggal", sampai),
+          supabase
+            .from("pengeluaran")
+            .select("total")
+            .eq("siklus_id", siklus.id)
+            .lte("tanggal", sampai),
+          pekerjaIds.length
+            ? supabase
+                .from("absensi")
+                .select("upah")
+                .in("pekerja_id", pekerjaIds)
+                .lte("tanggal", sampai)
+                .eq("status_bayar", "belum")
+            : Promise.resolve({ data: [] as any[] }),
+          supabase
+            .from("utang")
+            .select("id, jumlah")
+            .eq("siklus_id", siklus.id)
+            .eq("status", "belum_lunas")
+            .is("deleted_at", null),
+          supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", siklus.id).is("deleted_at", null),
+          supabase.from("petak").select("jumlah_tanaman").eq("siklus_id", siklus.id),
+          invIds.length
+            ? supabase.from("setoran").select("jumlah").in("investor_id", invIds)
+            : Promise.resolve({ data: [] as any[] }),
+        ]);
+        const pelUt = new Map<string, number>();
+        for (const p of utPel.data ?? []) {
+          pelUt.set(p.utang_id, (pelUt.get(p.utang_id) ?? 0) + Number(p.jumlah));
+        }
+        const utangBelum = (ut.data ?? []).reduce(
+          (a, u: any) => a + Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0)),
+          0,
+        );
+        const omzet = (petik.data ?? []).reduce((a, p: any) => a + Number(p.omzet), 0);
+        const kgPanen = (petik.data ?? []).reduce((a, p: any) => a + Number(p.kg), 0);
+        const biayaOp = (keluar.data ?? []).reduce((a, k: any) => a + Number(k.total), 0);
+        const upahBelumTotal = (upahBelum.data ?? []).reduce((a, u: any) => a + Number(u.upah), 0);
+        const biayaTotal = biayaOp + upahBelumTotal + utangBelum;
+        const labaEstimasi = omzet - biayaTotal;
+        const danaTerkumpul = (setoranRows.data ?? []).reduce((a, s: any) => a + Number(s.jumlah), 0);
+        const kebutuhanTunai = hitungKebutuhanTunai(siklus.kebutuhan_modal, siklus.aset_nilai);
+        const statusDana = cekStatusDana(
+          kebutuhanTunai,
+          danaTerkumpul,
+          Number(siklus.persen_minimum_dana),
+        );
+        const totalTanaman = (petakRows.data ?? []).reduce(
+          (a, p: any) => a + (p.jumlah_tanaman != null ? Number(p.jumlah_tanaman) : 0),
+          0,
+        );
+        cetakLaporanProyeksi({
+          siklusNama: siklus.nama,
+          sampai,
+          modalProyek: siklus.kebutuhan_modal,
+          asetNilai: siklus.aset_nilai,
+          danaTerkumpul,
+          persenTerkumpul: formatPersenBps(statusDana.persenTerkumpulBps),
+          omzet,
+          kgPanen,
+          biayaOperasional: biayaOp,
+          upahBelum: upahBelumTotal,
+          utangBelum,
+          biayaTotal,
+          labaEstimasi,
+          roiPersen: siklus.kebutuhan_modal > 0 ? `${((labaEstimasi / siklus.kebutuhan_modal) * 100).toFixed(1)}%` : "-",
+          totalTanaman,
+          biayaPerTanaman: totalTanaman > 0 ? Math.round(biayaTotal / totalTanaman) : 0,
         });
       } else {
         // modal: setoran tidak punya siklus_id — lewat investor

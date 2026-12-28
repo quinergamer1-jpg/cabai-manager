@@ -88,6 +88,9 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
   const [siklus, setSiklus] = useState<SiklusRow | null>(null);
   const [investors, setInvestors] = useState<InvestorRow[]>([]);
   const [setoran, setSetoran] = useState<SetoranRow[]>([]);
+  const [pembayaranInvestor, setPembayaranInvestor] = useState<
+    { investor_id: string; jenis: string; jumlah: number }[]
+  >([]);
 
   // Form buat siklus baru (fleksibel untuk lahan/siklus mana pun)
   const [showSiklusModal, setShowSiklusModal] = useState(false);
@@ -158,6 +161,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       if (!aktif) {
         setInvestors([]);
         setSetoran([]);
+        setPembayaranInvestor([]);
         return;
       }
 
@@ -181,8 +185,16 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
 
         if (errSet) throw errSet;
         setSetoran(setList ?? []);
+        const { data: bayarList } = await supabase
+          .from("pembayaran_investor")
+          .select("investor_id, jenis, jumlah")
+          .in("investor_id", ids)
+          .eq("siklus_id", aktif.id)
+          .is("deleted_at", null);
+        setPembayaranInvestor(bayarList ?? []);
       } else {
         setSetoran([]);
+        setPembayaranInvestor([]);
       }
     } catch (e) {
       setError(getErrMsg(e, "Gagal memuat data modal."));
@@ -722,6 +734,26 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               <Text style={styles.muted}>
                 Porsi: {formatPersenBps(porsi.porsiBps)} ({porsi.sementara ? "sementara" : "final"})
               </Text>
+              {(() => {
+                const bayarInv = pembayaranInvestor.filter((b) => b.investor_id === inv.id);
+                const modalKembali = bayarInv
+                  .filter((b) => b.jenis === "modal")
+                  .reduce((a, b) => a + Number(b.jumlah), 0);
+                const labaDiterima = bayarInv
+                  .filter((b) => b.jenis === "laba")
+                  .reduce((a, b) => a + Number(b.jumlah), 0);
+                if (bayarInv.length === 0) return null;
+                return (
+                  <>
+                    <Text style={styles.muted}>
+                      Modal kembali diterima: {formatRupiah(modalKembali)}
+                    </Text>
+                    <Text style={styles.muted}>
+                      Laba diterima: {formatRupiah(labaDiterima)}
+                    </Text>
+                  </>
+                );
+              })()}
               <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
                 Ketuk untuk lihat detail setoran →
               </Text>
