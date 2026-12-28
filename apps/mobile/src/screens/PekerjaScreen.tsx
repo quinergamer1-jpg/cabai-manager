@@ -290,6 +290,27 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     }
   }
 
+  async function kirimLaporanTelegram() {
+    if (!siklusId) return;
+    const { dari, sampai } = rentangTanggal(lapRentang);
+    try {
+      const { data, error } = await supabase.functions.invoke("laporan-pekerja", {
+        body: {
+          siklus_id: siklusId,
+          pekerja_id: lapPekerjaId === "semua" ? undefined : lapPekerjaId,
+          dari,
+          sampai,
+        },
+      });
+      if (error) throw error;
+      if (data?.ok === false) throw new Error(data?.error ?? "Gagal");
+      Alert.alert("Terkirim", `Laporan dikirim ke ${data?.terkirim ?? 0} chat Telegram pengelola.`);
+      setShowLaporanModal(false);
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal mengirim laporan ke Telegram."));
+    }
+  }
+
   const pekerjaMap = new Map(pekerjaList.map((p) => [p.id, p.nama ?? "Pekerja"]));
 
   // Total upah belum dibayar per pekerja (dari absensi)
@@ -541,6 +562,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 onPress={() => setShowLaporanModal(false)}
               >
                 <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, styles.flexBtn]}
+                onPress={kirimLaporanTelegram}
+              >
+                <Text style={styles.secondaryBtnText}>Telegram</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
