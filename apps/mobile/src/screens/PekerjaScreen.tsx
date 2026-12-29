@@ -14,7 +14,7 @@ import {
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
-import { getErrMsg, waLink } from "../lib/utils";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { cetakLaporanPekerja } from "../lib/cetak";
 
@@ -80,9 +80,20 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
 
   // Koreksi upah per baris absensi
   const [editAbsTarget, setEditAbsTarget] = useState<AbsensiRow | null>(null);
+  const [editAbsTglStr, setEditAbsTglStr] = useState("");
   const [editAbsUpahStr, setEditAbsUpahStr] = useState("");
   const [editAbsHariStr, setEditAbsHariStr] = useState("");
   const [editAbsKegiatan, setEditAbsKegiatan] = useState("");
+
+  // Absensi massal mingguan
+  const [showAbsensiModal, setShowAbsensiModal] = useState(false);
+  const [absTglMinggu, setAbsTglMinggu] = useState("");
+  const [absHariPilih, setAbsHariPilih] = useState<number[]>([]);
+  const [absPekerjaIds, setAbsPekerjaIds] = useState<string[]>([]);
+  const [absUpahMap, setAbsUpahMap] = useState<Record<string, string>>({});
+  const [absMetode, setAbsMetode] = useState<"hutang" | "tunai" | "transfer" | "cadangan">("hutang");
+  const [absKegiatan, setAbsKegiatan] = useState("Absensi mingguan");
+  const [absSaving, setAbsSaving] = useState(false);
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -297,6 +308,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
 
   function bukaKoreksiAbsensi(a: AbsensiRow) {
     setEditAbsTarget(a);
+    setEditAbsTglStr(a.tanggal);
     setEditAbsUpahStr(formatInputRibuan(String(a.upah)));
     setEditAbsHariStr(String(a.jumlah_hari));
     setEditAbsKegiatan(a.kegiatan ?? "");
@@ -306,18 +318,23 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     if (!editAbsTarget) return;
     const upah = Number(editAbsUpahStr.replace(/\D/g, "") || "0");
     const hari = Number(editAbsHariStr.replace(",", ".") || "0");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(editAbsTglStr) || Number.isNaN(Date.parse(editAbsTglStr))) {
+      Alert.alert("Validasi", "Format tanggal harus YYYY-MM-DD.");
+      return;
+    }
     if (upah < 0 || !Number.isFinite(hari) || hari <= 0) {
       Alert.alert("Validasi", "Upah & jumlah hari tidak valid.");
       return;
     }
     konfirmasiSimpan(
       "Koreksi Catatan Upah",
-      `Upah: ${formatRupiah(upah)} · Hari: ${hari} · Kegiatan: ${editAbsKegiatan.trim() || "-"}\nPerubahan tercatat di audit log.`,
+      `Tanggal: ${editAbsTglStr}\nUpah: ${formatRupiah(upah)} · Hari: ${hari} · Kegiatan: ${editAbsKegiatan.trim() || "-"}\nPerubahan tercatat di audit log.`,
       async () => {
         try {
           const { error } = await supabase
             .from("absensi")
             .update({
+              tanggal: editAbsTglStr,
               upah,
               jumlah_hari: hari,
               kegiatan: editAbsKegiatan.trim() || null,
@@ -332,6 +349,123 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         }
       },
       "Ya, Koreksi",
+    );
+  }
+
+  // ---------- Absensi massal mingguan ----------
+  const HARI_LABEL = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"];
+
+  function isoTambahHari(iso: string, n: number): string {
+    const d = new Date(`${iso}T00:00:00`);
+    d.setDate(d.getDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function seninMingguIni(): string {
+    const d = new Date();
+    const day = (d.getDay() + 6) % 7; // Senin=0
+    d.setDate(d.getDate() - day);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function bukaAbsensiMingguan() {
+    setAbsTglMinggu(seninMingguIni());
+    setAbsHariPilih([0, 1, 2, 3, 4]);
+    setAbsPekerjaIds([]);
+    setAbsUpahMap({});
+    setAbsMetode("hutang");
+    setAbsKegiatan("Absensi mingguan");
+    setShowAbsensiModal(true);
+  }
+
+  function toggleAbsHari(offset: number) {
+    setAbsHariPilih((prev) =>
+      prev.includes(offset) ? prev.filter((x) => x !== offset) : [...prev, offset].sort((a, b) => a - b),
+    );
+  }
+
+  function toggleAbsPekerja(pid: string) {
+    setAbsPekerjaIds((prev) =>
+      prev.includes(pid) ? prev.filter((x) => x !== pid) : [...prev, pid],
+    );
+  }
+
+  function upahAbsensiPerPekerja(pid: string): number {
+    const custom = absUpahMap[pid];
+    if (custom && custom.trim()) return Number(custom.replace(/\D/g, "") || "0");
+    return Number(pekerjaList.find((x) => x.id === pid)?.upah_default ?? 0);
+  }
+
+  async function simpanAbsensiMingguan() {
+    if (!siklusId) {
+      Alert.alert("Validasi", "Belum ada siklus aktif.");
+      return;
+    }
+    if (absPekerjaIds.length === 0) {
+      Alert.alert("Validasi", "Pilih minimal 1 pekerja.");
+      return;
+    }
+    if (absHariPilih.length === 0) {
+      Alert.alert("Validasi", "Pilih minimal 1 hari.");
+      return;
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(absTglMinggu) || Number.isNaN(Date.parse(absTglMinggu))) {
+      Alert.alert("Validasi", "Tanggal awal minggu harus format YYYY-MM-DD.");
+      return;
+    }
+    const kegiatan = absKegiatan.trim() || "Absensi mingguan";
+    const totalUpah = absPekerjaIds.reduce((s, pid) => s + upahAbsensiPerPekerja(pid) * absHariPilih.length, 0);
+    const jmlBaris = absPekerjaIds.length * absHariPilih.length;
+
+    konfirmasiSimpan(
+      "Simpan Absensi Mingguan",
+      `${jmlBaris} baris absensi (${absPekerjaIds.length} pekerja × ${absHariPilih.length} hari)\nmulai ${absTglMinggu}\nKegiatan: ${kegiatan}\nTotal upah: ${formatRupiah(totalUpah)}${absMetode !== "hutang" ? `\nStatus: langsung dibayar (${absMetode})` : "\nStatus: belum dibayar (hutang)"}`,
+      async () => {
+        setAbsSaving(true);
+        try {
+          const penggunaId = await getPenggunaId();
+          const rows = absPekerjaIds.flatMap((pid) =>
+            absHariPilih.map((offset) => ({
+              id: makeUuid(),
+              siklus_id: siklusId,
+              pekerja_id: pid,
+              tanggal: isoTambahHari(absTglMinggu, offset),
+              jenis_kegiatan: "absensi",
+              kegiatan,
+              jumlah_hari: 1,
+              upah: upahAbsensiPerPekerja(pid),
+              status_bayar: absMetode === "hutang" ? "belum" : "lunas",
+              created_by: penggunaId,
+            })),
+          );
+          const { error } = await supabase.from("absensi").insert(rows);
+          if (error) throw error;
+
+          if (absMetode !== "hutang" && totalUpah > 0) {
+            const { error: errPg } = await supabase.from("pengeluaran").insert({
+              id: makeUuid(),
+              siklus_id: siklusId,
+              tanggal: todayIso(),
+              kategori: "tenaga_kerja",
+              barang_jasa: `Upah ${absPekerjaIds.length} org × ${absHariPilih.length} hari (${kegiatan})`,
+              kegiatan,
+              total: totalUpah,
+              sumber_dana: absMetode === "cadangan" ? "cadangan" : "kas",
+              status_anggaran: "dalam_pagu",
+              created_by: penggunaId,
+            });
+            if (errPg) throw errPg;
+          }
+
+          setShowAbsensiModal(false);
+          await muatData();
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan absensi."));
+        } finally {
+          setAbsSaving(false);
+        }
+      },
+      "Ya, Simpan",
     );
   }
 
@@ -507,6 +641,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               onPress={() => setShowLaporanModal(true)}
             >
               <Text style={styles.secondaryBtnText}>Laporan (PDF)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.secondaryBtn, styles.flexBtn]}
+              onPress={bukaAbsensiMingguan}
+            >
+              <Text style={styles.secondaryBtnText}>Absensi</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.secondaryBtn, styles.flexBtn]}
@@ -734,6 +874,137 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         </View>
       </Modal>
 
+      {/* Modal Absensi Mingguan */}
+      <Modal visible={showAbsensiModal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Absensi Mingguan</Text>
+            <Text style={styles.muted}>
+              Isi kehadiran massal: pilih pekerja, centang hari kerja, atur upah per orang.
+            </Text>
+
+            <Text style={styles.label}>Tanggal hari Senin minggu ini (YYYY-MM-DD)</Text>
+            <TextInput
+              style={styles.input}
+              value={absTglMinggu}
+              onChangeText={setAbsTglMinggu}
+              placeholder="2025-01-13"
+            />
+            <View style={styles.chipRow}>
+              {HARI_LABEL.map((h, i) => {
+                const tgl = isoTambahHari(absTglMinggu || todayIso(), i);
+                const aktif = absHariPilih.includes(i);
+                return (
+                  <TouchableOpacity
+                    key={i}
+                    style={[styles.chip, aktif && styles.chipActive]}
+                    onPress={() => toggleAbsHari(i)}
+                  >
+                    <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                      {h} {tgl.slice(8)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <Text style={styles.label}>Pekerja</Text>
+            <ScrollView style={{ maxHeight: 140 }} nestedScrollEnabled>
+              <View style={styles.chipRow}>
+                {pekerjaList.map((p) => (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={[styles.chip, absPekerjaIds.includes(p.id) && styles.chipActive]}
+                    onPress={() => toggleAbsPekerja(p.id)}
+                  >
+                    <Text style={[styles.chipText, absPekerjaIds.includes(p.id) && styles.chipTextActive]}>
+                      {p.nama}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+                {pekerjaList.length === 0 ? (
+                  <Text style={styles.muted}>Belum ada pekerja terdaftar.</Text>
+                ) : null}
+              </View>
+            </ScrollView>
+
+            {absPekerjaIds.length > 0 ? (
+              <>
+                <Text style={styles.label}>Upah per hari per pekerja (kosongkan = default)</Text>
+                {absPekerjaIds.map((pid) => {
+                  const p = pekerjaList.find((x) => x.id === pid);
+                  return (
+                    <View key={pid} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                      <Text style={{ flex: 1, fontSize: 13, color: "#333" }} numberOfLines={1}>
+                        {p?.nama ?? "Pekerja"} · {formatRupiah(Number(p?.upah_default ?? 0))}
+                      </Text>
+                      <TextInput
+                        style={[styles.input, { width: 130 }]}
+                        value={absUpahMap[pid] ?? ""}
+                        onChangeText={(t) => setAbsUpahMap((prev) => ({ ...prev, [pid]: formatInputRibuan(t) }))}
+                        placeholder={formatRupiah(Number(p?.upah_default ?? 0))}
+                        keyboardType="numeric"
+                      />
+                    </View>
+                  );
+                })}
+              </>
+            ) : null}
+
+            <Text style={styles.label}>Kegiatan</Text>
+            <TextInput
+              style={styles.input}
+              value={absKegiatan}
+              onChangeText={setAbsKegiatan}
+              placeholder="Contoh: Bertani kebun"
+            />
+
+            <Text style={styles.label}>Status upah</Text>
+            <View style={styles.chipRow}>
+              {(
+                [
+                  { key: "hutang", label: "Belum dibayar" },
+                  { key: "tunai", label: "Tunai" },
+                  { key: "transfer", label: "Transfer" },
+                  { key: "cadangan", label: "Cadangan" },
+                ] as const
+              ).map((m) => (
+                <TouchableOpacity
+                  key={m.key}
+                  style={[styles.chip, absMetode === m.key && styles.chipActive]}
+                  onPress={() => setAbsMetode(m.key)}
+                >
+                  <Text style={[styles.chipText, absMetode === m.key && styles.chipTextActive]}>
+                    {m.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {absMetode !== "hutang" ? (
+              <Text style={styles.muted}>
+                Langsung dibayar → otomatis tercatat sebagai pengeluaran {absMetode}.
+              </Text>
+            ) : null}
+
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowAbsensiModal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn, absSaving && { opacity: 0.6 }]}
+                onPress={simpanAbsensiMingguan}
+                disabled={absSaving}
+              >
+                <Text style={styles.primaryBtnText}>{absSaving ? "Menyimpan..." : "Simpan Absensi"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal Tambah Pekerja */}
       <Modal visible={showPekerjaModal} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
@@ -935,6 +1206,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
             <Text style={styles.muted}>
               {editAbsTarget?.tanggal} · {editAbsTarget?.kegiatan ?? "-"}
             </Text>
+            <Text style={styles.label}>Tanggal (YYYY-MM-DD)</Text>
+            <TextInput
+              style={styles.input}
+              value={editAbsTglStr}
+              onChangeText={setEditAbsTglStr}
+              placeholder="2025-01-15"
+            />
             <Text style={styles.label}>Jumlah hari</Text>
             <TextInput
               style={styles.input}
