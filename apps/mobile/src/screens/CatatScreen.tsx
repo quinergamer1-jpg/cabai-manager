@@ -164,6 +164,7 @@ export default function CatatScreen({
       satuan: string;
       harga_satuan: number;
       total: number;
+      nomor_nota: number | null;
       supplier: string | null;
       toko_id: string | null;
       produk: { nama: string } | null;
@@ -1682,7 +1683,7 @@ export default function CatatScreen({
     try {
       const { data, error } = await supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, supplier, toko_id, produk:produk_id(nama), toko:toko_id(nama)")
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, nomor_nota, supplier, toko_id, produk:produk_id(nama), toko:toko_id(nama)")
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: false })
         .limit(300);
@@ -1695,6 +1696,7 @@ export default function CatatScreen({
           satuan: String(r.satuan),
           harga_satuan: Number(r.harga_satuan),
           total: Number(r.total),
+          nomor_nota: (r.nomor_nota as number | null) ?? null,
           supplier: (r.supplier as string | null) ?? null,
           toko_id: (r.toko_id as string | null) ?? null,
           produk: Array.isArray(r.produk) ? ((r.produk[0] as { nama: string }) ?? null) : (r.produk as { nama: string } | null),
@@ -4235,6 +4237,7 @@ export default function CatatScreen({
                   .map((r) => (
                     <View key={r.id} style={styles.card}>
                       <Text style={styles.value}>
+                        {r.nomor_nota ? `Nota #${r.nomor_nota} · ` : ""}
                         {r.produk?.nama ?? "Produk"} — {r.tanggal}
                       </Text>
                       <Text style={styles.muted}>

@@ -76,6 +76,7 @@ export function FormBeliModal({
   const [jenisBaru, setJenisBaru] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
   const [unsurBaru, setUnsurBaru] = useState("");
   const [bahanBaru, setBahanBaru] = useState("");
+  const [produkBaruTerakhir, setProdukBaruTerakhir] = useState("");
 
   // Input item nota (terkunci sampai produk dipilih)
   const [jumlahKemasan, setJumlahKemasan] = useState("");
@@ -91,6 +92,7 @@ export function FormBeliModal({
 
   const [saving, setSaving] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [nomorNotaPreview, setNomorNotaPreview] = useState<number | null>(null);
   const [saldoCadangan, setSaldoCadangan] = useState<number | null>(null);
 
   // Saldo kas (akun jenis 'kas') untuk metode tunai
@@ -223,11 +225,13 @@ export function FormBeliModal({
         bahan_aktif: bahanBaru.trim() || null,
       });
       if (error) throw error;
+      setProdukBaruTerakhir(nama);
       setProdukId(id);
+      // Form dibiarkan terbuka: nama & kandungan dikosongkan agar bisa
+      // langsung mendaftarkan produk baru berikutnya (input massal).
       setNamaBaru("");
       setUnsurBaru("");
       setBahanBaru("");
-      setShowProdukBaru(false);
       await onSaved();
     } catch (e) {
       tampilkanError("Gagal Simpan Produk", getErrMsg(e, "Gagal mendaftarkan produk baru."));
@@ -273,11 +277,18 @@ export function FormBeliModal({
     setCariProduk("");
   }
 
-  function cekSebelumSimpan() {
+  async function cekSebelumSimpan() {
     if (notaItems.length === 0) {
       Alert.alert("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
       return;
     }
+    // Hitung nomor nota berikutnya untuk ditampilkan di konfirmasi
+    const { data: kelompokLama } = await supabase
+      .from("pembelian")
+      .select("kelompok_id")
+      .eq("siklus_id", siklusId)
+      .not("kelompok_id", "is", null);
+    setNomorNotaPreview(new Set((kelompokLama ?? []).map((r) => r.kelompok_id)).size + 1);
     setShowConfirm(true);
   }
 
@@ -317,6 +328,10 @@ export function FormBeliModal({
         return t ? { id: t.id, nama: t.nama } : { id: null, nama };
       };
 
+      // Nomor nota = preview saat konfirmasi (fallback: hitung ulang)
+      const nomorNota = nomorNotaPreview ?? 1;
+      const kelompokId = makeUuid();
+
       const rows = notaItems.map((it, idx) => {
         const h = hasilNota.items[idx];
         const tk = resolveToko(it);
@@ -331,6 +346,8 @@ export function FormBeliModal({
           satuan: it.satuan,
           harga_satuan: h.totalIsi > 0 ? Math.round(h.subtotal / h.totalIsi) : 0,
           ongkir: h.ongkirProporsional,
+          kelompok_id: kelompokId,
+          nomor_nota: nomorNota,
           sumber_dana: sumberDana,
           bukti_ref: buktiRef.trim() || null,
           created_by: penggunaId,
@@ -345,6 +362,7 @@ export function FormBeliModal({
       setItemTokoBaruMode(false);
       setItemTokoBaruNama("");
       setHargaInfo(null);
+      setNomorNotaPreview(null);
       setOngkirStr("");
       setBuktiRef("");
       setProdukId("");
@@ -463,6 +481,11 @@ export function FormBeliModal({
                     ) : null}
                   </>
                 )}
+                {produkBaruTerakhir ? (
+                  <Text style={[styles.hintText, { color: "#2E7D32", fontWeight: "700" }]}>
+                    ✓ "{produkBaruTerakhir}" tersimpan — isi nama berikutnya, atau tutup untuk memilihnya di daftar.
+                  </Text>
+                ) : null}
                 <TouchableOpacity
                   style={[styles.primaryBtn, { marginTop: 8 }]}
                   onPress={simpanProdukBaru}
@@ -600,7 +623,7 @@ export function FormBeliModal({
                   <Text style={styles.hintText}>Belum pernah beli produk ini di siklus ini.</Text>
                 ) : null}
                 <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={tambahKeNota}>
-                  <Text style={styles.outlineBtnText}>+ Tambah ke Nota</Text>
+                  <Text style={styles.outlineBtnText}>+ Masukkan ke Daftar Nota</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -731,7 +754,7 @@ export function FormBeliModal({
       <Modal visible={showConfirm} animationType="fade" transparent>
         <View style={styles.backdrop}>
           <View style={styles.card}>
-            <Text style={styles.title}>Konfirmasi Nota Pembelian</Text>
+            <Text style={styles.title}>Konfirmasi Nota #{nomorNotaPreview ?? "-"} Pembelian</Text>
             <ScrollView style={{ maxHeight: 280 }}>
               {notaItems.map((it, idx) => {
                 const h = hasilNota.items[idx];
