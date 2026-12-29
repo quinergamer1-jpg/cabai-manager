@@ -44,6 +44,8 @@ interface NotaItem {
   jumlahKemasan: number;
   isiPerKemasan: number;
   hargaPerKemasan: number;
+  tokoId: string | null;
+  tokoBaruNama: string;
 }
 
 export function FormBeliModal({
@@ -56,9 +58,10 @@ export function FormBeliModal({
   onClose,
   onSaved,
 }: FormBeliModalProps) {
-  const [tokoId, setTokoId] = useState<string>("");
-  const [showTokoBaru, setShowTokoBaru] = useState(false);
-  const [tokoBaruNama, setTokoBaruNama] = useState("");
+  // Toko per item nota (produk bisa dibeli di toko berbeda)
+  const [itemTokoId, setItemTokoId] = useState<string>("");
+  const [itemTokoBaruMode, setItemTokoBaruMode] = useState(false);
+  const [itemTokoBaruNama, setItemTokoBaruNama] = useState("");
   const [hargaInfo, setHargaInfo] = useState<string | null>(null);
   const [riwayatRows, setRiwayatRows] = useState<
     Array<{ tanggal: string; tokoNama: string; jumlah: number; satuan: string; harga_satuan: number }>
@@ -99,9 +102,9 @@ export function FormBeliModal({
   );
 
   const produkTerpilih = produkList.find((p) => p.id === produkId) ?? null;
-  const tokoTerpilih = tokoList.find((t) => t.id === tokoId) ?? null;
-  const tokoBaruTrim = tokoBaruNama.trim();
-  const namaTokoEfektif = tokoTerpilih?.nama ?? (showTokoBaru ? tokoBaruTrim : "");
+  const itemTokoTerpilih = tokoList.find((t) => t.id === itemTokoId) ?? null;
+  const itemTokoBaruTrim = itemTokoBaruNama.trim();
+  const namaTokoItem = itemTokoTerpilih?.nama ?? (itemTokoBaruMode ? itemTokoBaruTrim : "");
 
   // Info harga: terakhir di toko terpilih + termurah di siklus ini
   useEffect(() => {
@@ -132,8 +135,8 @@ export function FormBeliModal({
         })),
       );
       const parts: string[] = [];
-      if (tokoId) {
-        const last = rows.find((r) => r.toko_id === tokoId);
+      if (itemTokoId) {
+        const last = rows.find((r) => r.toko_id === itemTokoId);
         parts.push(
           last
             ? `Terakhir di toko ini: ${formatRupiah(Number(last.harga_satuan))}/satuan (${last.tanggal})`
@@ -154,7 +157,7 @@ export function FormBeliModal({
     return () => {
       cancelled = true;
     };
-  }, [visible, produkId, tokoId, siklusId, tokoList]);
+  }, [visible, produkId, itemTokoId, siklusId, tokoList]);
 
   const ongkirNum = useMemo(() => Number(ongkirStr.replace(/\D/g, "") || "0"), [ongkirStr]);
 
@@ -225,6 +228,8 @@ export function FormBeliModal({
         jumlahKemasan: jml,
         isiPerKemasan: isi,
         hargaPerKemasan: hrg,
+        tokoId: itemTokoId || null,
+        tokoBaruNama: itemTokoBaruMode ? itemTokoBaruTrim : "",
       },
     ]);
     setJumlahKemasan("");
@@ -247,34 +252,44 @@ export function FormBeliModal({
       const tanggal = todayIso();
       const sumberDana = metode === "cadangan" ? "cadangan" : "kas";
 
-      // Resolve toko: pilih existing / buat baru / kosong
-      let tokoIdFinal: string | null = tokoId || null;
-      let tokoNamaFinal: string | null = tokoTerpilih?.nama ?? null;
-      if (!tokoIdFinal && showTokoBaru && tokoBaruTrim) {
-        const ada = tokoList.find((t) => t.nama.toLowerCase() === tokoBaruTrim.toLowerCase());
-        if (ada) {
-          tokoIdFinal = ada.id;
-          tokoNamaFinal = ada.nama;
-        } else {
-          const idBaru = makeUuid();
-          const { error: errToko } = await supabase
-            .from("toko")
-            .insert({ id: idBaru, nama: tokoBaruTrim, created_by: penggunaId });
-          if (errToko) throw errToko;
-          tokoIdFinal = idBaru;
-          tokoNamaFinal = tokoBaruTrim;
-        }
+      // Resolve toko per item: existing / buat baru / kosong.
+      // Satu nama toko baru hanya dibuat sekali walau dipakai banyak item.
+      const tokoBaruUnik = [
+        ...new Set(notaItems.map((it) => it.tokoBaruNama.trim()).filter(Boolean)),
+      ];
+      const tokoMap = new Map<string, { id: string; nama: string }>();
+      for (const t of tokoList) tokoMap.set(t.nama.toLowerCase(), { id: t.id, nama: t.nama });
+      for (const nama of tokoBaruUnik) {
+        const kunci = nama.toLowerCase();
+        if (tokoMap.has(kunci)) continue;
+        const idBaru = makeUuid();
+        const { error: errToko } = await supabase
+          .from("toko")
+          .insert({ id: idBaru, nama, created_by: penggunaId });
+        if (errToko) throw errToko;
+        tokoMap.set(kunci, { id: idBaru, nama });
       }
-      const supplierFinal = tokoNamaFinal;
+
+      const resolveToko = (it: NotaItem): { id: string | null; nama: string | null } => {
+        if (it.tokoId) {
+          const t = tokoList.find((x) => x.id === it.tokoId);
+          return { id: it.tokoId, nama: t?.nama ?? null };
+        }
+        const nama = it.tokoBaruNama.trim();
+        if (!nama) return { id: null, nama: null };
+        const t = tokoMap.get(nama.toLowerCase());
+        return t ? { id: t.id, nama: t.nama } : { id: null, nama };
+      };
 
       const rows = notaItems.map((it, idx) => {
         const h = hasilNota.items[idx];
+        const tk = resolveToko(it);
         return {
           id: makeUuid(),
           siklus_id: siklusId,
           tanggal,
-          supplier: supplierFinal,
-          toko_id: tokoIdFinal,
+          supplier: tk.nama,
+          toko_id: tk.id,
           produk_id: it.produkId,
           jumlah: h.totalIsi,
           satuan: it.satuan,
@@ -290,9 +305,9 @@ export function FormBeliModal({
 
       setShowConfirm(false);
       setNotaItems([]);
-      setTokoId("");
-      setShowTokoBaru(false);
-      setTokoBaruNama("");
+      setItemTokoId("");
+      setItemTokoBaruMode(false);
+      setItemTokoBaruNama("");
       setHargaInfo(null);
       setOngkirStr("");
       setBuktiRef("");
@@ -321,54 +336,6 @@ export function FormBeliModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
-            <Text style={styles.label}>Toko / Supplier (opsional — pilih dari daftar)</Text>
-            <View style={styles.chipRow}>
-              <TouchableOpacity
-                style={[styles.chip, !tokoId && !showTokoBaru && styles.chipActive]}
-                onPress={() => {
-                  setTokoId("");
-                  setShowTokoBaru(false);
-                }}
-              >
-                <Text style={[styles.chipText, !tokoId && !showTokoBaru && styles.chipTextActive]}>
-                  Umum
-                </Text>
-              </TouchableOpacity>
-              {tokoList.map((t) => (
-                <TouchableOpacity
-                  key={t.id}
-                  style={[styles.chip, tokoId === t.id && styles.chipActive]}
-                  onPress={() => {
-                    setTokoId(t.id);
-                    setShowTokoBaru(false);
-                  }}
-                >
-                  <Text style={[styles.chipText, tokoId === t.id && styles.chipTextActive]}>
-                    {t.nama}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-              <TouchableOpacity
-                style={[styles.chip, showTokoBaru && styles.chipActive]}
-                onPress={() => {
-                  setShowTokoBaru((v) => !v);
-                  setTokoId("");
-                }}
-              >
-                <Text style={[styles.chipText, showTokoBaru && styles.chipTextActive]}>
-                  + Toko Baru
-                </Text>
-              </TouchableOpacity>
-            </View>
-            {showTokoBaru ? (
-              <TextInput
-                style={[styles.input, { marginTop: 6 }]}
-                value={tokoBaruNama}
-                onChangeText={setTokoBaruNama}
-                placeholder="Nama toko baru — didaftarkan otomatis saat simpan"
-              />
-            ) : null}
-
             <View style={styles.rowBetween}>
               <Text style={styles.label}>1. Pilih Produk</Text>
               <TouchableOpacity onPress={() => setShowProdukBaru((v) => !v)}>
@@ -480,6 +447,53 @@ export function FormBeliModal({
                   placeholder="Harga per kemasan (Rp, isi 0 bila gratis)"
                   keyboardType="numeric"
                 />
+                <Text style={styles.label}>Dibeli di toko mana? (opsional)</Text>
+                <View style={styles.chipRow}>
+                  <TouchableOpacity
+                    style={[styles.chip, !itemTokoId && !itemTokoBaruMode && styles.chipActive]}
+                    onPress={() => {
+                      setItemTokoId("");
+                      setItemTokoBaruMode(false);
+                    }}
+                  >
+                    <Text style={[styles.chipText, !itemTokoId && !itemTokoBaruMode && styles.chipTextActive]}>
+                      Umum
+                    </Text>
+                  </TouchableOpacity>
+                  {tokoList.map((t) => (
+                    <TouchableOpacity
+                      key={t.id}
+                      style={[styles.chip, itemTokoId === t.id && styles.chipActive]}
+                      onPress={() => {
+                        setItemTokoId(t.id);
+                        setItemTokoBaruMode(false);
+                      }}
+                    >
+                      <Text style={[styles.chipText, itemTokoId === t.id && styles.chipTextActive]}>
+                        {t.nama}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                  <TouchableOpacity
+                    style={[styles.chip, itemTokoBaruMode && styles.chipActive]}
+                    onPress={() => {
+                      setItemTokoBaruMode((v) => !v);
+                      setItemTokoId("");
+                    }}
+                  >
+                    <Text style={[styles.chipText, itemTokoBaruMode && styles.chipTextActive]}>
+                      + Toko Baru
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                {itemTokoBaruMode ? (
+                  <TextInput
+                    style={[styles.input, { marginTop: 6 }]}
+                    value={itemTokoBaruNama}
+                    onChangeText={setItemTokoBaruNama}
+                    placeholder="Nama toko baru — didaftarkan otomatis saat simpan"
+                  />
+                ) : null}
                 {previewBiayaPerIsi !== null && (
                   <Text style={styles.hintText}>
                     ≈ {formatRupiah(previewBiayaPerIsi)} / {produkTerpilih.satuan_default}
@@ -518,8 +532,14 @@ export function FormBeliModal({
                   return (
                     <View key={`${it.produkId}-${idx}`} style={styles.notaRow}>
                       <Text style={{ flex: 1, fontSize: 13 }}>
-                        {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan} ·{" "}
-                        {formatRupiah(h.total)} (ongkir {formatRupiah(h.ongkirProporsional)}) ·{" "}
+                        {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan}
+                        {(() => {
+                          const tn = it.tokoId
+                            ? tokoList.find((t) => t.id === it.tokoId)?.nama
+                            : it.tokoBaruNama.trim();
+                          return tn ? ` @ ${tn}` : "";
+                        })()}{" "}
+                        · {formatRupiah(h.total)} (ongkir {formatRupiah(h.ongkirProporsional)}) ·{" "}
                         {formatRupiah(h.biayaPerIsi)}/{it.satuan}
                       </Text>
                       <TouchableOpacity
@@ -609,13 +629,16 @@ export function FormBeliModal({
           <View style={styles.card}>
             <Text style={styles.title}>Konfirmasi Nota Pembelian</Text>
             <ScrollView style={{ maxHeight: 280 }}>
-              <Text style={styles.confirmItem}>• Toko: {namaTokoEfektif || "Umum"}</Text>
               {notaItems.map((it, idx) => {
                 const h = hasilNota.items[idx];
+                const tn = it.tokoId
+                  ? tokoList.find((t) => t.id === it.tokoId)?.nama
+                  : it.tokoBaruNama.trim();
                 return (
                   <Text key={`${it.produkId}-${idx}`} style={styles.confirmItem}>
-                    • {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan} ={" "}
-                    {formatRupiah(h.total)} (ongkir {formatRupiah(h.ongkirProporsional)})
+                    • {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan}
+                    {tn ? ` @ ${tn}` : ""} = {formatRupiah(h.total)} (ongkir{" "}
+                    {formatRupiah(h.ongkirProporsional)})
                   </Text>
                 );
               })}
