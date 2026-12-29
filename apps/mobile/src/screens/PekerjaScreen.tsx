@@ -37,6 +37,8 @@ interface AbsensiRow {
   upah: number;
   terbayar?: number;
   status_bayar: "belum" | "lunas";
+  slip_pembayaran_id?: string | null;
+  terkunci?: boolean;
 }
 
 export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
@@ -307,6 +309,10 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   }
 
   function bukaKoreksiAbsensi(a: AbsensiRow) {
+    if (a.terkunci) {
+      Alert.alert("Terkunci", "Catatan ini sudah masuk nota pembayaran. Koreksi tidak bisa dilakukan agar nota tetap sinkron.");
+      return;
+    }
     setEditAbsTarget(a);
     setEditAbsTglStr(a.tanggal);
     setEditAbsUpahStr(formatInputRibuan(String(a.upah)));
@@ -501,11 +507,27 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     try {
       const { data } = await supabase
         .from("absensi")
-        .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
+        .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar, slip_pembayaran_id")
         .eq("pekerja_id", pekerjaId)
         .order("tanggal", { ascending: false })
         .limit(30);
-      setDetailPekerjaAbsensi(data ?? []);
+      const rows = (data ?? []) as AbsensiRow[];
+      // Kunci baris yang sudah masuk nota/slip — rincian nota adalah snapshot,
+      // jadi koreksi akan membuat nota dan data tidak sinkron.
+      const slipIds = [...new Set(rows.map((r) => r.slip_pembayaran_id).filter(Boolean))] as string[];
+      if (slipIds.length > 0) {
+        const { data: slips } = await supabase
+          .from("slip_pembayaran")
+          .select("id, status_ttd")
+          .in("id", slipIds);
+        const slipMap = new Map((slips ?? []).map((s) => [s.id, s.status_ttd]));
+        for (const r of rows) {
+          if (r.slip_pembayaran_id && slipMap.has(r.slip_pembayaran_id)) {
+            r.terkunci = true;
+          }
+        }
+      }
+      setDetailPekerjaAbsensi(rows);
     } catch (e) {
       Alert.alert("Gagal", "Gagal memuat detail pekerja.");
     }
@@ -1307,9 +1329,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                         ? `Sisa ${formatRupiah(Math.max(0, Number(a.upah) - Number(a.terbayar)))}`
                         : formatRupiah(Number(a.upah))}
                     </Text>
-                    <TouchableOpacity onPress={() => bukaKoreksiAbsensi(a)}>
-                      <Text style={{ color: "#1565C0", fontWeight: "700", fontSize: 12 }}>Koreksi</Text>
-                    </TouchableOpacity>
+                    {a.terkunci ? (
+                      <Text style={{ color: "#9E9E9E", fontWeight: "700", fontSize: 12 }}>Terkunci</Text>
+                    ) : (
+                      <TouchableOpacity onPress={() => bukaKoreksiAbsensi(a)}>
+                        <Text style={{ color: "#1565C0", fontWeight: "700", fontSize: 12 }}>Koreksi</Text>
+                      </TouchableOpacity>
+                    )}
                   </View>
                   <Text style={styles.muted}>
                     {a.kegiatan ?? "-"} · {a.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}

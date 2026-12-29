@@ -16,6 +16,8 @@ const AMBANG_CADANGAN_KELUAR = 500_000;
 const AMBANG_CADANGAN_MIN = 500_000;
 const HST_MODAL_LAMBAT = 90;
 const BATAS_UTANG_TUA_HARI = 30;
+// Upah dianggap jatuh tempo setelah sekian hari belum lunas
+const BATAS_UPAH_HARI = 7;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -203,6 +205,7 @@ async function laporanKejadian(): Promise<{ terkirim: number; peristiwa: number 
 async function cekHarian(): Promise<{ terkirim: number; peringatan: number }> {
   const hariIni = new Date().toISOString().slice(0, 10);
   const batasTua = new Date(Date.now() - BATAS_UTANG_TUA_HARI * 86400000).toISOString().slice(0, 10);
+  const batasUpah = new Date(Date.now() - BATAS_UPAH_HARI * 86400000).toISOString().slice(0, 10);
 
   const [{ data: siklusList }, { data: chatList }] = await Promise.all([
     supabase
@@ -255,6 +258,35 @@ async function cekHarian(): Promise<{ terkirim: number; peringatan: number }> {
     if ((utangTua ?? []).length > 0) {
       const total = (utangTua ?? []).reduce((a, r) => a + Number(r.jumlah), 0);
       peringatanList.push(`⚠️ ${utangTua!.length} hutang belum dilunasi >${BATAS_UTANG_TUA_HARI} hari — total ${formatRp(total)}`);
+    }
+
+    // Upah jatuh tempo: absensi belum lunas lebih dari BATAS_UPAH_HARI hari
+    const { data: absTerlambat } = await supabase
+      .from("absensi")
+      .select("pekerja_id, upah, terbayar, tanggal, pekerja(nama)")
+      .eq("siklus_id", s.id)
+      .eq("status_bayar", "belum")
+      .lt("tanggal", batasUpah)
+      .is("deleted_at", null);
+    if ((absTerlambat ?? []).length > 0) {
+      const perPekerja = new Map<string, { nama: string; total: number; jml: number }>();
+      for (const a of absTerlambat ?? []) {
+        const nama = (a.pekerja as { nama?: string } | null)?.nama ?? "Pekerja";
+        const sisa = Math.max(0, Number(a.upah) - Number(a.terbayar ?? 0));
+        const cur = perPekerja.get(a.pekerja_id) ?? { nama, total: 0, jml: 0 };
+        cur.total += sisa;
+        cur.jml += 1;
+        perPekerja.set(a.pekerja_id, cur);
+      }
+      const totalUpah = [...perPekerja.values()].reduce((x, p) => x + p.total, 0);
+      const rincian = [...perPekerja.values()]
+        .sort((a, b) => b.total - a.total)
+        .slice(0, 5)
+        .map((p) => `  • ${p.nama}: ${formatRp(p.total)} (${p.jml} catatan)`)
+        .join("\n");
+      peringatanList.push(
+        `⚠️ Upah belum dibayar >${BATAS_UPAH_HARI} hari: ${perPekerja.size} pekerja, total ${formatRp(totalUpah)}\n${rincian}`,
+      );
     }
 
     // Pengembalian modal lambat: HST >= 90 hari dan sisa modal > 50%

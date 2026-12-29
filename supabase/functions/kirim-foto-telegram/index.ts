@@ -57,8 +57,11 @@ Deno.serve(async (req: Request) => {
           400,
         );
       }
-      // Utamakan chat pengelola; fallback chat pertama
-      const target = chats.find((c) => c.peran === "pengelola") ?? chats[0];
+      // Utamakan chat peran 'bukti' (grup Bukti Lapangan); fallback pengelola, lalu chat pertama
+      const target =
+        chats.find((c) => c.peran === "bukti") ??
+        chats.find((c) => c.peran === "pengelola") ??
+        chats[0];
       targetChatId = String(target.chat_id);
     }
 
