@@ -97,6 +97,26 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   const [absKegiatan, setAbsKegiatan] = useState("Absensi mingguan");
   const [absSaving, setAbsSaving] = useState(false);
 
+  // Rekap upah belum dibayar (persiapan pembayaran mingguan)
+  const [showRekapModal, setShowRekapModal] = useState(false);
+  const [rekapLoading, setRekapLoading] = useState(false);
+  const [rekapRows, setRekapRows] = useState<
+    Array<{
+      pekerjaId: string;
+      nama: string;
+      items: Array<{
+        id: string;
+        tanggal: string;
+        kegiatan: string | null;
+        jumlah_hari: number;
+        sisa: number;
+      }>;
+      totalSisa: number;
+      totalHari: number;
+      terlambat: boolean;
+    }>
+  >([]);
+
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
@@ -475,6 +495,62 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     );
   }
 
+  /** Rekap semua upah belum dibayar, dikelompokkan per pekerja — untuk persiapan pembayaran. */
+  async function bukaRekapUpah() {
+    setShowRekapModal(true);
+    setRekapLoading(true);
+    try {
+      const ids = pekerjaList.map((p) => p.id);
+      if (ids.length === 0) {
+        setRekapRows([]);
+        return;
+      }
+      const { data, error } = await supabase
+        .from("absensi")
+        .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
+        .in("pekerja_id", ids)
+        .eq("status_bayar", "belum")
+        .order("tanggal", { ascending: true });
+      if (error) throw error;
+
+      const namaMap = new Map(pekerjaList.map((p) => [p.id, p.nama ?? "Pekerja"]));
+      const map = new Map<string, (typeof rekapRows)[number]>();
+      const hariIni = Date.now();
+      for (const a of data ?? []) {
+        const sisa = Math.max(0, Number(a.upah) - Number(a.terbayar ?? 0));
+        if (sisa <= 0) continue;
+        let g = map.get(a.pekerja_id);
+        if (!g) {
+          g = {
+            pekerjaId: a.pekerja_id,
+            nama: namaMap.get(a.pekerja_id) ?? "Pekerja",
+            items: [],
+            totalSisa: 0,
+            totalHari: 0,
+            terlambat: false,
+          };
+          map.set(a.pekerja_id, g);
+        }
+        const umurHari = Math.floor((hariIni - Date.parse(String(a.tanggal))) / 86400000);
+        if (umurHari > 6) g.terlambat = true;
+        g.items.push({
+          id: a.id,
+          tanggal: String(a.tanggal),
+          kegiatan: a.kegiatan ?? null,
+          jumlah_hari: Number(a.jumlah_hari),
+          sisa,
+        });
+        g.totalSisa += sisa;
+        g.totalHari += Number(a.jumlah_hari);
+      }
+      setRekapRows([...map.values()].sort((a, b) => a.totalSisa - b.totalSisa));
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal memuat rekap upah."));
+    } finally {
+      setRekapLoading(false);
+    }
+  }
+
   async function cetakPdfPekerja() {
     if (!detailPekerjaTarget) return;
     try {
@@ -669,6 +745,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               onPress={bukaAbsensiMingguan}
             >
               <Text style={styles.secondaryBtnText}>Absensi</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.secondaryBtn, styles.flexBtn]}
+              onPress={bukaRekapUpah}
+            >
+              <Text style={styles.secondaryBtnText}>Rekap</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.secondaryBtn, styles.flexBtn]}
@@ -1274,6 +1356,62 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         </View>
       </Modal>
 
+      {/* Modal Rekap Upah Belum Dibayar */}
+      <Modal visible={showRekapModal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Rekap Upah Belum Dibayar</Text>
+            <Text style={styles.muted}>
+              Persiapan pembayaran — upah dengan status belum, dikelompokkan per pekerja.
+            </Text>
+            {rekapLoading ? (
+              <ActivityIndicator style={{ marginVertical: 20 }} color="#2E7D32" />
+            ) : rekapRows.length === 0 ? (
+              <Text style={styles.muted}>Tidak ada upah yang belum dibayar.</Text>
+            ) : (
+              <ScrollView style={{ maxHeight: 380 }} nestedScrollEnabled>
+                {rekapRows.map((g) => (
+                  <View key={g.pekerjaId} style={styles.card}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Text style={styles.value}>{g.nama}</Text>
+                      <Text style={{ fontWeight: "700", color: "#C62828" }}>
+                        {formatRupiah(g.totalSisa)}
+                      </Text>
+                    </View>
+                    <Text style={styles.muted}>
+                      {g.totalHari} hari · {g.items.length} catatan
+                      {g.terlambat ? "  ·  >6 hari" : ""}
+                    </Text>
+                    {g.items.map((it) => (
+                      <Text key={it.id} style={[styles.muted, { marginTop: 2 }]}>
+                        • {it.tanggal} · {it.jumlah_hari} hari · {it.kegiatan ?? "-"} —{" "}
+                        {formatRupiah(it.sisa)}
+                      </Text>
+                    ))}
+                  </View>
+                ))}
+                <View style={[styles.card, { backgroundColor: "#E8F5E9" }]}>
+                  <Text style={styles.value}>
+                    TOTAL: {formatRupiah(rekapRows.reduce((a, g) => a + g.totalSisa, 0))}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {rekapRows.length} pekerja · {rekapRows.reduce((a, g) => a + g.items.length, 0)} catatan
+                  </Text>
+                </View>
+              </ScrollView>
+            )}
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowRekapModal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Tutup</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal Detail Pekerja */}
       <Modal visible={detailPekerjaTarget !== null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
@@ -1372,7 +1510,7 @@ const styles = StyleSheet.create({
   label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
   value: { fontSize: 18, fontWeight: "600", color: "#212121" },
   muted: { fontSize: 14, color: "#757575", marginTop: 4 },
-  rowBtns: { flexDirection: "row", gap: 10, marginTop: 12 },
+  rowBtns: { flexDirection: "row", gap: 10, marginTop: 12, flexWrap: "wrap" },
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
