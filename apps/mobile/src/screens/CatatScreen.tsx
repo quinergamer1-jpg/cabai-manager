@@ -543,6 +543,25 @@ export default function CatatScreen({
     muatData();
   }, [muatData]);
 
+  // Saldo cadangan untuk modal pengeluaran (tampil + peringatan melebihi saldo)
+  const [saldoCadOps, setSaldoCadOps] = useState<number | null>(null);
+  useEffect(() => {
+    if (mode !== "pengeluaran" || !siklusId) return;
+    let cancelled = false;
+    supabase
+      .from("cadangan_mutasi")
+      .select("saldo_sesudah")
+      .eq("siklus_id", siklusId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .then(({ data }) => {
+        if (!cancelled) setSaldoCadOps(Number(data?.[0]?.saldo_sesudah ?? 0));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, siklusId]);
+
   // Badge merah pada kartu menu: jumlah hari melewati jadwal aplikasi
   // (acuan sama dengan pengingat di Beranda), atau jumlah produk stok menipis.
   const badgeMenu = useMemo(() => {
@@ -4674,6 +4693,62 @@ export default function CatatScreen({
                 ))}
               </View>
               {keluarSumber === "kas" ? renderAkunPicker() : null}
+              {(() => {
+                const rincianX = hitungRincianPengeluaranOps({
+                  jumlahPekerja: keluarPekerjaIds.length,
+                  lamaHari: Number(keluarLamaHari.replace(",", ".") || "0"),
+                  upahPerOrang: Number(keluarUpahPerOrang.replace(/\D/g, "") || "0"),
+                  biayaTambahan: Number(keluarBiayaTambahan.replace(/\D/g, "") || "0"),
+                });
+                const manualX = Number(keluarTotalStr.replace(/\D/g, "") || "0");
+                const totalBayar =
+                  (keluarBiayaStatusBayar === "sudah" ? manualX : 0) +
+                  (keluarPekerjaIds.length > 0
+                    ? (keluarBiayaStatusBayar === "sudah" ? rincianX.biayaTambahan : 0) +
+                      (keluarStatusBayarUpah === "sudah" ? rincianX.totalUpah : 0)
+                    : 0);
+                if (totalBayar <= 0) return null;
+                if (keluarSumber === "cadangan") {
+                  return (
+                    <Text
+                      style={{
+                        marginTop: 6,
+                        fontSize: 12,
+                        color:
+                          saldoCadOps !== null && totalBayar > saldoCadOps ? "#C62828" : "#2E7D32",
+                      }}
+                    >
+                      Saldo cadangan: {saldoCadOps !== null ? formatRupiah(saldoCadOps) : "..."}
+                      {saldoCadOps !== null && totalBayar > saldoCadOps
+                        ? " — MELEBIHI SALDO!"
+                        : ""}
+                    </Text>
+                  );
+                }
+                const akunTerpilih =
+                  pengMetode === "tunai"
+                    ? null
+                    : akunList.find((a) => a.id === (pengAkunId ?? akunDefault(pengMetode)));
+                const saldoKas =
+                  pengMetode === "tunai"
+                    ? akunList
+                        .filter((a) => a.jenis === "kas")
+                        .reduce((s, a) => s + Number(a.saldo ?? 0), 0)
+                    : Number(akunTerpilih?.saldo ?? 0);
+                return (
+                  <Text
+                    style={{
+                      marginTop: 6,
+                      fontSize: 12,
+                      color: totalBayar > saldoKas ? "#C62828" : "#2E7D32",
+                    }}
+                  >
+                    Saldo {pengMetode === "tunai" ? "kas" : akunTerpilih?.nama ?? "rekening"}:{" "}
+                    {formatRupiah(saldoKas)}
+                    {totalBayar > saldoKas ? " — MELEBIHI SALDO!" : ""}
+                  </Text>
+                );
+              })()}
               <Text style={styles.label}>Status Pembayaran Biaya Barang/Jasa</Text>
               <View style={styles.chipRow}>
                 {([
