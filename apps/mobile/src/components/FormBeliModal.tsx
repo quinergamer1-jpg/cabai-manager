@@ -60,6 +60,9 @@ export function FormBeliModal({
   const [showTokoBaru, setShowTokoBaru] = useState(false);
   const [tokoBaruNama, setTokoBaruNama] = useState("");
   const [hargaInfo, setHargaInfo] = useState<string | null>(null);
+  const [riwayatRows, setRiwayatRows] = useState<
+    Array<{ tanggal: string; tokoNama: string; jumlah: number; satuan: string; harga_satuan: number }>
+  >([]);
   const [cariProduk, setCariProduk] = useState("");
   const [produkId, setProdukId] = useState<string>("");
 
@@ -104,19 +107,30 @@ export function FormBeliModal({
   useEffect(() => {
     if (!visible || !produkId) {
       setHargaInfo(null);
+      setRiwayatRows([]);
       return;
     }
     let cancelled = false;
     (async () => {
       const { data } = await supabase
         .from("pembelian")
-        .select("tanggal, harga_satuan, toko_id, supplier")
+        .select("tanggal, jumlah, satuan, harga_satuan, toko_id, supplier")
         .eq("siklus_id", siklusId)
         .eq("produk_id", produkId)
         .order("tanggal", { ascending: false })
         .limit(50);
       if (cancelled) return;
       const rows = data ?? [];
+      setRiwayatRows(
+        rows.slice(0, 8).map((r) => ({
+          tanggal: r.tanggal,
+          tokoNama:
+            (tokoList.find((t) => t.id === r.toko_id)?.nama) ?? r.supplier ?? "Umum",
+          jumlah: Number(r.jumlah),
+          satuan: r.satuan,
+          harga_satuan: Number(r.harga_satuan),
+        })),
+      );
       const parts: string[] = [];
       if (tokoId) {
         const last = rows.find((r) => r.toko_id === tokoId);
@@ -410,14 +424,12 @@ export function FormBeliModal({
               </View>
             ) : (
               <>
-                {produkList.length > 4 && (
-                  <TextInput
-                    style={[styles.input, { marginBottom: 6 }]}
-                    value={cariProduk}
-                    onChangeText={setCariProduk}
-                    placeholder="Cari nama produk..."
-                  />
-                )}
+                <TextInput
+                  style={[styles.input, { marginBottom: 6 }]}
+                  value={cariProduk}
+                  onChangeText={setCariProduk}
+                  placeholder="Ketik nama produk untuk mencari (mis. amis)..."
+                />
                 <ScrollView style={{ maxHeight: 110 }} nestedScrollEnabled>
                   <View style={styles.chipRow}>
                     {produkList
@@ -475,6 +487,21 @@ export function FormBeliModal({
                 )}
                 {hargaInfo ? (
                   <Text style={[styles.hintText, { color: "#2E7D32" }]}>{hargaInfo}</Text>
+                ) : null}
+                {riwayatRows.length > 0 ? (
+                  <View style={{ marginTop: 4 }}>
+                    <Text style={[styles.hintText, { fontWeight: "700" }]}>
+                      Riwayat beli produk ini (siklus ini):
+                    </Text>
+                    {riwayatRows.slice(0, 5).map((r, i) => (
+                      <Text key={i} style={styles.hintText}>
+                        {r.tanggal} · {r.tokoNama} · {r.jumlah} {r.satuan} ·{" "}
+                        {formatRupiah(r.harga_satuan)}/{r.satuan}
+                      </Text>
+                    ))}
+                  </View>
+                ) : produkTerpilih ? (
+                  <Text style={styles.hintText}>Belum pernah beli produk ini di siklus ini.</Text>
                 ) : null}
                 <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={tambahKeNota}>
                   <Text style={styles.outlineBtnText}>+ Tambah ke Nota</Text>
