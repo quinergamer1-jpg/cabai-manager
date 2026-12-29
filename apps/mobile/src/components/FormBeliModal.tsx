@@ -74,6 +74,8 @@ export function FormBeliModal({
   const [namaBaru, setNamaBaru] = useState("");
   const [satuanBaru, setSatuanBaru] = useState<string>("ml");
   const [jenisBaru, setJenisBaru] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
+  const [unsurBaru, setUnsurBaru] = useState("");
+  const [bahanBaru, setBahanBaru] = useState("");
 
   // Input item nota (terkunci sampai produk dipilih)
   const [jumlahKemasan, setJumlahKemasan] = useState("");
@@ -217,10 +219,14 @@ export function FormBeliModal({
         nama,
         satuan_default: satuanBaru,
         jenis: jenisBaru,
+        unsur_hara: unsurBaru.trim() || null,
+        bahan_aktif: bahanBaru.trim() || null,
       });
       if (error) throw error;
       setProdukId(id);
       setNamaBaru("");
+      setUnsurBaru("");
+      setBahanBaru("");
       setShowProdukBaru(false);
       await onSaved();
     } catch (e) {
@@ -366,8 +372,11 @@ export function FormBeliModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
+            <Text style={[styles.hintText, { marginBottom: 8 }]}>
+              Satu nota bisa berisi banyak produk — lama atau baru — dan tiap produk boleh dibeli di toko berbeda.
+            </Text>
             <View style={styles.rowBetween}>
-              <Text style={styles.label}>1. Pilih Produk</Text>
+              <Text style={styles.label}>1. Produk (pilih lama atau daftarkan baru)</Text>
               <TouchableOpacity onPress={() => setShowProdukBaru((v) => !v)}>
                 <Text style={styles.linkText}>
                   {showProdukBaru ? "Batal Tambah Baru" : "+ Daftarkan Produk Baru"}
@@ -411,6 +420,49 @@ export function FormBeliModal({
                     </TouchableOpacity>
                   ))}
                 </View>
+                {jenisBaru === "semprot" ? (
+                  <>
+                    <Text style={styles.label}>Bahan aktif (opsional)</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={bahanBaru}
+                      onChangeText={setBahanBaru}
+                      placeholder="Contoh: Abamectin 3%"
+                    />
+                    <Text style={styles.label}>Keterangan lain (opsional)</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={unsurBaru}
+                      onChangeText={setUnsurBaru}
+                      placeholder="Contoh: botol 500ml"
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.label}>Unsur hara / kandungan (opsional)</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={unsurBaru}
+                      onChangeText={setUnsurBaru}
+                      placeholder={
+                        jenisBaru === "pupuk" || jenisBaru === "kocor"
+                          ? "Contoh: 16-16-16 / 1% Zn"
+                          : "Contoh: kandungan zat"
+                      }
+                    />
+                    {jenisBaru === "lain" ? (
+                      <>
+                        <Text style={styles.label}>Bahan aktif (opsional)</Text>
+                        <TextInput
+                          style={styles.input}
+                          value={bahanBaru}
+                          onChangeText={setBahanBaru}
+                          placeholder="Contoh: Abamectin 3%"
+                        />
+                      </>
+                    ) : null}
+                  </>
+                )}
                 <TouchableOpacity
                   style={[styles.primaryBtn, { marginTop: 8 }]}
                   onPress={simpanProdukBaru}
@@ -454,7 +506,7 @@ export function FormBeliModal({
             {produkTerpilih && !showProdukBaru && (
               <View style={styles.subBox}>
                 <Text style={styles.label}>
-                  2. Rincian: {produkTerpilih.nama} ({produkTerpilih.satuan_default})
+                  2. Toko & Rincian: {produkTerpilih.nama} ({produkTerpilih.satuan_default})
                 </Text>
                 <TextInput
                   style={styles.input}

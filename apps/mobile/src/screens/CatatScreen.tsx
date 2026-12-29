@@ -55,6 +55,8 @@ interface ProdukRow {
   satuan_default: string;
   jenis: "pupuk" | "kocor" | "semprot" | "lain";
   stok_min?: number | null;
+  unsur_hara?: string | null;
+  bahan_aktif?: string | null;
 }
 
 interface PetakRow {
@@ -335,6 +337,8 @@ export default function CatatScreen({
   const [editProdStokMin, setEditProdStokMin] = useState("");
   const [filterJenisApp, setFilterJenisApp] = useState<"semua" | "semprot" | "kocor" | "pupuk">("semua");
   const [editProdJenis, setEditProdJenis] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
+  const [editProdUnsur, setEditProdUnsur] = useState("");
+  const [editProdBahan, setEditProdBahan] = useState("");
   const [koreksiArah, setKoreksiArah] = useState<"tambah" | "kurangi">("kurangi");
   const [koreksiJumlah, setKoreksiJumlah] = useState("");
   const [koreksiAlasan, setKoreksiAlasan] = useState("");
@@ -391,7 +395,7 @@ export default function CatatScreen({
 
       const { data: prodData, error: errP } = await supabase
         .from("produk")
-        .select("id, nama, satuan_default, jenis, stok_min")
+        .select("id, nama, satuan_default, jenis, stok_min, unsur_hara, bahan_aktif")
         .is("deleted_at", null)
         .order("nama", { ascending: true });
       if (errP) throw errP;
@@ -1957,6 +1961,8 @@ export default function CatatScreen({
           nama,
           satuan_default: editProdSatuan.trim() || "pcs",
           jenis: editProdJenis,
+          unsur_hara: editProdUnsur.trim() || null,
+          bahan_aktif: editProdBahan.trim() || null,
           stok_min: stokMinNum !== null && Number.isFinite(stokMinNum) && stokMinNum >= 0 ? stokMinNum : null,
           updated_at: new Date().toISOString(),
         })
@@ -2288,6 +2294,8 @@ export default function CatatScreen({
               setEditProdSatuan(p.satuan_default);
               setEditProdStokMin(p.stok_min != null ? String(p.stok_min) : "");
               setEditProdJenis(p.jenis);
+              setEditProdUnsur(p.unsur_hara ?? "");
+              setEditProdBahan(p.bahan_aktif ?? "");
               setKoreksiJumlah("");
               setKoreksiAlasan("");
               setKoreksiError(null);
@@ -4009,6 +4017,42 @@ export default function CatatScreen({
               placeholder="Contoh: 100 (muncul peringatan bila sisa <= 100)"
               keyboardType="numeric"
             />
+            <Text style={styles.label}>
+              {editProdJenis === "semprot" ? "Bahan aktif" : "Unsur hara"} (opsional)
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={editProdJenis === "semprot" ? editProdBahan : editProdUnsur}
+              onChangeText={editProdJenis === "semprot" ? setEditProdBahan : setEditProdUnsur}
+              placeholder={
+                editProdJenis === "semprot"
+                  ? "Contoh: Abamectin 3%"
+                  : editProdJenis === "pupuk" || editProdJenis === "kocor"
+                    ? "Contoh: 16-16-16 / 1% Zn"
+                    : "Contoh: 16-16-16"
+              }
+            />
+            {editProdJenis === "semprot" ? (
+              <>
+                <Text style={styles.label}>Unsur hara / kandungan (opsional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={editProdUnsur}
+                  onChangeText={setEditProdUnsur}
+                  placeholder="Contoh: biasakan di botol 500ml"
+                />
+              </>
+            ) : editProdJenis !== "pupuk" && editProdJenis !== "kocor" ? (
+              <>
+                <Text style={styles.label}>Bahan aktif (opsional)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={editProdBahan}
+                  onChangeText={setEditProdBahan}
+                  placeholder="Contoh: Abamectin 3%"
+                />
+              </>
+            ) : null}
             <TouchableOpacity
               style={styles.secondaryBtn}
               onPress={simpanEditProduk}
@@ -4031,6 +4075,14 @@ export default function CatatScreen({
                   ))
                 )}
               </View>
+            ) : null}
+
+            {selectedProduk?.unsur_hara || selectedProduk?.bahan_aktif ? (
+              <Text style={styles.muted}>
+                {selectedProduk.unsur_hara ? `Unsur hara: ${selectedProduk.unsur_hara}` : ""}
+                {selectedProduk.unsur_hara && selectedProduk.bahan_aktif ? " · " : ""}
+                {selectedProduk.bahan_aktif ? `Bahan aktif: ${selectedProduk.bahan_aktif}` : ""}
+              </Text>
             ) : null}
 
             {selectedProduk ? (
