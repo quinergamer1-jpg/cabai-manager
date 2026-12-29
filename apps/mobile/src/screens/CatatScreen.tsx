@@ -3126,7 +3126,7 @@ export default function CatatScreen({
                   onPress={() => setMode("beli")}
                 >
                   <Text style={[styles.secondaryBtnText, { color: "#1565C0", fontSize: 13 }]}>
-                    + Beli Produk Dulu
+                    + Tambah Produk Dulu
                   </Text>
                 </TouchableOpacity>
               </View>
