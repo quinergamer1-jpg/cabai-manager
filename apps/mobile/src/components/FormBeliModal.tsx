@@ -18,7 +18,6 @@ import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 const PILIHAN_SATUAN = ["ml", "liter", "gr", "kg", "botol", "pcs"] as const;
-const PILIHAN_JENIS = ["semprot", "kocor", "pupuk", "lain"] as const;
 
 type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang";
 
@@ -578,15 +577,25 @@ export function FormBeliModal({
                   ))}
                 </View>
                 <Text style={styles.label}>Jenis</Text>
+                <Text style={styles.hintText}>
+                  Obat & cairan lain pilih "Semprot/Cair". Kocor = pupuk butiran yang ditabur/larut ke akar.
+                </Text>
                 <View style={styles.chipRow}>
-                  {PILIHAN_JENIS.map((j) => (
+                  {(
+                    [
+                      { k: "pupuk", l: "Pupuk" },
+                      { k: "kocor", l: "Kocor / Tabur" },
+                      { k: "semprot", l: "Semprot / Cair" },
+                      { k: "lain", l: "Lainnya" },
+                    ] as const
+                  ).map((j) => (
                     <TouchableOpacity
-                      key={j}
-                      style={[styles.chip, jenisBaru === j && styles.chipActive]}
-                      onPress={() => setJenisBaru(j)}
+                      key={j.k}
+                      style={[styles.chip, jenisBaru === j.k && styles.chipActive]}
+                      onPress={() => setJenisBaru(j.k)}
                     >
-                      <Text style={[styles.chipText, jenisBaru === j && styles.chipTextActive]}>
-                        {j}
+                      <Text style={[styles.chipText, jenisBaru === j.k && styles.chipTextActive]}>
+                        {j.l}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -781,9 +790,22 @@ export function FormBeliModal({
                   />
                 ) : null}
                 {previewBiayaPerIsi !== null && (
-                  <Text style={styles.hintText}>
-                    ≈ {formatRupiah(previewBiayaPerIsi)} / {produkTerpilih.satuan_default}
-                  </Text>
+                  <View
+                    style={{
+                      backgroundColor: "#E8F5E9",
+                      borderRadius: 8,
+                      padding: 8,
+                      marginTop: 6,
+                    }}
+                  >
+                    <Text style={{ fontSize: 16, fontWeight: "700", color: "#2E7D32" }}>
+                      ≈ {formatRupiah(previewBiayaPerIsi)} per {produkTerpilih.satuan_default}
+                    </Text>
+                    <Text style={styles.hintText}>
+                      Harga per satuan terkecil — inilah yang tercatat di stok & perhitungan HPP,
+                      berapa pun ukuran kemasannya.
+                    </Text>
+                  </View>
                 )}
                 {hargaInfo ? (
                   <Text style={[styles.hintText, { color: "#2E7D32" }]}>{hargaInfo}</Text>
@@ -972,7 +994,8 @@ export function FormBeliModal({
                   <Text key={`${it.produkId}-${idx}`} style={styles.confirmItem}>
                     • {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan}
                     {tn ? ` @ ${tn}` : ""} = {formatRupiah(h.total)} (ongkir{" "}
-                    {formatRupiah(h.ongkirProporsional)})
+                    {formatRupiah(h.ongkirProporsional)}) · {formatRupiah(h.biayaPerIsi)}/
+                    {it.satuan}
                   </Text>
                 );
               })}
