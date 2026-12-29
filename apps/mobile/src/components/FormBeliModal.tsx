@@ -89,6 +89,33 @@ export function FormBeliModal({
 
   const [saving, setSaving] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
+  const [saldoCadangan, setSaldoCadangan] = useState<number | null>(null);
+
+  // Saldo kas (akun jenis 'kas') untuk metode tunai
+  const saldoKas = useMemo(
+    () =>
+      akunList
+        .filter((a) => a.jenis === "kas")
+        .reduce((s, a) => s + Number((a as { saldo?: number }).saldo ?? 0), 0),
+    [akunList],
+  );
+
+  useEffect(() => {
+    if (!visible || !siklusId) return;
+    let cancelled = false;
+    supabase
+      .from("cadangan_mutasi")
+      .select("saldo_sesudah")
+      .eq("siklus_id", siklusId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .then(({ data }) => {
+        if (!cancelled) setSaldoCadangan(Number(data?.[0]?.saldo_sesudah ?? 0));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, siklusId]);
 
   const rekeningList = useMemo(
     () =>
@@ -235,6 +262,9 @@ export function FormBeliModal({
     setJumlahKemasan("");
     setIsiPerKemasan("");
     setHargaKemasan("");
+    // Reset pilihan produk agar bisa langsung tambah produk berikutnya
+    setProdukId("");
+    setCariProduk("");
   }
 
   function cekSebelumSimpan() {
@@ -598,6 +628,28 @@ export function FormBeliModal({
                 ))}
               </View>
             )}
+            {metode === "tunai" && akunList.length > 0 ? (
+              <Text style={[styles.hintText, { marginTop: 6 }]}>
+                Saldo kas: {formatRupiah(saldoKas)}
+                {hasilNota.grandTotal > saldoKas ? " — MELEBIHI SALDO!" : ""}
+              </Text>
+            ) : null}
+            {metode === "cadangan" ? (
+              <Text
+                style={[
+                  styles.hintText,
+                  { marginTop: 6, color: saldoCadangan !== null && hasilNota.grandTotal > saldoCadangan ? "#C62828" : "#2E7D32" },
+                ]}
+              >
+                Saldo cadangan: {saldoCadangan !== null ? formatRupiah(saldoCadangan) : "..."}
+                {saldoCadangan !== null && hasilNota.grandTotal > saldoCadangan ? " — MELEBIHI SALDO!" : ""}
+              </Text>
+            ) : null}
+            {metode === "hutang" ? (
+              <Text style={[styles.hintText, { marginTop: 6 }]}>
+                Dicatat sebagai hutang — supplier tetap tertaut ke toko tiap item.
+              </Text>
+            ) : null}
 
             <Text style={styles.label}>ID / Link Bukti Telegram (opsional)</Text>
             <TextInput

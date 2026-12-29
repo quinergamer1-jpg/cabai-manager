@@ -20,7 +20,7 @@ import {
   hitungTotalPembelian,
   validasiPemakaianStok,
 } from "@cabai/core";
-import { fetchAkunDana, type AkunDana } from "../lib/akun";
+import { hitungSemuaSaldoAkun, type AkunDana, type SaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
@@ -35,7 +35,7 @@ import {
 import { FormBeliModal } from "../components/FormBeliModal";
 import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
 
-type ModeForm = null | "beli" | "aplikasi" | "pilih_aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran" | "aktivitas_lahan" | "riwayat_beli";
+type ModeForm = null | "beli" | "aplikasi" | "pilih_aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran" | "aktivitas_lahan" | "riwayat_beli" | "kelola_toko";
 type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun" | "penaburan";
 
 interface CuacaTerakhir {
@@ -174,6 +174,7 @@ export default function CatatScreen({
   const [prodRiwayat, setProdRiwayat] = useState<
     Array<{ tanggal: string; tokoNama: string; jumlah: number; satuan: string; harga_satuan: number }>
   >([]);
+  const [tokoBaruKelola, setTokoBaruKelola] = useState("");
   const [petakList, setPetakList] = useState<PetakRow[]>([]);
   const [pekerjaList, setPekerjaList] = useState<PekerjaRow[]>([]);
   const [stokMap, setStokMap] = useState<Record<string, number>>({});
@@ -286,7 +287,7 @@ export default function CatatScreen({
   const [petikJatuhTempoHari, setPetikJatuhTempoHari] = useState<number | null>(null);
   const [piuBayar, setPiuBayar] = useState<PiutangRow | null>(null);
   const [piuParts, setPiuParts] = useState<PiuPart[]>([]);
-  const [akunList, setAkunList] = useState<AkunDana[]>([]);
+  const [akunList, setAkunList] = useState<SaldoAkun[]>([]);
 
   // Form Pengamatan
   const [obsJenis, setObsJenis] = useState<"pertumbuhan" | "hama" | "penyakit" | "cuaca">("hama");
@@ -465,7 +466,7 @@ export default function CatatScreen({
 
       setStokMap(nextStok);
       setStokDetail(nextDetail);
-      fetchAkunDana()
+      hitungSemuaSaldoAkun()
         .then(setAkunList)
         .catch(() => setAkunList([]));
       setPetikanList(
@@ -1734,6 +1735,48 @@ export default function CatatScreen({
     }
   }
 
+  async function tambahTokoKelola() {
+    const nama = tokoBaruKelola.trim();
+    if (!nama) return;
+    if (tokoList.some((t) => t.nama.toLowerCase() === nama.toLowerCase())) {
+      Alert.alert("Sudah ada", `Toko "${nama}" sudah terdaftar.`);
+      return;
+    }
+    try {
+      const penggunaId = await getPenggunaId();
+      const { data, error } = await supabase
+        .from("toko")
+        .insert({ id: makeUuid(), nama, created_by: penggunaId })
+        .select("id, nama")
+        .single();
+      if (error) throw error;
+      setTokoList((prev) => [...prev, data].sort((a, b) => a.nama.localeCompare(b.nama)));
+      setTokoBaruKelola("");
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal menambah toko."));
+    }
+  }
+
+  async function nonaktifkanToko(tokoId: string, nama: string) {
+    konfirmasiSimpan(
+      "Nonaktifkan Toko",
+      `Toko "${nama}" disembunyikan dari daftar. Riwayat pembelian tetap tersimpan.`,
+      async () => {
+        try {
+          const { error } = await supabase
+            .from("toko")
+            .update({ deleted_at: new Date().toISOString() })
+            .eq("id", tokoId);
+          if (error) throw error;
+          setTokoList((prev) => prev.filter((t) => t.id !== tokoId));
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menonaktifkan toko."));
+        }
+      },
+      "Ya, Nonaktifkan",
+    );
+  }
+
   async function simpanPengeluaranOps() {
     if (!siklusId) return;
     const totalManual = Number(keluarTotalStr.replace(/\D/g, "") || "0");
@@ -2149,6 +2192,12 @@ export default function CatatScreen({
           onPress={bukaRiwayatBeli}
         >
           <Text style={[styles.menuCardText, { color: "#37474F" }]}>Riwayat Beli</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6D4C41", backgroundColor: "#EFEBE9" }]}
+          onPress={() => setMode("kelola_toko")}
+        >
+          <Text style={[styles.menuCardText, { color: "#4E342E" }]}>Toko</Text>
         </TouchableOpacity>
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#E65100", backgroundColor: "#FFF3E0" }]}
@@ -4042,6 +4091,51 @@ export default function CatatScreen({
           </View>
         </View>
       </Modal>
+      {/* Modal Kelola Toko */}
+      <Modal visible={mode === "kelola_toko"} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Kelola Toko / Supplier</Text>
+            <Text style={styles.muted}>
+              Toko dipakai saat input nota pembelian — pilih per item produk.
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={tokoBaruKelola}
+              onChangeText={setTokoBaruKelola}
+              placeholder="Nama toko baru..."
+            />
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 8 }]}
+              onPress={tambahTokoKelola}
+            >
+              <Text style={styles.primaryBtnText}>+ Tambah Toko</Text>
+            </TouchableOpacity>
+            <ScrollView style={{ maxHeight: 320, marginTop: 10 }} nestedScrollEnabled>
+              {tokoList.length === 0 ? (
+                <Text style={styles.muted}>Belum ada toko terdaftar.</Text>
+              ) : (
+                tokoList.map((t) => (
+                  <View key={t.id} style={styles.card}>
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Text style={styles.value}>{t.nama}</Text>
+                      <TouchableOpacity onPress={() => nonaktifkanToko(t.id, t.nama)}>
+                        <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>Nonaktifkan</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ))
+              )}
+            </ScrollView>
+            <View style={styles.rowBtns}>
+              <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
+                <Text style={styles.cancelBtnText}>Tutup</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal Riwayat Pembelian */}
       <Modal visible={mode === "riwayat_beli"} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
