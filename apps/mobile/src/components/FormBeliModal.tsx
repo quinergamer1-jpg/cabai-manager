@@ -10,14 +10,14 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { hitungKeluarCadangan, hitungNotaPembelianProporsional } from "@cabai/core";
+import { hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok } from "@cabai/core";
 import { type AkunDana } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
-const PILIHAN_SATUAN = ["ml", "liter", "gr", "kg", "botol", "pcs"] as const;
+const PILIHAN_SATUAN = ["ml", "gram", "pcs"] as const;
 
 type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang";
 
@@ -151,7 +151,7 @@ export function FormBeliModal({
     (async () => {
       const { data } = await supabase
         .from("pembelian")
-        .select("tanggal, jumlah, satuan, harga_satuan, toko_id, supplier")
+        .select("tanggal, jumlah, satuan, harga_satuan, toko_id, supplier, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar")
         .eq("siklus_id", siklusId)
         .eq("produk_id", produkId)
         .order("tanggal", { ascending: false })
@@ -219,10 +219,12 @@ export function FormBeliModal({
     setSaving(true);
     try {
       const id = makeUuid();
+      const satuanStok = konversiIsiKeSatuanStok(1, satuanBaru).satuan;
       const { error } = await supabase.from("produk").insert({
         id,
         nama,
-        satuan_default: satuanBaru,
+        satuan_default: satuanStok,
+        satuan_stok: satuanStok,
         jenis: jenisBaru,
         unsur_hara: unsurBaru.trim() || null,
         bahan_aktif: bahanBaru.trim() || null,
@@ -237,7 +239,10 @@ export function FormBeliModal({
       setBahanBaru("");
       await onSaved();
     } catch (e) {
-      tampilkanError("Gagal Simpan Produk", getErrMsg(e, "Gagal mendaftarkan produk baru."));
+      const pesan = getErrMsg(e, "Gagal mendaftarkan produk baru.");
+      tampilkanError("Produk Belum Tersimpan", /duplicate|unique|already exists/i.test(pesan)
+        ? `Produk "${nama}" sudah terdaftar. Pilih produk yang sudah ada.`
+        : pesan);
     } finally {
       setSaving(false);
     }
@@ -437,6 +442,12 @@ export function FormBeliModal({
           jumlah: h.totalIsi,
           satuan: it.satuan,
           harga_satuan: h.totalIsi > 0 ? Math.round(h.subtotal / h.totalIsi) : 0,
+          jumlah_kemasan: it.jumlahKemasan,
+          isi_per_kemasan: it.isiPerKemasan,
+          satuan_isi: it.satuan,
+          harga_per_kemasan: it.hargaPerKemasan,
+          harga_per_satuan_dasar: h.biayaPerIsi,
+          total_isi: h.totalIsi,
           ongkir: h.ongkirProporsional,
           kelompok_id: kelompokId,
           nomor_nota: nomorNota,

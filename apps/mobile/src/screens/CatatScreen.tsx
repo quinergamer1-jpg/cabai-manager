@@ -15,6 +15,7 @@ import {
   hitungBadgePanen,
   hitungOmzetPetikan,
   hitungNotaPembelianProporsional,
+  konversiIsiKeSatuanStok,
   hitungRincianPengeluaranOps,
   hitungStokProduk,
   hitungTotalPembelian,
@@ -46,7 +47,7 @@ interface CuacaTerakhir {
 }
 type Cuaca = "cerah" | "mendung" | "hujan" | "angin_kencang";
 
-const PILIHAN_SATUAN = ["ml", "liter", "gr", "kg", "botol", "pcs"] as const;
+const PILIHAN_SATUAN = ["ml", "gram", "pcs"] as const;
 const DEFAULT_GRADES = ["A", "B", "C", "SDB", "SP", "PL"] as const;
 
 interface ProdukRow {
@@ -163,6 +164,11 @@ export default function CatatScreen({
       jumlah: number;
       satuan: string;
       harga_satuan: number;
+      jumlah_kemasan: number | null;
+      isi_per_kemasan: number | null;
+      satuan_isi: string | null;
+      harga_per_kemasan: number | null;
+      harga_per_satuan_dasar: number | null;
       total: number;
       nomor_nota: number | null;
       supplier: string | null;
@@ -209,6 +215,7 @@ export default function CatatScreen({
   const [produkBaruJenis, setProdukBaruJenis] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
   const [showTambahProduk, setShowTambahProduk] = useState(false);
   const [supplier, setSupplier] = useState("");
+  const [beliTokoId, setBeliTokoId] = useState<string | null>(null);
   const [beliJumlah, setBeliJumlah] = useState("");
   const [beliIsiKemasan, setBeliIsiKemasan] = useState("");
   const [beliHargaStr, setBeliHargaStr] = useState("");
@@ -613,7 +620,8 @@ export default function CatatScreen({
         .from("produk")
         .insert({
           nama,
-          satuan_default: produkBaruSatuan.trim() || "pcs",
+          satuan_default: konversiIsiKeSatuanStok(1, produkBaruSatuan.trim() || "pcs").satuan,
+          satuan_stok: konversiIsiKeSatuanStok(1, produkBaruSatuan.trim() || "pcs").satuan,
           jenis: produkBaruJenis,
         })
         .select("id, nama, satuan_default, jenis")
@@ -624,7 +632,13 @@ export default function CatatScreen({
       await muatData();
       if (data) setBeliProdukId(data.id);
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal menambah produk."));
+      const pesan = getErrMsg(e, "Gagal menambah produk.");
+      Alert.alert(
+        "Produk Belum Tersimpan",
+        /duplicate|unique|already exists/i.test(pesan)
+          ? `Produk "${nama}" sudah terdaftar. Pilih produk yang sudah ada.`
+          : pesan,
+      );
     }
       },
     );
@@ -746,6 +760,13 @@ export default function CatatScreen({
           jumlah: h.totalIsi,
           satuan: it.satuan,
           harga_satuan: h.totalIsi > 0 ? Math.round(h.subtotal / h.totalIsi) : 0,
+          jumlah_kemasan: it.jumlahKemasan,
+          isi_per_kemasan: it.isiPerKemasan,
+          satuan_isi: it.satuan,
+          harga_per_kemasan: it.hargaPerKemasan,
+          harga_per_satuan_dasar: h.biayaPerIsi,
+          total_isi: h.totalIsi,
+          toko_id: beliTokoId,
           ongkir: h.ongkirProporsional,
           kelompok_id: kelompokId,
           sumber_dana: multi ? "campuran" : parts[0].sumber,
@@ -1705,7 +1726,7 @@ export default function CatatScreen({
     try {
       const { data, error } = await supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, nomor_nota, supplier, toko_id, kelompok_id, sumber_dana, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, kelompok_id, sumber_dana, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: false })
         .limit(300);
@@ -1717,6 +1738,11 @@ export default function CatatScreen({
           jumlah: Number(r.jumlah),
           satuan: String(r.satuan),
           harga_satuan: Number(r.harga_satuan),
+          jumlah_kemasan: r.jumlah_kemasan == null ? null : Number(r.jumlah_kemasan),
+          isi_per_kemasan: r.isi_per_kemasan == null ? null : Number(r.isi_per_kemasan),
+          satuan_isi: r.satuan_isi == null ? null : String(r.satuan_isi),
+          harga_per_kemasan: r.harga_per_kemasan == null ? null : Number(r.harga_per_kemasan),
+          harga_per_satuan_dasar: r.harga_per_satuan_dasar == null ? null : Number(r.harga_per_satuan_dasar),
           total: Number(r.total),
           nomor_nota: (r.nomor_nota as number | null) ?? null,
           supplier: (r.supplier as string | null) ?? null,
@@ -1920,7 +1946,7 @@ export default function CatatScreen({
     try {
       const { data } = await supabase
         .from("pembelian")
-        .select("tanggal, jumlah, satuan, harga_satuan, toko_id, supplier, toko:toko_id(nama)")
+        .select("tanggal, jumlah, satuan, harga_satuan, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, toko_id, supplier, toko:toko_id(nama)")
         .eq("siklus_id", siklusId)
         .eq("produk_id", produkId)
         .order("tanggal", { ascending: false })
@@ -2961,7 +2987,21 @@ export default function CatatScreen({
             >
               <Text style={styles.secondaryBtnText}>＋ Tambah Bagian Pembayaran</Text>
             </TouchableOpacity>
-            <Text style={styles.label}>Supplier / Bukti Telegram (opsional)</Text>
+            <Text style={styles.label}>Toko pembelian (dipakai semua item nota)</Text>
+            <View style={styles.chipRow}>
+              <TouchableOpacity style={[styles.chip, !beliTokoId && styles.chipActive]} onPress={() => setBeliTokoId(null)}>
+                <Text style={[styles.chipText, !beliTokoId && styles.chipTextActive]}>Umum</Text>
+              </TouchableOpacity>
+              {tokoList.map((t) => (
+                <TouchableOpacity key={t.id} style={[styles.chip, beliTokoId === t.id && styles.chipActive]} onPress={() => { setBeliTokoId(t.id); setSupplier(t.nama); }}>
+                  <Text style={[styles.chipText, beliTokoId === t.id && styles.chipTextActive]}>{t.nama}</Text>
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity style={styles.chip} onPress={() => setMode("kelola_toko")}>
+                <Text style={styles.chipText}>+ Toko baru</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.label}>Nama toko lama / catatan (opsional)</Text>
             <TextInput
               style={styles.input}
               value={supplier}
@@ -2982,7 +3022,7 @@ export default function CatatScreen({
                   setDoubleCheck({
                     judul: "Konfirmasi Nota Pembelian",
                     baris: [
-                      `Toko: ${supplier.trim() || "Umum"}`,
+                      `Toko: ${tokoList.find((t) => t.id === beliTokoId)?.nama ?? (supplier.trim() || "Umum")}`,
                       `Jumlah Item: ${jmlItem} produk`,
                       `Produk: ${notaItems.length > 0
                         ? notaItems.map((it) => `${it.produkNama} ${it.jumlahKemasan}×${it.isiPerKemasan} ${it.satuan}`).join(", ")
@@ -3119,14 +3159,14 @@ export default function CatatScreen({
             {produkList.length === 0 ? (
               <View style={{ padding: 10, borderRadius: 8, backgroundColor: "#FFF3E0", borderWidth: 1, borderColor: "#FFB74D", marginBottom: 8 }}>
                 <Text style={{ fontSize: 13, color: "#E65100", fontWeight: "600" }}>
-                  Belum ada produk di stok. Beli/daftarkan produk terlebih dahulu.
+                  Belum ada produk. Tambahkan produk dan catat pembeliannya terlebih dahulu.
                 </Text>
                 <TouchableOpacity
                   style={[styles.secondaryBtn, { marginTop: 6, minHeight: 36, borderColor: "#1565C0" }]}
                   onPress={() => setMode("beli")}
                 >
                   <Text style={[styles.secondaryBtnText, { color: "#1565C0", fontSize: 13 }]}>
-                    + Tambah Produk Dulu
+                    + Tambah Produk / Pembelian
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -4505,7 +4545,7 @@ export default function CatatScreen({
                       {g.rows.map((r) => (
                         <Text key={r.id} style={[styles.muted, { marginTop: 2 }]}>
                           • {r.produk?.nama ?? "Produk"} — {r.toko?.nama ?? r.supplier ?? "Umum"} ·{" "}
-                          {Number(r.jumlah)} {r.satuan} · {formatRupiah(Number(r.total))}
+                          {r.jumlah_kemasan != null ? `${Number(r.jumlah_kemasan)} kemasan × ${Number(r.isi_per_kemasan)} ${r.satuan_isi}` : `${Number(r.jumlah)} ${r.satuan}`} · {formatRupiah(Number(r.harga_per_kemasan ?? r.harga_satuan))}/kemasan · dasar {formatRupiah(Number(r.harga_per_satuan_dasar ?? r.harga_satuan))}/{r.satuan} · total {formatRupiah(Number(r.total))}
                         </Text>
                       ))}
                     </View>

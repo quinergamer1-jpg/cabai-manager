@@ -152,6 +152,24 @@ export interface ItemNotaPembelianHasil extends ItemNotaPembelianInput {
   biayaPerIsi: number;
 }
 
+/** Mengubah satuan pembelian menjadi satuan stok kanonik. */
+export function normalisasiSatuanStok(satuan: string): "gram" | "ml" | "pcs" {
+  const s = satuan.trim().toLowerCase();
+  if (["gr", "g", "gram", "grams", "kg", "kilogram"].includes(s)) return "gram";
+  if (["ml", "mililiter", "milliliter", "liter", "l"].includes(s)) return "ml";
+  if (["pcs", "pc", "buah", "botol", "karung", "sachet", "kemasan"].includes(s)) return "pcs";
+  throw new Error(`satuan stok tidak didukung: ${satuan}`);
+}
+
+/** Konversi isi kemasan ke satuan stok kanonik; uang tetap integer rupiah. */
+export function konversiIsiKeSatuanStok(isi: number, satuan: string): { isi: number; satuan: "gram" | "ml" | "pcs" } {
+  if (!Number.isFinite(isi) || isi <= 0) throw new Error("isi kemasan harus lebih besar dari 0");
+  const s = satuan.trim().toLowerCase();
+  const dasar = normalisasiSatuanStok(s);
+  const faktor = s === "kg" || s === "kilogram" ? 1000 : s === "liter" || s === "l" ? 1000 : 1;
+  return { isi: Math.round(isi * faktor * 1000) / 1000, satuan: dasar };
+}
+
 /**
  * Menghitung nota pembelian multi-item dengan pembagian ongkir proporsional
  * berdasarkan persentase nilai produk, serta biaya per ml/gram isi kemasan.

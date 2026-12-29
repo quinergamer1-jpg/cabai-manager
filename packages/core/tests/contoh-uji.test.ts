@@ -26,6 +26,8 @@ import {
   hitungPosisiLabaInvestor,
   hitungNilaiStokAkhir,
   hitungAlokasiStokAkhir,
+  normalisasiSatuanStok,
+  konversiIsiKeSatuanStok,
 } from "../src/index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -104,6 +106,11 @@ describe("Rumus modal, porsi, dan status dana (MoU Pasal 3, 4, 15)", () => {
 });
 
 describe("Rumus operasional: pembelian, stok, dan petikan", () => {
+  it("menstandarkan gram/ml dan mengonversi kg/liter", () => {
+    assert.deepEqual(konversiIsiKeSatuanStok(1.5, "kg"), { isi: 1500, satuan: "gram" });
+    assert.deepEqual(konversiIsiKeSatuanStok(2, "liter"), { isi: 2000, satuan: "ml" });
+    assert.equal(normalisasiSatuanStok("botol"), "pcs");
+  });
   it("menghitung total pembelian termasuk ongkir", () => {
     assert.equal(hitungTotalPembelian(2.5, 40_000, 15_000), 115_000);
   });
