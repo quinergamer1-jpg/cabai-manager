@@ -543,7 +543,8 @@ export function FormBeliModal({
 
           <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
             <Text style={[styles.hintText, { marginBottom: 8 }]}>
-              Satu nota bisa berisi banyak produk — lama atau baru — dan tiap produk boleh dibeli di toko berbeda.
+              Isi berurutan: 1) pilih produk → 2) isi rincian & toko → ulangi untuk produk lain →
+              3) cek daftar nota & ongkir → 4) pilih pembayaran → 5) simpan.
             </Text>
             <View style={styles.rowBetween}>
               <Text style={styles.label}>1. Produk (pilih lama atau daftarkan baru)</Text>
@@ -553,6 +554,38 @@ export function FormBeliModal({
                 </Text>
               </TouchableOpacity>
             </View>
+
+            <TextInput
+              style={[styles.input, { marginBottom: 6 }]}
+              value={cariProduk}
+              onChangeText={setCariProduk}
+              placeholder="Ketik nama produk untuk mencari (mis. amis)..."
+            />
+            <Text style={[styles.hintText, { fontWeight: "700", marginBottom: 4 }]}>
+              {cariProduk.trim()
+                ? `Hasil pencarian (${produkList.filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase())).length}) — ketuk untuk memilih:`
+                : "Semua produk — ketuk untuk memilih:"}
+            </Text>
+            <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
+              <View style={styles.chipRow}>
+                {produkList
+                  .filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase()))
+                  .map((p) => {
+                    const aktif = produkId === p.id;
+                    return (
+                      <TouchableOpacity
+                        key={p.id}
+                        style={[styles.chip, aktif && styles.chipActive]}
+                        onPress={() => setProdukId(p.id)}
+                      >
+                        <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
+                          {p.nama} ({p.satuan_default})
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+              </View>
+            </ScrollView>
 
             {showProdukBaru ? (
               <View style={styles.subBox}>
@@ -656,41 +689,7 @@ export function FormBeliModal({
                   <Text style={styles.primaryBtnText}>Simpan Produk Baru</Text>
                 </TouchableOpacity>
               </View>
-            ) : (
-              <>
-                <TextInput
-                  style={[styles.input, { marginBottom: 6 }]}
-                  value={cariProduk}
-                  onChangeText={setCariProduk}
-                  placeholder="Ketik nama produk untuk mencari (mis. amis)..."
-                />
-                <Text style={[styles.hintText, { fontWeight: "700", marginBottom: 4 }]}>
-                  {cariProduk.trim()
-                    ? `Hasil pencarian (${produkList.filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase())).length}) — ketuk untuk memilih:`
-                    : "Semua produk — ketuk untuk memilih:"}
-                </Text>
-                <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
-                  <View style={styles.chipRow}>
-                    {produkList
-                      .filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase()))
-                      .map((p) => {
-                        const aktif = produkId === p.id;
-                        return (
-                          <TouchableOpacity
-                            key={p.id}
-                            style={[styles.chip, aktif && styles.chipActive]}
-                            onPress={() => setProdukId(p.id)}
-                          >
-                            <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
-                              {p.nama} ({p.satuan_default})
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                  </View>
-                </ScrollView>
-              </>
-            )}
+            ) : null}
 
             {/* 2. Input Kemasan & Harga — tampil begitu produk terpilih,
                 termasuk produk baru yang baru disimpan (form massal tetap terbuka) */}
@@ -879,7 +878,7 @@ export function FormBeliModal({
               </Text>
             </View>
 
-            <Text style={styles.label}>Metode Pembayaran</Text>
+            <Text style={styles.label}>4. Metode Pembayaran</Text>
             <View style={styles.chipRow}>
               {(rekeningList.length > 0
                 ? (["tunai", "transfer", "cadangan", "hutang"] as const)
@@ -934,7 +933,7 @@ export function FormBeliModal({
               </Text>
             ) : null}
 
-            <Text style={styles.label}>Bukti Foto Nota (opsional)</Text>
+            <Text style={styles.label}>5. Bukti Foto Nota (opsional)</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <TouchableOpacity
                 style={[styles.outlineBtn, { marginTop: 0, flex: 1 }]}
