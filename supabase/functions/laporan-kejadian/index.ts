@@ -17,7 +17,7 @@ const AMBANG_CADANGAN_MIN = 500_000;
 const HST_MODAL_LAMBAT = 90;
 const BATAS_UTANG_TUA_HARI = 30;
 // Upah dianggap jatuh tempo setelah sekian hari belum lunas
-const BATAS_UPAH_HARI = 7;
+const BATAS_UPAH_HARI = 6;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",

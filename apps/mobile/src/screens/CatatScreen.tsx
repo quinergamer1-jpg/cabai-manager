@@ -151,6 +151,7 @@ export default function CatatScreen({
   } | null>(null);
   const [hst, setHst] = useState<number | null>(null);
   const [produkList, setProdukList] = useState<ProdukRow[]>([]);
+  const [tokoList, setTokoList] = useState<Array<{ id: string; nama: string }>>([]);
   const [petakList, setPetakList] = useState<PetakRow[]>([]);
   const [pekerjaList, setPekerjaList] = useState<PekerjaRow[]>([]);
   const [stokMap, setStokMap] = useState<Record<string, number>>({});
@@ -372,6 +373,13 @@ export default function CatatScreen({
         .order("nama", { ascending: true });
       if (errP) throw errP;
       setProdukList(prodData ?? []);
+
+      const { data: tokoData } = await supabase
+        .from("toko")
+        .select("id, nama")
+        .is("deleted_at", null)
+        .order("nama", { ascending: true });
+      setTokoList(tokoData ?? []);
 
       if (!aktifId) return;
 
@@ -2294,6 +2302,7 @@ export default function CatatScreen({
         siklusId={siklusId ?? ""}
         hst={hst}
         produkList={produkList}
+        tokoList={tokoList}
         akunList={akunList}
         onClose={() => setMode(null)}
         onSaved={muatData}
