@@ -604,7 +604,7 @@ export function FormBeliModal({
                 )}
                 {produkBaruTerakhir ? (
                   <Text style={[styles.hintText, { color: "#2E7D32", fontWeight: "700" }]}>
-                    ✓ "{produkBaruTerakhir}" tersimpan — isi nama berikutnya, atau tutup untuk memilihnya di daftar.
+                    ✓ "{produkBaruTerakhir}" tersimpan — lengkapi rincian di bawah, atau isi nama produk baru berikutnya.
                   </Text>
                 ) : null}
                 <TouchableOpacity
@@ -646,8 +646,9 @@ export function FormBeliModal({
               </>
             )}
 
-            {/* 2. Input Kemasan & Harga — hanya tampil jika produk sudah dipilih */}
-            {produkTerpilih && !showProdukBaru && (
+            {/* 2. Input Kemasan & Harga — tampil begitu produk terpilih,
+                termasuk produk baru yang baru disimpan (form massal tetap terbuka) */}
+            {produkTerpilih && (
               <View style={styles.subBox}>
                 <Text style={styles.label}>
                   2. Toko & Rincian: {produkTerpilih.nama} ({produkTerpilih.satuan_default})
