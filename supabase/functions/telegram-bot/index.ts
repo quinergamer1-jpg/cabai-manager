@@ -176,18 +176,13 @@ Deno.serve(async (req) => {
     }
 
     if (cmd === "/hpp" && terdaftar.peran !== "investor") {
-      const [{ data: beli }, { data: keluar }, { data: petik }, { data: pekerjas }] = await Promise.all([
+      const [{ data: beli }, { data: keluar }, { data: petik }, { data: abs }] = await Promise.all([
         supabase.from("pembelian").select("total").eq("siklus_id", siklus.id),
         supabase.from("pengeluaran").select("total").eq("siklus_id", siklus.id),
         supabase.from("petikan").select("kg").eq("siklus_id", siklus.id),
-        supabase.from("pekerja").select("id").eq("siklus_id", siklus.id).is("deleted_at", null),
+        supabase.from("absensi").select("upah").eq("siklus_id", siklus.id),
       ]);
-      const pIds = (pekerjas ?? []).map((p) => p.id);
-      let totalUpah = 0;
-      if (pIds.length > 0) {
-        const { data: abs } = await supabase.from("absensi").select("upah").in("pekerja_id", pIds);
-        totalUpah = (abs ?? []).reduce((a, r) => a + Number(r.upah), 0);
-      }
+      const totalUpah = (abs ?? []).reduce((a, r) => a + Number(r.upah), 0);
       const totalBiaya =
         (beli ?? []).reduce((a, r) => a + Number(r.total), 0) +
         (keluar ?? []).reduce((a, r) => a + Number(r.total), 0) +
@@ -269,21 +264,16 @@ Deno.serve(async (req) => {
 
     if (cmd === "/biaya" && terdaftar.peran !== "investor") {
       const filter = parts.slice(1).join(" ").trim().toLowerCase();
-      const [{ data: prodList }, { data: beliList }, { data: keluarList }, { data: pekerjas }] =
+      const [{ data: prodList }, { data: beliList }, { data: keluarList }, { data: abs }] =
         await Promise.all([
           supabase.from("produk").select("id, nama, jenis").is("deleted_at", null),
           supabase.from("pembelian").select("produk_id, total").eq("siklus_id", siklus.id),
           supabase.from("pengeluaran").select("kategori, barang_jasa, total").eq("siklus_id", siklus.id),
-          supabase.from("pekerja").select("id").eq("siklus_id", siklus.id).is("deleted_at", null),
+          supabase.from("absensi").select("upah").eq("siklus_id", siklus.id),
         ]);
 
       const prodMap = new Map((prodList ?? []).map((p) => [p.id, p]));
-      let totalUpah = 0;
-      const pIds = (pekerjas ?? []).map((p) => p.id);
-      if (pIds.length > 0) {
-        const { data: abs } = await supabase.from("absensi").select("upah").in("pekerja_id", pIds);
-        totalUpah = (abs ?? []).reduce((a, r) => a + Number(r.upah), 0);
-      }
+      const totalUpah = (abs ?? []).reduce((a, r) => a + Number(r.upah), 0);
 
       if (!filter) {
         let beliPupuk = 0;

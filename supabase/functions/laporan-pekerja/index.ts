@@ -87,7 +87,6 @@ Deno.serve(async (req: Request) => {
     const { data: pekerja } = await supabase
       .from("pekerja")
       .select("id, nama")
-      .eq("siklus_id", siklusId)
       .is("deleted_at", null);
     const namaMap = new Map((pekerja ?? []).map((p: any) => [p.id, p.nama ?? "Pekerja"]));
 

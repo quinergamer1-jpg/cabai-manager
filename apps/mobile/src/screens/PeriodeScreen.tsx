@@ -131,7 +131,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       setSiklus(aktif);
       if (!aktif) return;
 
-      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }, { data: utangData }, { data: pekerjaData }, { data: beliData }] = await Promise.all([
+      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }, { data: utangData }, { data: beliData }] = await Promise.all([
         supabase
           .from("periode")
           .select(
@@ -165,24 +165,19 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           .eq("status", "belum_lunas")
           .is("deleted_at", null),
         supabase
-          .from("pekerja")
-          .select("id")
-          .eq("siklus_id", aktif.id)
-          .is("deleted_at", null),
-        supabase
           .from("pembelian")
           .select("total")
           .eq("siklus_id", aktif.id),
       ]);
 
       // Saran kewajiban jatuh tempo = upah belum dibayar + utang belum lunas.
-      const pIds = (pekerjaData ?? []).map((p: any) => p.id);
+      // (pekerja kini master global — filter absensi lewat siklus_id)
       let upahTerutang = 0;
-      if (pIds.length > 0) {
+      {
         const { data: absData } = await supabase
           .from("absensi")
           .select("upah, terbayar, status_bayar")
-          .in("pekerja_id", pIds);
+          .eq("siklus_id", aktif.id);
         for (const a of absData ?? []) {
           const sisa = Number(a.upah ?? 0) - Number(a.terbayar ?? 0);
           if (a.status_bayar !== "lunas" && sisa > 0) upahTerutang += sisa;

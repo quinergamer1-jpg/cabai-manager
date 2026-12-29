@@ -155,7 +155,7 @@ export default function LaporanScreen({
           namaPetakMap(),
           namaProdukMap(),
           supabase.from("pengguna").select("id, nama"),
-          supabase.from("pekerja").select("id, nama").eq("siklus_id", siklus.id).is("deleted_at", null),
+          supabase.from("pekerja").select("id, nama").is("deleted_at", null),
         ]);
         const opMap = new Map((ops ?? []).map((o: any) => [o.id, o.nama]));
         const pkMap = new Map((pk ?? []).map((p: any) => [p.id, p.nama]));
@@ -321,29 +321,19 @@ export default function LaporanScreen({
           })),
         });
       } else if (jenis === "biaya") {
-        const { data: pekerja } = await supabase
-          .from("pekerja")
-          .select("id")
+        const { data: abs } = await supabase
+          .from("absensi")
+          .select("tanggal, kegiatan, jumlah_hari, upah")
           .eq("siklus_id", siklus.id)
-          .is("deleted_at", null);
-        const pekerjaIds = (pekerja ?? []).map((p: any) => p.id);
-        const [{ data: abs }, { data: keluar }] = await Promise.all([
-          pekerjaIds.length
-            ? supabase
-                .from("absensi")
-                .select("tanggal, kegiatan, jumlah_hari, upah")
-                .in("pekerja_id", pekerjaIds)
-                .gte("tanggal", dari)
-                .lte("tanggal", sampai)
-            : Promise.resolve({ data: [] as any[] }),
-          supabase
-            .from("pengeluaran")
-            .select("tanggal, kategori, barang_jasa, kegiatan, total, sumber_dana")
-            .eq("siklus_id", siklus.id)
-            .gte("tanggal", dari)
-            .lte("tanggal", sampai)
-            .order("tanggal", { ascending: true }),
-        ]);
+          .gte("tanggal", dari)
+          .lte("tanggal", sampai);
+        const { data: keluar } = await supabase
+          .from("pengeluaran")
+          .select("tanggal, kategori, barang_jasa, kegiatan, total, sumber_dana")
+          .eq("siklus_id", siklus.id)
+          .gte("tanggal", dari)
+          .lte("tanggal", sampai)
+          .order("tanggal", { ascending: true });
         const perKeg = new Map<string, { upah: number; hari: number }>();
         for (const a of abs ?? []) {
           const k = (a.kegiatan ?? "").trim() || "Lainnya";

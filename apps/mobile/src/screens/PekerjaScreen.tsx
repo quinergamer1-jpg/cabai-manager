@@ -72,6 +72,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   const [detailPekerjaTarget, setDetailPekerjaTarget] = useState<PekerjaRow | null>(null);
   const [detailPekerjaAbsensi, setDetailPekerjaAbsensi] = useState<AbsensiRow[]>([]);
 
+  // Modal gabungkan duplikat (master global sejak migrasi 0037)
+  const [showGabungModal, setShowGabungModal] = useState(false);
+  const [gabungSrc, setGabungSrc] = useState("");
+  const [gabungDst, setGabungDst] = useState("");
+  const [gabungSaving, setGabungSaving] = useState(false);
+
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
@@ -82,12 +88,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         setSiklusNama(aktif?.nama ?? "");
       }
       setSiklusId(aktifId);
-      if (!aktifId) return;
 
+      // Pekerja = master global lintas siklus (migrasi 0037);
+      // riwayat per siklus/lahan tetap di absensi.
       const { data: pekData, error: errP } = await supabase
         .from("pekerja")
         .select("id, nama, status, upah_default, no_hp")
-        .eq("siklus_id", aktifId)
         .is("deleted_at", null)
         .order("nama", { ascending: true });
       if (errP) throw errP;
@@ -118,7 +124,6 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   }, [muatData]);
 
   async function simpanPekerja() {
-    if (!siklusId) return;
     const upahDefault = Number(upahDefaultStr.replace(/\D/g, "") || "55000");
     const namaAkhir = namaPekerja.trim() || `Pekerja ${pekerjaList.length + 1}`;
     konfirmasiSimpan(
@@ -128,7 +133,6 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         setSaving(true);
         try {
       const { error } = await supabase.from("pekerja").insert({
-        siklus_id: siklusId,
         nama: namaPekerja.trim() || `Pekerja ${pekerjaList.length + 1}`,
         status: "harian",
         upah_default: upahDefault,
@@ -216,6 +220,100 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       Alert.alert("Kirim Link Nota", `Pilih cara mengirim ke ${pekerja.nama ?? "pekerja"}:`, tombol);
     } catch {
       Alert.alert("Gagal", "Tidak bisa membuka aplikasi pesan.");
+    }
+  }
+
+  async function gabungPekerja() {
+    if (!gabungSrc || !gabungDst || gabungSrc === gabungDst) {
+      Alert.alert("Validasi", "Pilih pekerja sumber dan tujuan yang berbeda.");
+      return;
+    }
+    const src = pekerjaList.find((p) => p.id === gabungSrc);
+    const dst = pekerjaList.find((p) => p.id === gabungDst);
+    if (!src || !dst) return;
+    konfirmasiSimpan(
+      "Gabungkan Pekerja",
+      `Semua catatan "${src.nama ?? "Pekerja"}" dipindah ke "${dst.nama ?? "Pekerja"}", lalu data "${src.nama ?? "Pekerja"}" dinonaktifkan. Tindakan ini tercatat di audit log.`,
+      async () => {
+        setGabungSaving(true);
+        try {
+          const { error: e1 } = await supabase
+            .from("absensi")
+            .update({ pekerja_id: gabungDst })
+            .eq("pekerja_id", gabungSrc);
+          if (e1) throw e1;
+          const { error: e2 } = await supabase
+            .from("aplikasi")
+            .update({ pekerja_id: gabungDst })
+            .eq("pekerja_id", gabungSrc);
+          if (e2) throw e2;
+          // aplikasi.pekerja_ids adalah uuid[] — tidak bisa di-join, update manual per baris
+          const { data: apps } = await supabase
+            .from("aplikasi")
+            .select("id, pekerja_ids")
+            .not("pekerja_ids", "is", null)
+            .limit(5000);
+          for (const a of apps ?? []) {
+            const arr = (a.pekerja_ids as string[] | null) ?? [];
+            if (arr.includes(gabungSrc)) {
+              const next = [...new Set(arr.map((id) => (id === gabungSrc ? gabungDst : id)))];
+              const { error: ea } = await supabase
+                .from("aplikasi")
+                .update({ pekerja_ids: next })
+                .eq("id", a.id);
+              if (ea) throw ea;
+            }
+          }
+          const { error: e3 } = await supabase
+            .from("slip_pembayaran")
+            .update({ pekerja_id: gabungDst })
+            .eq("pekerja_id", gabungSrc);
+          if (e3) throw e3;
+          const { error: e4 } = await supabase
+            .from("pekerja")
+            .update({ deleted_at: new Date().toISOString() })
+            .eq("id", gabungSrc);
+          if (e4) throw e4;
+          setShowGabungModal(false);
+          setGabungSrc("");
+          setGabungDst("");
+          await muatData();
+          Alert.alert("Berhasil", `"${src.nama ?? "Pekerja"}" digabung ke "${dst.nama ?? "Pekerja"}".`);
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menggabungkan pekerja."));
+        } finally {
+          setGabungSaving(false);
+        }
+      },
+      "Ya, Gabungkan",
+    );
+  }
+
+  async function cetakPdfPekerja() {
+    if (!detailPekerjaTarget) return;
+    try {
+      const { data } = await supabase
+        .from("absensi")
+        .select("tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
+        .eq("pekerja_id", detailPekerjaTarget.id)
+        .order("tanggal", { ascending: true })
+        .limit(500);
+      cetakLaporanPekerja({
+        namaPekerja: detailPekerjaTarget.nama ?? "Pekerja",
+        siklusNama: siklusNama || "Semua Siklus",
+        dari: "2000-01-01",
+        sampai: new Date().toISOString().slice(0, 10),
+        baris: (data ?? []).map((a: any) => ({
+          tanggal: a.tanggal,
+          kegiatan: a.kegiatan ?? "",
+          jumlah_hari: Number(a.jumlah_hari),
+          upah: Number(a.upah),
+          terbayar: Number(a.terbayar ?? 0),
+          status_bayar: a.status_bayar,
+        })),
+      });
+    } catch (e) {
+      Alert.alert("Gagal", getErrMsg(e, "Gagal membuat PDF."));
     }
   }
 
@@ -362,7 +460,17 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               style={[styles.secondaryBtn, styles.flexBtn]}
               onPress={() => setShowLaporanModal(true)}
             >
-              <Text style={styles.secondaryBtnText}>Laporan Pekerja (PDF)</Text>
+              <Text style={styles.secondaryBtnText}>Laporan (PDF)</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.secondaryBtn, styles.flexBtn]}
+              onPress={() => {
+                setGabungSrc("");
+                setGabungDst("");
+                setShowGabungModal(true);
+              }}
+            >
+              <Text style={styles.secondaryBtnText}>Gabung</Text>
             </TouchableOpacity>
           </View>
 
@@ -712,6 +820,67 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         </View>
       </Modal>
 
+      {/* Modal Gabungkan Duplikat */}
+      <Modal visible={showGabungModal} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Gabungkan Pekerja Duplikat</Text>
+            <Text style={styles.muted}>
+              Pindahkan seluruh riwayat pekerja sumber ke pekerja tujuan, lalu nonaktifkan yang sumber.
+            </Text>
+            <Text style={styles.label}>Pekerja yang disingkirkan (duplikat)</Text>
+            <ScrollView style={{ maxHeight: 160 }} nestedScrollEnabled>
+              <View style={styles.chipRow}>
+                {pekerjaList.map((p) => (
+                  <TouchableOpacity
+                    key={p.id}
+                    style={[styles.chip, gabungSrc === p.id && styles.chipActive]}
+                    onPress={() => setGabungSrc(gabungSrc === p.id ? "" : p.id)}
+                  >
+                    <Text style={[styles.chipText, gabungSrc === p.id && styles.chipTextActive]}>
+                      {p.nama ?? "Pekerja"}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </ScrollView>
+            <Text style={styles.label}>Digabung ke (profil utama)</Text>
+            <ScrollView style={{ maxHeight: 160 }} nestedScrollEnabled>
+              <View style={styles.chipRow}>
+                {pekerjaList
+                  .filter((p) => p.id !== gabungSrc)
+                  .map((p) => (
+                    <TouchableOpacity
+                      key={p.id}
+                      style={[styles.chip, gabungDst === p.id && styles.chipActive]}
+                      onPress={() => setGabungDst(gabungDst === p.id ? "" : p.id)}
+                    >
+                      <Text style={[styles.chipText, gabungDst === p.id && styles.chipTextActive]}>
+                        {p.nama ?? "Pekerja"}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+              </View>
+            </ScrollView>
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setShowGabungModal(false)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={gabungPekerja}
+                disabled={gabungSaving}
+              >
+                <Text style={styles.primaryBtnText}>{gabungSaving ? "Memproses..." : "Gabungkan"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal Detail Pekerja */}
       <Modal visible={detailPekerjaTarget !== null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
@@ -721,12 +890,33 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
             <Text style={styles.muted}>
               {detailPekerjaTarget?.status === "borongan" ? "Borongan" : "Harian"} · Upah: {formatRupiah(Number(detailPekerjaTarget?.upah_default ?? 0))}
             </Text>
+            {(() => {
+              const totUpah = detailPekerjaAbsensi.reduce((a, b) => a + Number(b.upah ?? 0), 0);
+              const totTerbayar = detailPekerjaAbsensi.reduce((a, b) => a + Number(b.terbayar ?? 0), 0);
+              const totHari = detailPekerjaAbsensi.reduce((a, b) => a + Number(b.jumlah_hari ?? 0), 0);
+              const totSisa = detailPekerjaAbsensi
+                .filter((b) => b.status_bayar !== "lunas")
+                .reduce((a, b) => a + Math.max(0, Number(b.upah ?? 0) - Number(b.terbayar ?? 0)), 0);
+              return (
+                <View style={[styles.card, { marginTop: 8 }]}>
+                  <Text style={styles.muted}>Rekap ({detailPekerjaAbsensi.length} catatan):</Text>
+                  <Text style={styles.muted}>Total hari: {totHari} · Total upah: {formatRupiah(totUpah)}</Text>
+                  <Text style={styles.muted}>Terbayar: {formatRupiah(totTerbayar)} · Sisa: <Text style={{ color: "#C62828", fontWeight: "700" }}>{formatRupiah(totSisa)}</Text></Text>
+                </View>
+              );
+            })()}
             <View style={{ flexDirection: "row", gap: 8, marginTop: 12 }}>
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
                 onPress={() => detailPekerjaTarget && buatLinkNotaPekerja(detailPekerjaTarget)}
               >
-                <Text style={styles.primaryBtnText}>Kirim Link Nota Upah</Text>
+                <Text style={styles.primaryBtnText}>Kirim Link Nota</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, styles.flexBtn]}
+                onPress={cetakPdfPekerja}
+              >
+                <Text style={styles.secondaryBtnText}>PDF Rekap</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.secondaryBtn, styles.flexBtn]}

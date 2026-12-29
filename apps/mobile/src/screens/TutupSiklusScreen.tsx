@@ -101,7 +101,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           .select("pembeli, jumlah, jatuh_tempo, petikan!inner(siklus_id)")
           .eq("petikan.siklus_id", s.id)
           .eq("status", "belum"),
-        supabase.from("pekerja").select("id, nama").eq("siklus_id", s.id).is("deleted_at", null),
+        supabase.from("pekerja").select("id, nama").is("deleted_at", null),
         supabase
           .from("cadangan_mutasi")
           .select("saldo_sesudah")
@@ -126,13 +126,12 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       ]);
 
       let absBelum = 0;
-      const pIds = (pekerjas ?? []).map((p) => p.id);
       let absRows: { pekerja_id: string; upah: number | null; terbayar: number | null; status_bayar: string | null }[] = [];
-      if (pIds.length > 0) {
+      {
         const { data: abs } = await supabase
           .from("absensi")
           .select("id, pekerja_id, upah, terbayar, status_bayar")
-          .in("pekerja_id", pIds);
+          .eq("siklus_id", s.id);
         absRows = abs ?? [];
         absBelum = absRows.filter((a) => a.status_bayar === "belum" && Number(a.upah ?? 0) - Number(a.terbayar ?? 0) > 0).length;
       }

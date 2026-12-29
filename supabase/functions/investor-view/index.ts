@@ -252,7 +252,6 @@ Deno.serve(async (req) => {
         supabase
           .from("pekerja")
           .select("id, nama, status, upah_default")
-          .eq("siklus_id", inv.siklus_id)
           .is("deleted_at", null),
       ),
       safe(

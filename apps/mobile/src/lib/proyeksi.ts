@@ -129,7 +129,7 @@ export async function hitungProyeksiBerjalan(
 ): Promise<ProyeksiBerjalan> {
   const lte = (q: any) => (sampai ? q.lte("tanggal", sampai) : q);
 
-  const [petik, keluar, ut, utPel, beli, app, pekerja] = await Promise.all([
+  const [petik, keluar, ut, utPel, beli, app] = await Promise.all([
     lte(supabase.from("petikan").select("kg, omzet").eq("siklus_id", siklusId)),
     lte(supabase.from("pengeluaran").select("total").eq("siklus_id", siklusId)),
     supabase
@@ -147,17 +147,16 @@ export async function hitungProyeksiBerjalan(
       .from("aplikasi")
       .select("produk_id, tanggal, jumlah_habis, created_at")
       .eq("siklus_id", siklusId)),
-    supabase.from("pekerja").select("id").eq("siklus_id", siklusId).is("deleted_at", null),
   ]);
 
-  // Upah belum dibayar dari absensi (butuh id pekerja dulu).
-  const pIds = (pekerja.data ?? []).map((p: any) => p.id);
+  // Upah belum dibayar dari absensi siklus ini (pekerja kini master global,
+  // jadi filter lewat absensi.siklus_id — bukan lagi lewat id pekerja).
   let upahBelum = 0;
-  if (pIds.length > 0) {
+  {
     let q = supabase
       .from("absensi")
       .select("upah, terbayar")
-      .in("pekerja_id", pIds)
+      .eq("siklus_id", siklusId)
       .eq("status_bayar", "belum");
     if (sampai) q = q.lte("tanggal", sampai);
     const { data: abs } = await q;

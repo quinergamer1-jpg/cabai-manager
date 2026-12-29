@@ -216,12 +216,8 @@ Deno.serve(async (req: Request) => {
         .slice(0, 8);
       for (const x of piuSort) baris.push(`• ${x.p.pembeli} — sisa ${formatRp(x.sisa)} (tempo ${x.p.jatuh_tempo ?? "-"})`);
     } else if (jenis === "biaya") {
-      const { data: pekerja } = await supabase.from("pekerja").select("id").eq("siklus_id", siklusId).is("deleted_at", null);
-      const pekerjaIds = (pekerja ?? []).map((p: any) => p.id);
       const [{ data: abs }, { data: keluar }] = await Promise.all([
-        pekerjaIds.length
-          ? supabase.from("absensi").select("kegiatan, jumlah_hari, upah").in("pekerja_id", pekerjaIds).gte("tanggal", dari).lte("tanggal", sampai)
-          : Promise.resolve({ data: [] as any[] }),
+        supabase.from("absensi").select("kegiatan, jumlah_hari, upah").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai),
         supabase.from("pengeluaran").select("tanggal, kategori, barang_jasa, kegiatan, total").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai),
       ]);
       const perKeg = new Map<string, { upah: number; hari: number }>();
@@ -378,7 +374,7 @@ Deno.serve(async (req: Request) => {
       const [{ data: petik }, { data: keluar }, { data: pekerja }, { data: abs }, { data: ut }, { data: utPel }, { data: beli }, { data: app }] = await Promise.all([
         supabase.from("petikan").select("id, tanggal, kg, grade, harga_per_kg, omzet").eq("siklus_id", siklusId).lte("tanggal", sampai).order("tanggal"),
         supabase.from("pengeluaran").select("kategori, total, tanggal, kegiatan").eq("siklus_id", siklusId).lte("tanggal", sampai),
-        supabase.from("pekerja").select("id, nama").eq("siklus_id", siklusId).is("deleted_at", null),
+        supabase.from("pekerja").select("id, nama").is("deleted_at", null),
         supabase.from("absensi").select("pekerja_id, tanggal, petikan_id, jenis_kegiatan, kegiatan, upah, terbayar, status_bayar").eq("siklus_id", siklusId).lte("tanggal", sampai).limit(5000),
         supabase.from("utang").select("id, jenis, jumlah").eq("siklus_id", siklusId).eq("status", "belum_lunas").is("deleted_at", null),
         supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", siklusId).is("deleted_at", null),
