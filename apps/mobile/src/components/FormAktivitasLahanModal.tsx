@@ -92,6 +92,7 @@ export function FormAktivitasLahanModal({
   const [cariProduk, setCariProduk] = useState("");
   const [herbiId, setHerbiId] = useState("");
   const [herbiDosis, setHerbiDosis] = useState("");
+  const [metodeUpah, setMetodeUpah] = useState<"hutang" | "tunai" | "transfer" | "cadangan">("hutang");
   const [campuran, setCampuran] = useState<
     Array<{ produkId: string; nama: string; satuan: string; dosis: number }>
   >([]);
@@ -268,6 +269,10 @@ export function FormAktivitasLahanModal({
       if (errApp) throw errApp;
 
       // Absensi per pekerja — upah masuk kewajiban (status belum), dibayar via alur upah biasa
+      const totalUpah = pekerjaIds.reduce(
+        (s, pid) => s + Number(pekerjaList.find((x) => x.id === pid)?.upah_default ?? 0),
+        0,
+      );
       const absRows = pekerjaIds.map((pid) => {
         const p = pekerjaList.find((x) => x.id === pid);
         return {
@@ -280,12 +285,29 @@ export function FormAktivitasLahanModal({
           kegiatan: `${label} ${petakNama}`.trim(),
           jumlah_hari: 1,
           upah: Number(p?.upah_default ?? 0),
-          status_bayar: "belum",
+          status_bayar: metodeUpah === "hutang" ? "belum" : "lunas",
           created_by: penggunaId,
         };
       });
       const { error: errAbs } = await supabase.from("absensi").insert(absRows);
       if (errAbs) throw errAbs;
+
+      // Upah langsung dibayar → catat pengeluaran tunai/transfer/cadangan
+      if (metodeUpah !== "hutang" && totalUpah > 0) {
+        const { error: errPg } = await supabase.from("pengeluaran").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal,
+          kategori: "tenaga_kerja",
+          barang_jasa: `Upah ${label} (${pekerjaIds.length} org, ${metodeUpah})`,
+          kegiatan: `${label} — ${petakNama}`,
+          total: totalUpah,
+          sumber_dana: metodeUpah === "cadangan" ? "cadangan" : "kas",
+          status_anggaran: "dalam_pagu",
+          created_by: penggunaId,
+        });
+        if (errPg) throw errPg;
+      }
 
       setPetakId(null);
       setPekerjaIds([]);
@@ -301,6 +323,7 @@ export function FormAktivitasLahanModal({
       setHerbiId("");
       setHerbiDosis("");
       setCampuran([]);
+      setMetodeUpah("hutang");
       onClose();
       await onSaved();
     } catch (e) {
@@ -371,6 +394,31 @@ export function FormAktivitasLahanModal({
             </ScrollView>
             {pekerjaIds.length > 0 ? (
               <Text style={styles.muted}>{pekerjaIds.length} pekerja dipilih</Text>
+            ) : null}
+            {pekerjaIds.length > 0 ? (
+              <>
+                <Text style={styles.label}>Status upah pekerja</Text>
+                <View style={styles.chipRow}>
+                  {(
+                    [
+                      { key: "hutang", label: "Belum dibayar" },
+                      { key: "tunai", label: "Tunai" },
+                      { key: "transfer", label: "Transfer" },
+                      { key: "cadangan", label: "Cadangan" },
+                    ] as const
+                  ).map((m) => (
+                    <TouchableOpacity
+                      key={m.key}
+                      style={[styles.chip, metodeUpah === m.key && styles.chipActive]}
+                      onPress={() => setMetodeUpah(m.key)}
+                    >
+                      <Text style={[styles.chipText, metodeUpah === m.key && styles.chipTextActive]}>
+                        {m.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </>
             ) : null}
 
             {perluVolume ? (

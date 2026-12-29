@@ -367,7 +367,9 @@ export function FormAktivitasModal({
             : Math.round((p?.upah_default ?? 55000) * (h > 0 ? h : 0.5));
           return {
             id: makeUuid(),
+            siklus_id: siklusId,
             pekerja_id: pid,
+            petak_id: petakIdSingle,
             tanggal,
             kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}${pakaiTakaran ? "" : ` (${volumeAir}L)`}`,
             jumlah_hari: h > 0 ? h : 0.5,
