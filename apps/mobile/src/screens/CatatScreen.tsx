@@ -22,7 +22,7 @@ import {
 } from "@cabai/core";
 import { hitungSemuaSaldoAkun, type AkunDana, type SaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
-import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
@@ -167,6 +167,9 @@ export default function CatatScreen({
       nomor_nota: number | null;
       supplier: string | null;
       toko_id: string | null;
+      kelompok_id: string | null;
+      sumber_dana: string | null;
+      void_untuk_kelompok_id: string | null;
       produk: { nama: string } | null;
       toko: { nama: string } | null;
     }>
@@ -1683,7 +1686,7 @@ export default function CatatScreen({
     try {
       const { data, error } = await supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, nomor_nota, supplier, toko_id, produk:produk_id(nama), toko:toko_id(nama)")
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, nomor_nota, supplier, toko_id, kelompok_id, sumber_dana, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: false })
         .limit(300);
@@ -1699,6 +1702,9 @@ export default function CatatScreen({
           nomor_nota: (r.nomor_nota as number | null) ?? null,
           supplier: (r.supplier as string | null) ?? null,
           toko_id: (r.toko_id as string | null) ?? null,
+          kelompok_id: (r.kelompok_id as string | null) ?? null,
+          sumber_dana: (r.sumber_dana as string | null) ?? null,
+          void_untuk_kelompok_id: (r.void_untuk_kelompok_id as string | null) ?? null,
           produk: Array.isArray(r.produk) ? ((r.produk[0] as { nama: string }) ?? null) : (r.produk as { nama: string } | null),
           toko: Array.isArray(r.toko) ? ((r.toko[0] as { nama: string }) ?? null) : (r.toko as { nama: string } | null),
         })),
@@ -1708,6 +1714,185 @@ export default function CatatScreen({
     } finally {
       setRiwayatLoading(false);
     }
+  }
+
+  /** Batalkan nota: insert baris pembalik (negatif) — ledger tetap append-only. */
+  async function voidNotaBeli(params: {
+    kelompokId: string | null;
+    rowId: string | null;
+    label: string;
+    total: number;
+  }) {
+    if (!siklusId) return;
+    setSaving(true);
+    try {
+      const penggunaId = await getPenggunaId();
+      const tanggal = todayIso();
+      const catatanVoid = `Void ${params.label}`;
+
+      // 1. Ambil baris asli (jumlah positif) — per kelompok atau baris tunggal
+      let q = supabase
+        .from("pembelian")
+        .select("*")
+        .eq("siklus_id", siklusId)
+        .gt("jumlah", 0);
+      q = params.kelompokId ? q.eq("kelompok_id", params.kelompokId) : q.eq("id", params.rowId ?? "");
+      const { data: asli, error: errAsli } = await q;
+      if (errAsli) throw errAsli;
+      const rowsAsli = (asli ?? []) as unknown as Array<Record<string, unknown>>;
+      if (rowsAsli.length === 0) {
+        Alert.alert("Info", "Nota ini sudah dibatalkan atau tidak ditemukan.");
+        return;
+      }
+
+      // 2. Cek utang terkait — blokir bila sudah ada pelunasan
+      const adaHutang = rowsAsli.some((r) => r.sumber_dana === "hutang");
+      const kelompokAsli = (rowsAsli[0].kelompok_id as string | null) ?? null;
+      if (adaHutang && kelompokAsli) {
+        const { data: utangRows } = await supabase
+          .from("utang")
+          .select("id, status")
+          .eq("referensi_tabel", "pembelian")
+          .eq("referensi_id", kelompokAsli)
+          .is("deleted_at", null);
+        const utangAktif = (utangRows ?? []).filter((u) => u.status !== "lunas");
+        if (utangAktif.length > 0) {
+          const { count } = await supabase
+            .from("utang_pelunasan")
+            .select("id", { count: "exact", head: true })
+            .in("utang_id", utangAktif.map((u) => u.id))
+            .is("deleted_at", null);
+          if ((count ?? 0) > 0) {
+            Alert.alert(
+              "Tidak bisa dibatalkan",
+              "Nota ini punya hutang yang sudah dicicil. Lunasi/manual perbaiki dulu di menu Utang Piutang.",
+            );
+            return;
+          }
+          // Belum lunas & belum dicicil -> hapus catatan utangnya (soft delete)
+          await supabase
+            .from("utang")
+            .update({ deleted_at: new Date().toISOString() })
+            .in("id", utangAktif.map((u) => u.id));
+        }
+      }
+
+      // 3. Baris pembalik pembelian (stok & saldo kas otomatis terbalik)
+      const reversalRows = rowsAsli.map((r) => ({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        tanggal,
+        supplier: r.supplier,
+        toko_id: r.toko_id,
+        produk_id: r.produk_id,
+        jumlah: -Number(r.jumlah),
+        satuan: r.satuan,
+        harga_satuan: Number(r.harga_satuan),
+        ongkir: -Number(r.ongkir ?? 0),
+        kelompok_id: kelompokAsli,
+        nomor_nota: null,
+        sumber_dana: r.sumber_dana,
+        metode: r.metode ?? "tunai",
+        akun_id: r.akun_id,
+        bukti_ref: r.bukti_ref,
+        keterangan: catatanVoid,
+        void_untuk_kelompok_id: kelompokAsli ?? params.rowId,
+        created_by: penggunaId,
+      }));
+      const { error: errRev } = await supabase.from("pembelian").insert(reversalRows);
+      if (errRev) throw errRev;
+
+      // 4. Baris pembalik pembayaran split (bila ada)
+      if (kelompokAsli) {
+        const { data: bayarRows } = await supabase
+          .from("pembelian_bayar")
+          .select("*")
+          .eq("kelompok_id", kelompokAsli)
+          .is("deleted_at", null);
+        const parts = (bayarRows ?? []) as unknown as Array<Record<string, unknown>>;
+        if (parts.length > 0) {
+          const { error: errBayar } = await supabase.from("pembelian_bayar").insert(
+            parts.map((p) => ({
+              kelompok_id: kelompokAsli,
+              siklus_id: siklusId,
+              tanggal,
+              sumber_dana: p.sumber_dana,
+              metode: p.metode ?? null,
+              akun_id: p.akun_id,
+              jumlah: -Number(p.jumlah),
+              keterangan: catatanVoid,
+              created_by: penggunaId,
+            })),
+          );
+          if (errBayar) throw errBayar;
+        }
+      }
+
+      // 5. Refund cadangan (mutasi masuk) — nominal = bagian yang dibayar cadangan
+      let totalCadangan = 0;
+      if (kelompokAsli) {
+        const { data: bayarCad } = await supabase
+          .from("pembelian_bayar")
+          .select("jumlah")
+          .eq("kelompok_id", kelompokAsli)
+          .eq("sumber_dana", "cadangan")
+          .gt("jumlah", 0)
+          .is("deleted_at", null);
+        totalCadangan = (bayarCad ?? []).reduce((a, b) => a + Number(b.jumlah), 0);
+      }
+      if (totalCadangan === 0) {
+        totalCadangan = rowsAsli
+          .filter((r) => r.sumber_dana === "cadangan")
+          .reduce((a, r) => a + Math.abs(Number(r.total)), 0);
+      }
+      if (totalCadangan > 0) {
+        const { data: cadLast } = await supabase
+          .from("cadangan_mutasi")
+          .select("saldo_sesudah")
+          .eq("siklus_id", siklusId)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const saldoCad = Number(cadLast?.saldo_sesudah ?? 0);
+        const { error: errCad } = await supabase.from("cadangan_mutasi").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal,
+          jenis: "masuk",
+          jumlah: totalCadangan,
+          saldo_sesudah: saldoCad + totalCadangan,
+          keterangan: `Refund void ${params.label}`,
+          created_by: penggunaId,
+        });
+        if (errCad) throw errCad;
+      }
+
+      Alert.alert("Berhasil", `${params.label} telah dibatalkan. Stok & saldo otomatis dikembalikan.`);
+      await bukaRiwayatBeli();
+      await muatData();
+    } catch (e) {
+      tampilkanError("Gagal Batalkan Nota", getErrMsg(e, "Gagal membatalkan nota."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function konfirmasiVoidNota(key: string, isKelompok: boolean, nomorNota: number | null, total: number) {
+    const label = nomorNota ? `Nota #${nomorNota}` : "nota pembelian ini";
+    konfirmasiSimpan(
+      `Batalkan ${label}?`,
+      `Semua item di nota ini akan dibalik: stok berkurang, saldo kas/cadangan kembali, ` +
+        `dan hutang terkait (bila ada) dihapus selama belum dicicil. Total nota ${formatRupiah(total)}. ` +
+        `Data asli TIDAK dihapus — tercatat sebagai entri pembalik. Lanjutkan?`,
+      () =>
+        voidNotaBeli({
+          kelompokId: isKelompok ? key : null,
+          rowId: isKelompok ? null : key,
+          label,
+          total,
+        }),
+      "Ya, Batalkan Nota",
+    );
   }
 
   async function muatProdRiwayat(produkId: string) {
@@ -4223,41 +4408,90 @@ export default function CatatScreen({
               <Text style={styles.muted}>Memuat...</Text>
             ) : (
               <ScrollView style={{ maxHeight: 380 }} nestedScrollEnabled>
-                {riwayatBeli
-                  .filter((r) => {
+                {(() => {
+                  const q = riwayatCari.trim().toLowerCase();
+                  const lolosFilter = (r: (typeof riwayatBeli)[number]) => {
                     if (riwayatTokoId && r.toko_id !== riwayatTokoId) return false;
-                    const q = riwayatCari.trim().toLowerCase();
                     if (!q) return true;
                     const tokoNama = r.toko?.nama ?? r.supplier ?? "";
                     return (
                       (r.produk?.nama ?? "").toLowerCase().includes(q) ||
                       tokoNama.toLowerCase().includes(q)
                     );
-                  })
-                  .map((r) => (
-                    <View key={r.id} style={styles.card}>
-                      <Text style={styles.value}>
-                        {r.nomor_nota ? `Nota #${r.nomor_nota} · ` : ""}
-                        {r.produk?.nama ?? "Produk"} — {r.tanggal}
-                      </Text>
-                      <Text style={styles.muted}>
-                        {r.toko?.nama ?? r.supplier ?? "Umum"} · {Number(r.jumlah)} {r.satuan} ·{" "}
-                        {formatRupiah(Number(r.harga_satuan))}/{r.satuan} · Total {formatRupiah(Number(r.total))}
-                      </Text>
-                    </View>
-                  ))}
-                {riwayatBeli.filter((r) => {
-                  if (riwayatTokoId && r.toko_id !== riwayatTokoId) return false;
-                  const q = riwayatCari.trim().toLowerCase();
-                  if (!q) return true;
-                  const tokoNama = r.toko?.nama ?? r.supplier ?? "";
-                  return (
-                    (r.produk?.nama ?? "").toLowerCase().includes(q) ||
-                    tokoNama.toLowerCase().includes(q)
+                  };
+                  // Kelompokkan per nota (kelompok_id); baris lama tanpa kelompok = 1 baris/nota.
+                  // Baris pembalik (jumlah < 0) tidak ditampilkan sebagai item.
+                  const groups = new Map<
+                    string,
+                    {
+                      key: string;
+                      isKelompok: boolean;
+                      nomorNota: number | null;
+                      tanggal: string;
+                      rows: typeof riwayatBeli;
+                      total: number;
+                      sudahVoid: boolean;
+                    }
+                  >();
+                  for (const r of riwayatBeli) {
+                    if (Number(r.jumlah) <= 0) continue;
+                    if (!lolosFilter(r)) continue;
+                    const isKelompok = !!r.kelompok_id;
+                    const key = isKelompok ? (r.kelompok_id as string) : r.id;
+                    let g = groups.get(key);
+                    if (!g) {
+                      g = {
+                        key,
+                        isKelompok,
+                        nomorNota: r.nomor_nota,
+                        tanggal: r.tanggal,
+                        rows: [],
+                        total: 0,
+                        sudahVoid: riwayatBeli.some((x) => x.void_untuk_kelompok_id === key),
+                      };
+                      groups.set(key, g);
+                    }
+                    g.rows.push(r);
+                    g.total += Number(r.total);
+                  }
+                  const daftar = [...groups.values()].sort((a, b) =>
+                    a.tanggal < b.tanggal ? 1 : -1,
                   );
-                }).length === 0 ? (
-                  <Text style={styles.muted}>Tidak ada pembelian cocok.</Text>
-                ) : null}
+                  if (daftar.length === 0) {
+                    return <Text style={styles.muted}>Tidak ada pembelian cocok.</Text>;
+                  }
+                  return daftar.map((g) => (
+                    <View key={g.key} style={styles.card}>
+                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                        <Text style={styles.value}>
+                          {g.nomorNota ? `Nota #${g.nomorNota}` : "Nota"} — {g.tanggal}
+                          {g.sudahVoid ? "  (DIBATALKAN)" : ""}
+                        </Text>
+                        {!g.sudahVoid ? (
+                          <TouchableOpacity
+                            disabled={saving}
+                            onPress={() =>
+                              konfirmasiVoidNota(g.key, g.isKelompok, g.nomorNota, g.total)
+                            }
+                          >
+                            <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>
+                              Batalkan
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View>
+                      <Text style={styles.muted}>
+                        {g.rows.length} item · Total {formatRupiah(g.total)}
+                      </Text>
+                      {g.rows.map((r) => (
+                        <Text key={r.id} style={[styles.muted, { marginTop: 2 }]}>
+                          • {r.produk?.nama ?? "Produk"} — {r.toko?.nama ?? r.supplier ?? "Umum"} ·{" "}
+                          {Number(r.jumlah)} {r.satuan} · {formatRupiah(Number(r.total))}
+                        </Text>
+                      ))}
+                    </View>
+                  ));
+                })()}
               </ScrollView>
             )}
             <View style={styles.rowBtns}>

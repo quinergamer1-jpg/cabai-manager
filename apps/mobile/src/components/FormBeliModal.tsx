@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { hitungNotaPembelianProporsional } from "@cabai/core";
+import { hitungKeluarCadangan, hitungNotaPembelianProporsional } from "@cabai/core";
 import { type AkunDana } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
@@ -89,6 +90,7 @@ export function FormBeliModal({
   const [metode, setMetode] = useState<MetodeBeli>("tunai");
   const [akunId, setAkunId] = useState<string>("");
   const [buktiRef, setBuktiRef] = useState("");
+  const [sendingFoto, setSendingFoto] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -282,6 +284,10 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
       return;
     }
+    if (metode === "transfer" && !akunId) {
+      Alert.alert("Validasi", "Pilih rekening tujuan untuk pembayaran transfer.");
+      return;
+    }
     // Hitung nomor nota berikutnya untuk ditampilkan di konfirmasi
     const { data: kelompokLama } = await supabase
       .from("pembelian")
@@ -292,12 +298,69 @@ export function FormBeliModal({
     setShowConfirm(true);
   }
 
+  /** Foto nota kertas -> kirim ke Telegram (grup Bukti Lapangan) -> simpan message_id sbg bukti_ref. */
+  async function kirimFotoNota(base64: string) {
+    setSendingFoto(true);
+    try {
+      const caption = [
+        "📄 Foto Nota Pembelian",
+        `📦 ${notaItems.length} item`,
+        `💰 Total: ${formatRupiah(hasilNota.grandTotal)}`,
+        `🏪 Toko: ${[...new Set(notaItems.map((it) => {
+          if (it.tokoId) return tokoList.find((t) => t.id === it.tokoId)?.nama ?? "-";
+          return it.tokoBaruNama.trim() || "Umum";
+        }))].join(", ")}`,
+      ].join("\n");
+      const { data, error } = await supabase.functions.invoke("kirim-foto-telegram", {
+        body: { imageBase64: base64, caption },
+      });
+      if (error || !data?.ok) {
+        throw new Error(error?.message || data?.error || "Gagal mengirim foto ke Telegram.");
+      }
+      setBuktiRef(String(data.message_id));
+      Alert.alert("Berhasil", `Foto nota terkirim ke Telegram (ID: ${data.message_id}).`);
+    } catch (e) {
+      tampilkanError("Gagal Kirim Foto", getErrMsg(e, "Gagal mengirim foto nota."));
+    } finally {
+      setSendingFoto(false);
+    }
+  }
+
+  function ambilFotoNota() {
+    if (Platform.OS !== "web" || typeof document === "undefined") {
+      Alert.alert("Info", "Fitur kamera langsung saat ini tersedia di versi web/PWA.");
+      return;
+    }
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.setAttribute("capture", "environment");
+    input.onchange = (e: Event) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === "string") {
+          void kirimFotoNota(reader.result);
+        }
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  }
+
   async function simpanNota() {
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
       const tanggal = todayIso();
-      const sumberDana = metode === "cadangan" ? "cadangan" : "kas";
+      const sumberDana =
+        metode === "cadangan" ? "cadangan" : metode === "hutang" ? "hutang" : "kas";
+      const metodeBayar = metode === "transfer" ? "transfer" : "tunai";
+      // Akun kas default untuk tunai; transfer wajib pilih rekening
+      const akunKasDefault = akunList.find((a) => a.jenis === "kas")?.id ?? null;
+      const akunPembeli =
+        sumberDana === "kas" ? (akunId || (metode === "tunai" ? akunKasDefault : null)) : null;
 
       // Resolve toko per item: existing / buat baru / kosong.
       // Satu nama toko baru hanya dibuat sekali walau dipakai banyak item.
@@ -349,12 +412,70 @@ export function FormBeliModal({
           kelompok_id: kelompokId,
           nomor_nota: nomorNota,
           sumber_dana: sumberDana,
+          metode: metodeBayar,
+          akun_id: akunPembeli,
           bukti_ref: buktiRef.trim() || null,
           created_by: penggunaId,
         };
       });
       const { error } = await supabase.from("pembelian").insert(rows);
       if (error) throw error;
+
+      // Efek samping pembayaran non-kas:
+      // - cadangan -> mutasi cadangan keluar (saldo berkurang)
+      // - hutang    -> catat utang (uang belum keluar)
+      if (metode === "cadangan") {
+        const totalCad = hasilNota.grandTotal;
+        const { data: cadLast } = await supabase
+          .from("cadangan_mutasi")
+          .select("saldo_sesudah")
+          .eq("siklus_id", siklusId)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const saldoCad = Number(cadLast?.saldo_sesudah ?? 0);
+        const hCad = hitungKeluarCadangan(totalCad, saldoCad);
+        if (hCad.keluar > 0) {
+          const { error: errCad } = await supabase.from("cadangan_mutasi").insert({
+            id: makeUuid(),
+            siklus_id: siklusId,
+            tanggal,
+            jenis: "keluar",
+            jumlah: hCad.keluar,
+            saldo_sesudah: hCad.saldoSesudah,
+            keterangan:
+              hCad.kurang > 0
+                ? `Pembelian Nota #${nomorNota} (kurang ${formatRupiah(hCad.kurang)} tidak tertutup cadangan)`
+                : `Pembelian Nota #${nomorNota}`,
+            created_by: penggunaId,
+          });
+          if (errCad) throw errCad;
+        }
+      }
+
+      if (metode === "hutang") {
+        const namaTokoNota = [
+          ...new Set(
+            notaItems.map((it) => {
+              if (it.tokoId) return tokoList.find((t) => t.id === it.tokoId)?.nama ?? null;
+              return it.tokoBaruNama.trim() || null;
+            }).filter(Boolean) as string[],
+          ),
+        ].join(", ");
+        const { error: errUtang } = await supabase.from("utang").insert({
+          id: makeUuid(),
+          siklus_id: siklusId,
+          tanggal,
+          pihak: namaTokoNota || "Belum diisi",
+          jenis: "pembelian",
+          barang_jasa: `Pembelian Nota #${nomorNota}: ${notaItems.map((it) => it.produkNama).join(", ")}`,
+          jumlah: hasilNota.grandTotal,
+          referensi_tabel: "pembelian",
+          referensi_id: kelompokId,
+          created_by: penggunaId,
+        });
+        if (errUtang) throw errUtang;
+      }
 
       setShowConfirm(false);
       setNotaItems([]);
@@ -726,12 +847,33 @@ export function FormBeliModal({
               </Text>
             ) : null}
 
-            <Text style={styles.label}>ID / Link Bukti Telegram (opsional)</Text>
+            <Text style={styles.label}>Bukti Foto Nota (opsional)</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <TouchableOpacity
+                style={[styles.outlineBtn, { marginTop: 0, flex: 1 }]}
+                onPress={ambilFotoNota}
+                disabled={sendingFoto}
+              >
+                <Text style={styles.outlineBtnText}>
+                  {sendingFoto ? "Mengirim foto..." : buktiRef ? "Ganti Foto Nota" : "Ambil Foto Nota"}
+                </Text>
+              </TouchableOpacity>
+              {buktiRef ? (
+                <TouchableOpacity onPress={() => setBuktiRef("")}>
+                  <Text style={[styles.linkText, { color: "#C62828" }]}>Hapus</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            <Text style={[styles.hintText, { marginTop: 4 }]}>
+              {buktiRef
+                ? `Foto tersimpan di Telegram (ID: ${buktiRef})`
+                : "Foto langsung dikirim ke grup Bukti Lapangan Telegram."}
+            </Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, { marginTop: 6 }]}
               value={buktiRef}
               onChangeText={setBuktiRef}
-              placeholder="ID pesan atau https://t.me/..."
+              placeholder="Atau isi ID pesan / https://t.me/... manual"
             />
           </ScrollView>
 
