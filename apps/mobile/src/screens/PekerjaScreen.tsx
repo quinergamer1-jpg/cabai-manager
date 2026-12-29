@@ -78,6 +78,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   const [gabungDst, setGabungDst] = useState("");
   const [gabungSaving, setGabungSaving] = useState(false);
 
+  // Koreksi upah per baris absensi
+  const [editAbsTarget, setEditAbsTarget] = useState<AbsensiRow | null>(null);
+  const [editAbsUpahStr, setEditAbsUpahStr] = useState("");
+  const [editAbsHariStr, setEditAbsHariStr] = useState("");
+  const [editAbsKegiatan, setEditAbsKegiatan] = useState("");
+
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
@@ -286,6 +292,46 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         }
       },
       "Ya, Gabungkan",
+    );
+  }
+
+  function bukaKoreksiAbsensi(a: AbsensiRow) {
+    setEditAbsTarget(a);
+    setEditAbsUpahStr(formatInputRibuan(String(a.upah)));
+    setEditAbsHariStr(String(a.jumlah_hari));
+    setEditAbsKegiatan(a.kegiatan ?? "");
+  }
+
+  async function simpanKoreksiAbsensi() {
+    if (!editAbsTarget) return;
+    const upah = Number(editAbsUpahStr.replace(/\D/g, "") || "0");
+    const hari = Number(editAbsHariStr.replace(",", ".") || "0");
+    if (upah < 0 || !Number.isFinite(hari) || hari <= 0) {
+      Alert.alert("Validasi", "Upah & jumlah hari tidak valid.");
+      return;
+    }
+    konfirmasiSimpan(
+      "Koreksi Catatan Upah",
+      `Upah: ${formatRupiah(upah)} · Hari: ${hari} · Kegiatan: ${editAbsKegiatan.trim() || "-"}\nPerubahan tercatat di audit log.`,
+      async () => {
+        try {
+          const { error } = await supabase
+            .from("absensi")
+            .update({
+              upah,
+              jumlah_hari: hari,
+              kegiatan: editAbsKegiatan.trim() || null,
+            })
+            .eq("id", editAbsTarget.id);
+          if (error) throw error;
+          setEditAbsTarget(null);
+          await muatData();
+          if (detailPekerjaTarget) await muatDetailPekerja(detailPekerjaTarget.id);
+        } catch (e) {
+          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan koreksi."));
+        }
+      },
+      "Ya, Koreksi",
     );
   }
 
@@ -881,6 +927,53 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         </View>
       </Modal>
 
+      {/* Modal Koreksi Absensi */}
+      <Modal visible={editAbsTarget !== null} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.sectionTitle}>Koreksi Catatan Upah</Text>
+            <Text style={styles.muted}>
+              {editAbsTarget?.tanggal} · {editAbsTarget?.kegiatan ?? "-"}
+            </Text>
+            <Text style={styles.label}>Jumlah hari</Text>
+            <TextInput
+              style={styles.input}
+              value={editAbsHariStr}
+              onChangeText={setEditAbsHariStr}
+              keyboardType="decimal-pad"
+            />
+            <Text style={styles.label}>Upah (Rp)</Text>
+            <TextInput
+              style={styles.input}
+              value={editAbsUpahStr}
+              onChangeText={(t) => setEditAbsUpahStr(formatInputRibuan(t))}
+              keyboardType="numeric"
+            />
+            <Text style={styles.label}>Kegiatan</Text>
+            <TextInput
+              style={styles.input}
+              value={editAbsKegiatan}
+              onChangeText={setEditAbsKegiatan}
+              placeholder="Contoh: Penyiangan Petak A"
+            />
+            <View style={styles.rowBtns}>
+              <TouchableOpacity
+                style={[styles.cancelBtn, styles.flexBtn]}
+                onPress={() => setEditAbsTarget(null)}
+              >
+                <Text style={styles.cancelBtnText}>Batal</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, styles.flexBtn]}
+                onPress={simpanKoreksiAbsensi}
+              >
+                <Text style={styles.primaryBtnText}>Simpan Koreksi</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Modal Detail Pekerja */}
       <Modal visible={detailPekerjaTarget !== null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
@@ -929,12 +1022,17 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
             <ScrollView style={{ maxHeight: 300 }}>
               {detailPekerjaAbsensi.map((a) => (
                 <View key={a.id} style={styles.card}>
-                  <Text style={styles.muted}>
-                    {a.tanggal} · {a.jumlah_hari} hari ·{" "}
-                    {Number(a.terbayar ?? 0) > 0 && a.status_bayar === "belum"
-                      ? `Sisa ${formatRupiah(Math.max(0, Number(a.upah) - Number(a.terbayar)))}`
-                      : formatRupiah(Number(a.upah))}
-                  </Text>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                    <Text style={styles.muted}>
+                      {a.tanggal} · {a.jumlah_hari} hari ·{" "}
+                      {Number(a.terbayar ?? 0) > 0 && a.status_bayar === "belum"
+                        ? `Sisa ${formatRupiah(Math.max(0, Number(a.upah) - Number(a.terbayar)))}`
+                        : formatRupiah(Number(a.upah))}
+                    </Text>
+                    <TouchableOpacity onPress={() => bukaKoreksiAbsensi(a)}>
+                      <Text style={{ color: "#1565C0", fontWeight: "700", fontSize: 12 }}>Koreksi</Text>
+                    </TouchableOpacity>
+                  </View>
                   <Text style={styles.muted}>
                     {a.kegiatan ?? "-"} · {a.status_bayar === "lunas" ? "Lunas" : "Belum dibayar"}
                   </Text>

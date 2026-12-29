@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
@@ -93,6 +94,7 @@ export function FormAktivitasLahanModal({
   const [herbiId, setHerbiId] = useState("");
   const [herbiDosis, setHerbiDosis] = useState("");
   const [metodeUpah, setMetodeUpah] = useState<"hutang" | "tunai" | "transfer" | "cadangan">("hutang");
+  const [upahMap, setUpahMap] = useState<Record<string, string>>({});
   const [campuran, setCampuran] = useState<
     Array<{ produkId: string; nama: string; satuan: string; dosis: number }>
   >([]);
@@ -269,10 +271,13 @@ export function FormAktivitasLahanModal({
       if (errApp) throw errApp;
 
       // Absensi per pekerja — upah masuk kewajiban (status belum), dibayar via alur upah biasa
-      const totalUpah = pekerjaIds.reduce(
-        (s, pid) => s + Number(pekerjaList.find((x) => x.id === pid)?.upah_default ?? 0),
-        0,
-      );
+      // Upah per pekerja: input manual menang atas upah_default
+      const upahPerPekerja = (pid: string) => {
+        const custom = upahMap[pid];
+        if (custom && custom.trim()) return Number(custom.replace(/\D/g, "") || "0");
+        return Number(pekerjaList.find((x) => x.id === pid)?.upah_default ?? 0);
+      };
+      const totalUpah = pekerjaIds.reduce((s, pid) => s + upahPerPekerja(pid), 0);
       const absRows = pekerjaIds.map((pid) => {
         const p = pekerjaList.find((x) => x.id === pid);
         return {
@@ -284,7 +289,7 @@ export function FormAktivitasLahanModal({
           jenis_kegiatan: jenis,
           kegiatan: `${label} ${petakNama}`.trim(),
           jumlah_hari: 1,
-          upah: Number(p?.upah_default ?? 0),
+          upah: upahPerPekerja(pid),
           status_bayar: metodeUpah === "hutang" ? "belum" : "lunas",
           created_by: penggunaId,
         };
@@ -324,6 +329,7 @@ export function FormAktivitasLahanModal({
       setHerbiDosis("");
       setCampuran([]);
       setMetodeUpah("hutang");
+      setUpahMap({});
       onClose();
       await onSaved();
     } catch (e) {
@@ -394,6 +400,28 @@ export function FormAktivitasLahanModal({
             </ScrollView>
             {pekerjaIds.length > 0 ? (
               <Text style={styles.muted}>{pekerjaIds.length} pekerja dipilih</Text>
+            ) : null}
+            {pekerjaIds.length > 0 ? (
+              <>
+                <Text style={styles.label}>Upah per pekerja (kosongkan = pakai upah default)</Text>
+                {pekerjaIds.map((pid) => {
+                  const p = pekerjaList.find((x) => x.id === pid);
+                  return (
+                    <View key={pid} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                      <Text style={{ flex: 1, fontSize: 13, color: "#333" }} numberOfLines={1}>
+                        {p?.nama ?? "Pekerja"} · default {formatRupiah(Number(p?.upah_default ?? 0))}
+                      </Text>
+                      <TextInput
+                        style={[styles.input, { width: 130 }]}
+                        value={upahMap[pid] ?? ""}
+                        onChangeText={(t) => setUpahMap((prev) => ({ ...prev, [pid]: formatInputRibuan(t) }))}
+                        placeholder={formatRupiah(Number(p?.upah_default ?? 0))}
+                        keyboardType="numeric"
+                      />
+                    </View>
+                  );
+                })}
+              </>
             ) : null}
             {pekerjaIds.length > 0 ? (
               <>
