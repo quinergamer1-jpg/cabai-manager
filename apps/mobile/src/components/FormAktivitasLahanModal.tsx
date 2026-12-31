@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
+import { validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 export type JenisAktivitasLahan =
@@ -52,6 +53,7 @@ interface CuacaTerakhirInfo {
 }
 
 interface Props {
+  akunList?: SaldoAkun[];
   visible: boolean;
   siklusId: string;
   jenis: JenisAktivitasLahan;
@@ -67,6 +69,7 @@ interface Props {
 }
 
 export function FormAktivitasLahanModal({
+  akunList = [],
   visible,
   siklusId,
   jenis,
@@ -94,6 +97,7 @@ export function FormAktivitasLahanModal({
   const [herbiId, setHerbiId] = useState("");
   const [herbiDosis, setHerbiDosis] = useState("");
   const [metodeUpah, setMetodeUpah] = useState<"hutang" | "tunai" | "transfer" | "cadangan">("hutang");
+  const [akunUpahId, setAkunUpahId] = useState("");
   const [upahMap, setUpahMap] = useState<Record<string, string>>({});
   const [campuran, setCampuran] = useState<
     Array<{ produkId: string; nama: string; satuan: string; dosis: number }>
@@ -209,6 +213,19 @@ export function FormAktivitasLahanModal({
       return;
     }
 
+    const upahTotal = pekerjaIds.reduce((sum, id) => {
+      const manual = upahMap[id]?.trim();
+      return sum + (manual ? Number(manual.replace(/\D/g, "") || "0") : Number(pekerjaList.find((p) => p.id === id)?.upah_default ?? 0));
+    }, 0);
+    const kandidat = akunList.filter((a) => a.aktif && (metodeUpah === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"));
+    const akunBayar = kandidat.find((a) => a.id === akunUpahId) ?? (kandidat.length === 1 ? kandidat[0] : undefined);
+    if ((metodeUpah === "tunai" || metodeUpah === "transfer") && upahTotal > 0) {
+      const cek = validasiSaldoAkun(akunBayar, upahTotal);
+      if (!cek.ok) {
+        Alert.alert("Validasi saldo", cek.pesan);
+        return;
+      }
+    }
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -308,6 +325,8 @@ export function FormAktivitasLahanModal({
           kegiatan: `${label} — ${petakNama}`,
           total: totalUpah,
           sumber_dana: metodeUpah === "cadangan" ? "cadangan" : "kas",
+          akun_id: metodeUpah === "cadangan" ? null : akunBayar?.id ?? null,
+          metode: metodeUpah === "transfer" ? "transfer" : "tunai",
           status_anggaran: "dalam_pagu",
           created_by: penggunaId,
         });
@@ -446,6 +465,15 @@ export function FormAktivitasLahanModal({
                     </TouchableOpacity>
                   ))}
                 </View>
+                {(metodeUpah === "tunai" || metodeUpah === "transfer") && (
+                  <View style={styles.chipRow}>
+                    {akunList.filter((a) => a.aktif && (metodeUpah === "tunai" ? a.jenis === "kas" : a.jenis !== "kas")).map((a) => (
+                      <TouchableOpacity key={a.id} style={[styles.chip, akunUpahId === a.id && styles.chipActive]} onPress={() => setAkunUpahId(a.id)}>
+                        <Text style={styles.chipText}>{a.nama} ({formatRupiah(a.saldo)})</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
               </>
             ) : null}
 

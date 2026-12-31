@@ -21,7 +21,7 @@ import {
   hitungTotalPembelian,
   validasiPemakaianStok,
 } from "@cabai/core";
-import { hitungSemuaSaldoAkun, type AkunDana, type SaldoAkun } from "../lib/akun";
+import { hitungSemuaSaldoAkun, validasiSaldoAkun, type AkunDana, type SaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
@@ -1243,6 +1243,12 @@ export default function CatatScreen({
       return;
     }
 
+    const totalBiayaPanenDibayar = petikBiayaStatusBayar === "sudah"
+      ? [petikBiayaPetik, petikBiayaSortir, petikBiayaPikul, petikBiayaKirim, petikBiayaKopi, petikBiayaRokok, petikBiayaMakan, petikBiayaBbm]
+          .reduce((sum, nilai) => sum + Number(nilai.replace(/\D/g, "") || "0"), 0)
+      : 0;
+    if (petikSumberDana === "kas" && !cekSaldoKeluar(totalBiayaPanenDibayar, akunFields().akun_id)) return;
+
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -1400,6 +1406,16 @@ export default function CatatScreen({
 
   function akunFields(): { akun_id: string | null; metode: "tunai" | "transfer" } {
     return { akun_id: pengAkunId ?? akunDefault(pengMetode), metode: pengMetode };
+  }
+
+  function cekSaldoKeluar(nominal: number, akunId: string | null | undefined): boolean {
+    if (nominal <= 0) return true;
+    const cek = validasiSaldoAkun(akunList.find((a) => a.id === akunId), nominal);
+    if (!cek.ok) {
+      Alert.alert("Saldo tidak cukup", cek.pesan);
+      return false;
+    }
+    return true;
   }
 
   function appKasFields(): { akun_id?: string | null; metode?: "tunai" | "transfer" } {
@@ -2070,6 +2086,9 @@ export default function CatatScreen({
       return;
     }
 
+    const totalDibayar = (keluarStatusBayarUpah === "sudah" ? rincian.totalUpah : 0)
+      + (keluarBiayaStatusBayar === "sudah" ? rincian.biayaTambahan + totalManual : 0);
+    if (keluarSumber === "kas" && !cekSaldoKeluar(totalDibayar, akunFields().akun_id)) return;
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
@@ -3135,6 +3154,7 @@ export default function CatatScreen({
       />
 
       <FormAktivitasLahanModal
+        akunList={akunList}
         visible={mode === "aktivitas_lahan"}
         siklusId={siklusId ?? ""}
         jenis={jenisAktivitasLahan}
