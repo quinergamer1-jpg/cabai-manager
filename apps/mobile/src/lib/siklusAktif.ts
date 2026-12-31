@@ -32,23 +32,25 @@ export async function fetchSiklusAktif<T extends { id: string }>(
 ): Promise<T | null> {
   const storedId = getStoredSiklusId();
   if (storedId) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("siklus")
       .select(selectCols)
       .eq("id", storedId)
       .is("ditutup_at", null)
       .limit(1);
+    if (error) throw error;
     if (data && data.length > 0) {
       return data[0] as unknown as T;
     }
   }
 
-  const { data: defList } = await supabase
+  const { data: defList, error: errDefault } = await supabase
     .from("siklus")
     .select(selectCols)
     .eq("is_default", true)
     .is("ditutup_at", null)
     .limit(1);
+  if (errDefault) throw errDefault;
 
   if (defList && defList.length > 0) {
     const defPicked = defList[0] as unknown as T;
@@ -56,12 +58,13 @@ export async function fetchSiklusAktif<T extends { id: string }>(
     return defPicked;
   }
 
-  const { data: latest } = await supabase
+  const { data: latest, error: errLatest } = await supabase
     .from("siklus")
     .select(selectCols)
     .is("ditutup_at", null)
     .order("created_at", { ascending: false })
     .limit(1);
+  if (errLatest) throw errLatest;
 
   const picked = (latest?.[0] as unknown as T) ?? null;
   if (picked) setStoredSiklusId(picked.id);

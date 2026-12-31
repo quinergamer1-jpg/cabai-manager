@@ -152,6 +152,7 @@ export default function CatatScreen({
   siklusId?: string | null;
 }) {
   const [loading, setLoading] = useState(true);
+  const [masalahMuat, setMasalahMuat] = useState<string[]>([]);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [siklusNama, setSiklusNama] = useState("");
   const [tanggalTanam, setTanggalTanam] = useState<string | null>(null);
@@ -400,6 +401,8 @@ export default function CatatScreen({
 
   const muatData = useCallback(async () => {
     setLoading(true);
+    const masalah: string[] = [];
+    setPetakList([]);
     try {
       let aktif: {
         id: string;
@@ -414,12 +417,13 @@ export default function CatatScreen({
       const KOL_SIKLUS_JADWAL =
         "id, nama, tanggal_mulai, jadwal_kocor_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari, jadwal_penyiraman_hari";
       if (siklusIdProp) {
-        const { data: siklusList } = await supabase
+        const { data: siklusList, error: errSiklus } = await supabase
           .from("siklus")
           .select(KOL_SIKLUS_JADWAL)
           .eq("id", siklusIdProp)
           .is("ditutup_at", null)
           .limit(1);
+        if (errSiklus) throw errSiklus;
         aktif = siklusList?.[0] ?? null;
       }
       if (!aktif) {
@@ -452,14 +456,15 @@ export default function CatatScreen({
         .select("id, nama, merek, satuan_default, jenis, stok_min, unsur_hara, bahan_aktif, kelompok_barang")
         .is("deleted_at", null)
         .order("nama", { ascending: true });
-      if (errP) throw errP;
+      if (errP) masalah.push("Produk: " + getErrMsg(errP, "Gagal memuat."));
       setProdukList(prodData ?? []);
 
-      const { data: tokoData } = await supabase
+      const { data: tokoData, error: errToko } = await supabase
         .from("toko")
         .select("id, nama")
         .is("deleted_at", null)
         .order("nama", { ascending: true });
+      if (errToko) masalah.push("Toko: " + getErrMsg(errToko, "Gagal memuat."));
       setTokoList(tokoData ?? []);
 
       if (!aktifId) return;
@@ -507,7 +512,7 @@ export default function CatatScreen({
             .order("tanggal", { ascending: false })
             .limit(1),
         ]);
-      if (ptkError) throw ptkError;
+      if (ptkError) masalah.push("Petak/lahan: " + getErrMsg(ptkError, "Gagal memuat."));
       setRiwayatStokBeli((beliData ?? []).map((b) => ({ produk_id: b.produk_id, tanggal: b.tanggal, jumlah: Number(b.jumlah), total: Number(b.total) })));
       setRiwayatStokPakai((appSemua ?? []).map((a) => ({ produk_id: a.produk_id, tanggal: a.tanggal, jumlah_habis: Number(a.jumlah_habis), created_at: a.created_at })));
 
@@ -587,8 +592,9 @@ export default function CatatScreen({
         })),
       );
     } catch (e) {
-      Alert.alert("Gagal memuat", getErrMsg(e, "Gagal memuat data operasional."));
+      masalah.push("Data operasional: " + getErrMsg(e, "Gagal memuat."));
     } finally {
+      setMasalahMuat(masalah);
       setLoading(false);
     }
   }, [siklusIdProp]);
@@ -2569,8 +2575,13 @@ export default function CatatScreen({
   if (!siklusId) {
     return (
       <View style={styles.card}>
-        <Text style={styles.value}>Belum ada siklus aktif.</Text>
-        <Text style={styles.muted}>Buka tab Modal untuk membuat siklus awal terlebih dahulu.</Text>
+        <Text style={styles.value}>{masalahMuat.length ? "Siklus gagal dimuat" : "Belum ada siklus aktif."}</Text>
+        {masalahMuat.length ? <>
+          {masalahMuat.map((p, i) => <Text key={i} style={styles.muted}>{p}</Text>)}
+          <TouchableOpacity style={styles.primaryBtn} onPress={() => void muatData()}>
+            <Text style={styles.primaryBtnText}>Muat ulang data</Text>
+          </TouchableOpacity>
+        </> : <Text style={styles.muted}>Buka tab Modal untuk membuat siklus awal terlebih dahulu.</Text>}
       </View>
     );
   }
@@ -2595,6 +2606,7 @@ export default function CatatScreen({
   })();
 
   function bukaDenganCekPetak(aksi: () => void) {
+    if (masalahMuat.some((p) => p.startsWith("Petak/lahan:") || p.startsWith("Data operasional:"))) return;
     if (petakList.length === 0) {
       Alert.alert(
         "Belum ada lahan/petak",
@@ -2611,6 +2623,15 @@ export default function CatatScreen({
 
   return (
     <View style={styles.stack}>
+      {masalahMuat.length > 0 ? (
+        <View style={[styles.card, { borderColor: "#E65100", backgroundColor: "#FFF3E0" }]}>
+          <Text style={styles.value}>Sebagian data gagal dimuat</Text>
+          {masalahMuat.map((pesan, i) => <Text key={i} style={styles.muted}>{pesan}</Text>)}
+          <TouchableOpacity style={styles.primaryBtn} onPress={() => void muatData()}>
+            <Text style={styles.primaryBtnText}>Muat ulang data</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       {/* Indikator siklus aktif */}
       {siklusNama && (
         <View style={styles.card}>
@@ -2642,7 +2663,7 @@ export default function CatatScreen({
         ))}
       </View>
 
-      {petakList.length === 0 ? (
+      {petakList.length === 0 && !masalahMuat.some((p) => p.startsWith("Petak/lahan:") || p.startsWith("Data operasional:")) ? (
         <View style={[styles.card, { borderColor: "#E65100", backgroundColor: "#FFF3E0" }]}>
           <Text style={[styles.muted, { color: "#E65100", fontWeight: "700", marginTop: 0 }]}>
             Belum ada petak/lahan. Hanya Beli Produk yang aktif.
