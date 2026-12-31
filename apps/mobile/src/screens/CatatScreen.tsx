@@ -855,6 +855,10 @@ export default function CatatScreen({
       Alert.alert("Validasi", "Pilih produk terlebih dahulu.");
       return;
     }
+    if (produk.kelompok_barang === "aset") {
+      Alert.alert("Bukan persediaan", "Produk aset tidak dapat dipakai sebagai stok habis pakai. Catat sebagai penggunaan aset/pengeluaran.");
+      return;
+    }
     const jumlahHabis = Number(appJumlahHabis.replace(",", ".") || "0");
     if (!Number.isFinite(jumlahHabis) || jumlahHabis <= 0) {
       Alert.alert("Validasi", "Jumlah habis dipakai harus lebih dari 0.");
@@ -3291,6 +3295,7 @@ export default function CatatScreen({
               <View style={styles.chipRow}>
                 {produkList
                   .filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase()))
+                  .filter((p) => p.kelompok_barang !== "aset")
                   .map((p) => (
                   <TouchableOpacity
                     key={p.id}
