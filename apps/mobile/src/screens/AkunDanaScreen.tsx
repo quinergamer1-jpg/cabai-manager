@@ -212,6 +212,13 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
     konfirmasiSimpan("Transfer Antar-Akun", `Dari: ${dari.nama}\nKe: ${ke.nama}\nNominal: ${formatRupiah(jumlah)}\nAdmin: ${formatRupiah(admin)}\nTotal keluar: ${formatRupiah(rincian.keluarSumber)}\n${transferKet.trim() ? `Catatan: ${transferKet.trim()}` : ""}`, async () => {
       setSaving(true);
       try {
+        const terbaru = await hitungSemuaSaldoAkun();
+        const sumberTerbaru = terbaru.find((a) => a.id === dari.id && a.aktif);
+        if (!sumberTerbaru || rincian.keluarSumber > sumberTerbaru.saldo) {
+          Alert.alert("Saldo berubah", "Saldo akun sumber tidak mencukupi. Muat ulang dan periksa transaksi.");
+          await muatData();
+          return;
+        }
         const penggunaId = await getPenggunaId();
         const { error } = await supabase.rpc("catat_transfer_antar_akun", {
           p_dari: dari.id, p_ke: ke.id, p_jumlah: jumlah, p_siklus: siklusId ?? null,

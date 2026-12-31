@@ -306,6 +306,8 @@ export default function CatatScreen({
   const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
   const [petikPiutang, setPetikPiutang] = useState(false);
   const [petikTerimaParts, setPetikTerimaParts] = useState<PiuPart[]>([]);
+  const [petikAdminStr, setPetikAdminStr] = useState("");
+  const [petikAdminAkun, setPetikAdminAkun] = useState<string | null>(null);
   const [petikTanggal, setPetikTanggal] = useState(todayIso());
   const [petikJatuhTempoHari, setPetikJatuhTempoHari] = useState<number | null>(null);
   const [piuBayar, setPiuBayar] = useState<PiutangRow | null>(null);
@@ -1228,6 +1230,8 @@ export default function CatatScreen({
       ? petikTerimaParts.map((p) => ({ ...p, jumlah: Number(p.jumlahStr.replace(/\D/g, "") || "0") })).filter((p) => p.jumlah > 0)
       : [{ metode: pengMetode, akunId: pengAkunId ?? akunDefault(pengMetode), jumlah: omzet }];
     const totalTerima = petikPiutang ? 0 : penerimaan.reduce((sum, p) => sum + p.jumlah, 0);
+    const adminPanen = Number(petikAdminStr.replace(/\D/g, "") || "0");
+    if (adminPanen > 0 && !cekSaldoKeluar(adminPanen, petikAdminAkun)) return;
     if (totalTerima > omzet || (!petikPiutang && penerimaan.some((p) => p.jumlah > 0 && !akunList.some((a) => a.id === p.akunId && (p.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"))))) {
       Alert.alert("Validasi", "Periksa nominal dan akun penerimaan. Total tidak boleh melebihi omzet.");
       return;
@@ -1311,6 +1315,15 @@ export default function CatatScreen({
         if (errKas) throw errKas;
       }
 
+      if (adminPanen > 0) {
+        const { error: errAdmin } = await supabase.from("pengeluaran").insert({
+          id: makeUuid(), siklus_id: siklusId, tanggal: petikTanggal, kategori: "lain",
+          barang_jasa: "Biaya admin penerimaan panen", total: adminPanen,
+          sumber_dana: "kas", akun_id: petikAdminAkun, status_anggaran: "dalam_pagu",
+          created_by: penggunaId,
+        });
+        if (errAdmin) throw errAdmin;
+      }
       const biayaPanenItems = [
         { nama: "Biaya Petik", nilai: Number(petikBiayaPetik.replace(/\D/g, "") || "0"), kat: "tenaga_kerja" },
         { nama: "Biaya Sortir", nilai: Number(petikBiayaSortir.replace(/\D/g, "") || "0"), kat: "tenaga_kerja" },
@@ -1390,6 +1403,8 @@ export default function CatatScreen({
 
       setPetikKg("");
       setPetikTerimaParts([]);
+      setPetikAdminStr("");
+      setPetikAdminAkun(null);
       setPetikNomor("");
       setPetikGrades([{ grade: "A", kgStr: "", hargaStr: "" }]);
       setPetikHargaStr("");
@@ -3895,6 +3910,18 @@ export default function CatatScreen({
               </View>
             ) : null}
             <Text style={styles.muted}>Omzet otomatis: {formatRupiah(omzetPreview)}</Text>
+            <Text style={styles.label}>Biaya admin penerimaan (Rp, opsional)</Text>
+            <TextInput style={styles.input} value={petikAdminStr} onChangeText={(t) => setPetikAdminStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="0" />
+            {Number(petikAdminStr.replace(/\D/g, "") || "0") > 0 && (
+              <View>
+                <Text style={styles.muted}>Pilih akun yang membayar admin.</Text>
+                <View style={styles.chipRow}>{akunList.filter((a) => a.aktif).map((a) => (
+                  <TouchableOpacity key={a.id} style={[styles.chip, petikAdminAkun === a.id && styles.chipActive]} onPress={() => setPetikAdminAkun(a.id)}>
+                    <Text style={styles.chipText}>{a.nama} ({formatRupiah(a.saldo)})</Text>
+                  </TouchableOpacity>
+                ))}</View>
+              </View>
+            )}
             {!petikPiutang && (
               <View style={styles.subBox}>
                 <Text style={styles.label}>Penerimaan hasil panen</Text>
