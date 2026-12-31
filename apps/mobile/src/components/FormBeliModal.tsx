@@ -54,6 +54,7 @@ interface NotaItem {
   hargaPerKemasan: number;
   tokoId: string | null;
   tokoBaruNama: string;
+  tokoKhusus?: boolean;
 }
 interface NotaDraft {
   admin: number;
@@ -120,6 +121,12 @@ export function FormBeliModal({
   const [notaTokoId, setNotaTokoId] = useState<string>("");
   const [notaTokoBaruNama, setNotaTokoBaruNama] = useState("");
   const [showTokoPengecualian, setShowTokoPengecualian] = useState(false);
+
+  function ubahTokoNota(id: string, nama = "") {
+    setNotaTokoId(id);
+    setNotaTokoBaruNama(nama);
+    setNotaItems((prev) => prev.map((it) => it.tokoKhusus ? it : { ...it, tokoId: id || null, tokoBaruNama: nama }));
+  }
 
   // Ongkir & pembayaran
   const [ongkirStr, setOngkirStr] = useState("");
@@ -458,9 +465,13 @@ export function FormBeliModal({
     setPesanProduk("");
     const baris = barisProduk.filter((b) => b.nama.trim());
     const normal = normalisasiNamaProduk;
-    if (!baris.length || new Set(baris.map((b) => normal(b.nama))).size !== baris.length) {
-      setPesanProduk("Isi nama yang berbeda untuk setiap barang.");
-      Alert.alert("Periksa produk", "Isi nama produk yang berbeda pada setiap baris.");
+    if (!baris.length || barisProduk.some((b) => !b.nama.trim() && (b.jumlah || b.isi || b.harga))) {
+      setPesanProduk("Isi nama pada setiap baris yang memiliki rincian.");
+      Alert.alert("Periksa produk", "Isi nama pada setiap baris yang memiliki rincian.");
+      return;
+    }
+    if (baris.some((b) => baris.some((x) => normal(x.nama) === normal(b.nama) && x.satuan !== b.satuan))) {
+      setPesanProduk("Produk dengan nama sama harus memakai satuan stok yang sama.");
       return;
     }
     const rincian = baris.map((b) => ({
@@ -487,7 +498,7 @@ export function FormBeliModal({
         Alert.alert("Periksa satuan", `${bedaSatuan.nama} sudah tercatat dengan satuan ${existing.get(normal(bedaSatuan.nama))!.satuan_default}. Pilih satuan tersebut.`);
         return;
       }
-      const baru = rincian.filter((b) => !existing.has(normal(b.nama))).map((b) => ({
+      const baru = [...new Map(rincian.filter((b) => !existing.has(normal(b.nama))).map((b) => [normal(b.nama), b])).values()].map((b) => ({
         id: makeUuid(), nama: b.nama, satuan_default: b.satuan, satuan_stok: b.satuan,
         jenis: b.kategori === "pupuk" ? "pupuk" : b.kategori === "pestisida" ? "semprot" : "lain",
         kategori: b.kategori, kelompok_barang: b.kelompok,
@@ -505,7 +516,7 @@ export function FormBeliModal({
     }
   }
 
-  function tambahKeNota() {
+  function tambahKeNota(lanjutKePembayaran = false) {
     if (!produkTerpilih) {
       Alert.alert("Validasi", "Pilih atau daftarkan produk terlebih dahulu.");
       return;
@@ -521,6 +532,10 @@ export function FormBeliModal({
       Alert.alert("Validasi", `Isi per kemasan (${produkTerpilih.satuan_default}) wajib diisi > 0.`);
       return;
     }
+    if (!hargaKemasan.trim() || !Number.isSafeInteger(hrg)) {
+      Alert.alert("Harga belum diisi", "Isi harga per kemasan, atau 0 bila gratis.");
+      return;
+    }
     setNotaItems((prev) => [
       ...prev,
       {
@@ -533,6 +548,7 @@ export function FormBeliModal({
         hargaPerKemasan: hrg,
         tokoId: (showTokoPengecualian && itemTokoId ? itemTokoId : itemTokoBaruMode && showTokoPengecualian ? null : notaTokoId) || null,
         tokoBaruNama: showTokoPengecualian && itemTokoBaruMode ? itemTokoBaruTrim : notaTokoBaruNama.trim(),
+        tokoKhusus: showTokoPengecualian && (!!itemTokoId || itemTokoBaruMode),
       },
     ]);
     setJumlahKemasan("");
@@ -546,7 +562,7 @@ export function FormBeliModal({
     setItemTokoBaruMode(false);
     setItemTokoBaruNama("");
     setShowTokoPengecualian(false);
-    setLangkah(2);
+    if (lanjutKePembayaran) setLangkah(2);
   }
 
   /** Daftarkan toko baru langsung dari form beli, lalu langsung memilihnya. */
@@ -557,7 +573,7 @@ export function FormBeliModal({
     if (tokoSama) {
       Alert.alert("Toko sudah ada", `Toko "${tokoSama.nama}" sudah terdaftar dan akan dipilih.`);
       setItemTokoId(tokoSama.id);
-      if (!showTokoPengecualian) setNotaTokoId(tokoSama.id);
+      if (!showTokoPengecualian) ubahTokoNota(tokoSama.id);
       setShowKelolaToko(false);
       return;
     }
@@ -573,7 +589,7 @@ export function FormBeliModal({
       setCariToko("");
       setShowKelolaToko(false);
       setItemTokoId(id);
-      if (!showTokoPengecualian) setNotaTokoId(id);
+      if (!showTokoPengecualian) ubahTokoNota(id);
       setItemTokoBaruMode(false);
       await onSaved();
     } catch (e) {
@@ -792,6 +808,7 @@ export function FormBeliModal({
           jumlah: h.totalIsi,
           satuan: it.satuan,
           harga_satuan: h.totalIsi > 0 ? Math.round(h.subtotal / h.totalIsi) : 0,
+          subtotal_barang: h.subtotal,
           jumlah_kemasan: it.jumlahKemasan,
           jenis_kemasan: it.jenisKemasan,
           isi_per_kemasan: it.isiPerKemasan,
@@ -929,6 +946,8 @@ export function FormBeliModal({
       setAdminStr("");
       setBuktiRef("");
       setBayarGabungan(false);
+      setSudahPilihPembayaran(false);
+      setPesanPembayaran("");
       setBagianBayar([{ metode: "tunai", akunId: "", nominal: "" }, { metode: "transfer", akunId: "", nominal: "" }]);
       setProdukId("");
       await onSaved();
@@ -967,7 +986,7 @@ export function FormBeliModal({
                 if (saving || perluPemeriksaan) return;
                 if (i === 2 && langkah !== 2 && !notaItems.length) {
                   if (showBanyakProduk && barisProduk.some((b) => b.nama.trim())) { void masukkanBanyakProduk(); return; }
-                  if (!showBanyakProduk && produkTerpilih) { tambahKeNota(); return; }
+                  if (!showBanyakProduk && produkTerpilih) { tambahKeNota(true); return; }
                   Alert.alert("Produk belum masuk", "Isi barang pada nota terlebih dahulu."); return;
                 }
                 setLangkah(i);
@@ -996,11 +1015,11 @@ export function FormBeliModal({
               <Text style={{ color: "#164E63", fontSize: 13 }}>Pilih satu toko untuk seluruh nota ini.</Text>
               <Text style={{ color: "#0C4A6E", fontWeight: "700", marginVertical: 6 }}>Terpilih: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Belum memilih toko"}</Text>
               <View style={styles.chipRow}>
-                <TouchableOpacity style={[styles.chip, !notaTokoId && !notaTokoBaruNama && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(""); setShowKelolaToko(false); }}>
+                <TouchableOpacity style={[styles.chip, !notaTokoId && !notaTokoBaruNama && styles.chipActive]} onPress={() => { ubahTokoNota(""); setShowKelolaToko(false); }}>
                   <Text style={[styles.chipText, !notaTokoId && !notaTokoBaruNama && styles.chipTextActive]}>Tanpa toko</Text>
                 </TouchableOpacity>
                 {tokoList.filter((t) => normalisasiNamaProduk(t.nama).includes(normalisasiNamaProduk(cariToko))).map((t) => (
-                  <TouchableOpacity key={t.id} style={[styles.chip, notaTokoId === t.id && styles.chipActive]} onPress={() => { setNotaTokoId(t.id); setNotaTokoBaruNama(""); setShowKelolaToko(false); }}>
+                  <TouchableOpacity key={t.id} style={[styles.chip, notaTokoId === t.id && styles.chipActive]} onPress={() => { ubahTokoNota(t.id); setShowKelolaToko(false); }}>
                     <Text style={[styles.chipText, notaTokoId === t.id && styles.chipTextActive]}>{t.nama}</Text>
                   </TouchableOpacity>
                 ))}
@@ -1012,7 +1031,7 @@ export function FormBeliModal({
                 <View style={{ gap: 6, marginTop: 6 }}>
                   <TextInput style={styles.input} value={tokoKelolaNama} onChangeText={setTokoKelolaNama} placeholder="Nama toko baru" />
                   {tokoKelolaNama.trim() ? tokoList.filter((t) => normalisasiNamaProduk(t.nama).includes(normalisasiNamaProduk(tokoKelolaNama))).slice(0, 5).map((t) => (
-                    <TouchableOpacity key={t.id} style={styles.outlineBtn} onPress={() => { setNotaTokoId(t.id); setNotaTokoBaruNama(""); setShowKelolaToko(false); setTokoKelolaNama(""); }}>
+                    <TouchableOpacity key={t.id} style={styles.outlineBtn} onPress={() => { ubahTokoNota(t.id); setShowKelolaToko(false); setTokoKelolaNama(""); }}>
                       <Text style={styles.outlineBtnText}>Pakai toko terdaftar · {t.nama}</Text>
                     </TouchableOpacity>
                   )) : null}
@@ -1469,8 +1488,8 @@ export function FormBeliModal({
                 ) : produkTerpilih ? (
                   <Text style={styles.hintText}>Belum pernah beli produk ini di siklus ini.</Text>
                 ) : null}
-                <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={tambahKeNota}>
-                  <Text style={styles.outlineBtnText}>Masukkan barang & lanjut ke pembayaran</Text>
+                <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={() => tambahKeNota()}>
+                  <Text style={styles.outlineBtnText}>Masukkan barang ke nota</Text>
                 </TouchableOpacity>
               </View>
             )}
@@ -1709,7 +1728,7 @@ export function FormBeliModal({
                   return;
                 }
                 if (langkah === 1 && !showBanyakProduk && produkTerpilih) {
-                  tambahKeNota();
+                  tambahKeNota(true);
                   return;
                 }
                 if (langkah === 1 && !notaItems.length) { Alert.alert("Produk belum masuk", "Isi rincian produk lalu lanjut ke pembayaran."); return; }

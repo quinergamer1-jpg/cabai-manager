@@ -22,6 +22,8 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Master produk dapat ada tanpa pembelian. Detail membedakan stok masuk melalui koreksi dan pembelian berharga.
 - Stok yang sudah ada dapat dicatat melalui koreksi stok dengan alasan. Harga historis untuk koreksi masuk dapat dicatat terpisah sebagai informasi, tanpa menambah stok atau mutasi kas. Harga historis ini bukan pencatatan pembayaran.
 - Koreksi stok tanpa harga tidak digunakan sebagai harga pembelian terakhir.
+- Ongkir dan admin boleh kosong dan dianggap nol. Metode pembayaran dipilih untuk setiap nota sebelum konfirmasi.
+- Subtotal barang disimpan dari jumlah dan harga kemasan agar pembulatan harga satuan dasar tidak mengubah total nota. Migrasi 0052 diperlukan untuk penyimpanan subtotal ini.
 - Stok: daftar produk dengan saldo, sorot yang di bawah batas minimum.
 
 ## Aturan
