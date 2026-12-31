@@ -47,6 +47,10 @@ interface NotaItem {
   tokoId: string | null;
   tokoBaruNama: string;
 }
+interface NotaDraft {
+  items: NotaItem[];
+  ongkir: number;
+}
 
 export function FormBeliModal({
   visible,
@@ -87,6 +91,7 @@ export function FormBeliModal({
   const [isiPerKemasan, setIsiPerKemasan] = useState("");
   const [hargaKemasan, setHargaKemasan] = useState("");
   const [notaItems, setNotaItems] = useState<NotaItem[]>([]);
+  const [notaDrafts, setNotaDrafts] = useState<NotaDraft[]>([]);
 
   // Ongkir & pembayaran
   const [ongkirStr, setOngkirStr] = useState("");
@@ -201,6 +206,30 @@ export function FormBeliModal({
     () => hitungNotaPembelianProporsional(notaItems, ongkirNum),
     [notaItems, ongkirNum],
   );
+  const semuaNota = useMemo(
+    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum }] : [])],
+    [notaDrafts, notaItems, ongkirNum],
+  );
+  const totalSemuaNota = useMemo(
+    () => semuaNota.reduce((total, n) => total + hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal, 0),
+    [semuaNota],
+  );
+
+  function tambahNotaBerikutnya() {
+    if (notaItems.length === 0) {
+      Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
+      return;
+    }
+    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum }]);
+    setNotaItems([]);
+    setOngkirStr("");
+    setProdukId("");
+    setCariProduk("");
+    setItemTokoId("");
+    setItemTokoBaruMode(false);
+    setItemTokoBaruNama("");
+    Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
+  }
 
   const previewBiayaPerIsi = useMemo(() => {
     const jml = Number(jumlahKemasan.replace(",", ".") || "0");
@@ -318,7 +347,7 @@ export function FormBeliModal({
   }
 
   async function cekSebelumSimpan() {
-    if (notaItems.length === 0) {
+    if (semuaNota.length === 0) {
       Alert.alert("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
       return;
     }
@@ -343,7 +372,7 @@ export function FormBeliModal({
       const caption = [
         "📄 Foto Nota Pembelian",
         `📦 ${notaItems.length} item`,
-        `💰 Total: ${formatRupiah(hasilNota.grandTotal)}`,
+        `💰 Total: ${formatRupiah(totalSemuaNota)}`,
         `🏪 Toko: ${[...new Set(notaItems.map((it) => {
           if (it.tokoId) return tokoList.find((t) => t.id === it.tokoId)?.nama ?? "-";
           return it.tokoBaruNama.trim() || "Umum";
@@ -402,9 +431,8 @@ export function FormBeliModal({
 
       // Resolve toko per item: existing / buat baru / kosong.
       // Satu nama toko baru hanya dibuat sekali walau dipakai banyak item.
-      const tokoBaruUnik = [
-        ...new Set(notaItems.map((it) => it.tokoBaruNama.trim()).filter(Boolean)),
-      ];
+      const semuaItems = semuaNota.flatMap((n) => n.items);
+      const tokoBaruUnik = [...new Set(semuaItems.map((it) => it.tokoBaruNama.trim()).filter(Boolean))];
       const tokoMap = new Map<string, { id: string; nama: string }>();
       for (const t of tokoList) tokoMap.set(t.nama.toLowerCase(), { id: t.id, nama: t.nama });
       for (const nama of tokoBaruUnik) {
@@ -431,10 +459,11 @@ export function FormBeliModal({
 
       // Nomor nota = preview saat konfirmasi (fallback: hitung ulang)
       const nomorNota = nomorNotaPreview ?? 1;
-      const kelompokId = makeUuid();
-
-      const rows = notaItems.map((it, idx) => {
-        const h = hasilNota.items[idx];
+      const rows = semuaNota.flatMap((nota, notaIdx) => {
+        const hasil = hitungNotaPembelianProporsional(nota.items, nota.ongkir);
+        const kelompokId = makeUuid();
+        return nota.items.map((it, idx) => {
+        const h = hasil.items[idx];
         const tk = resolveToko(it);
         return {
           id: makeUuid(),
@@ -454,13 +483,14 @@ export function FormBeliModal({
           total_isi: h.totalIsi,
           ongkir: h.ongkirProporsional,
           kelompok_id: kelompokId,
-          nomor_nota: nomorNota,
+          nomor_nota: nomorNota + notaIdx,
           sumber_dana: sumberDana,
           metode: metodeBayar,
           akun_id: akunPembeli,
           bukti_ref: buktiRef.trim() || null,
           created_by: penggunaId,
         };
+        });
       });
       const { error } = await supabase.from("pembelian").insert(rows);
       if (error) throw error;
@@ -469,7 +499,7 @@ export function FormBeliModal({
       // - cadangan -> mutasi cadangan keluar (saldo berkurang)
       // - hutang    -> catat utang (uang belum keluar)
       if (metode === "cadangan") {
-        const totalCad = hasilNota.grandTotal;
+        const totalCad = totalSemuaNota;
         const { data: cadLast } = await supabase
           .from("cadangan_mutasi")
           .select("saldo_sesudah")
@@ -500,7 +530,7 @@ export function FormBeliModal({
       if (metode === "hutang") {
         const namaTokoNota = [
           ...new Set(
-            notaItems.map((it) => {
+            semuaItems.map((it) => {
               if (it.tokoId) return tokoList.find((t) => t.id === it.tokoId)?.nama ?? null;
               return it.tokoBaruNama.trim() || null;
             }).filter(Boolean) as string[],
@@ -512,10 +542,10 @@ export function FormBeliModal({
           tanggal,
           pihak: namaTokoNota || "Belum diisi",
           jenis: "pembelian",
-          barang_jasa: `Pembelian Nota #${nomorNota}: ${notaItems.map((it) => it.produkNama).join(", ")}`,
-          jumlah: hasilNota.grandTotal,
+          barang_jasa: `Pembelian ${semuaNota.length} nota: ${semuaNota.flatMap((n) => n.items).map((it) => it.produkNama).join(", ")}`,
+          jumlah: totalSemuaNota,
           referensi_tabel: "pembelian",
-          referensi_id: kelompokId,
+          referensi_id: rows[0]?.kelompok_id ?? null,
           created_by: penggunaId,
         });
         if (errUtang) throw errUtang;
@@ -523,6 +553,7 @@ export function FormBeliModal({
 
       setShowConfirm(false);
       setNotaItems([]);
+      setNotaDrafts([]);
       setItemTokoId("");
       setItemTokoBaruMode(false);
       setItemTokoBaruNama("");
@@ -885,7 +916,13 @@ export function FormBeliModal({
 
             {/* 3. Daftar Item Nota & Ongkir — selalu tampil agar alur jelas */}
             <View style={styles.subBox}>
-              <Text style={styles.label}>3. Daftar Nota & Ongkir ({notaItems.length} produk)</Text>
+              <Text style={styles.label}>3. Daftar Nota ({semuaNota.length} nota, {notaItems.length} produk aktif)</Text>
+              {notaDrafts.map((n, i) => (
+                <View key={`draft-${i}`} style={{ backgroundColor: "#E8F5E9", borderRadius: 8, padding: 8, marginBottom: 6 }}>
+                  <Text style={{ fontWeight: "700", color: "#1B5E20" }}>Nota {i + 1} tersimpan sementara</Text>
+                  <Text style={styles.hintText}>{n.items.length} produk · Ongkir {formatRupiah(n.ongkir)} · Total {formatRupiah(hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal)}</Text>
+                </View>
+              ))}
               {notaItems.length === 0 ? (
                 <Text style={styles.hintText}>
                   Belum ada item — pilih/daftarkan produk di langkah 1, lalu isi rincian & tekan
@@ -929,6 +966,14 @@ export function FormBeliModal({
               <Text style={styles.totalText}>
                 Grand Total Nota: {formatRupiah(hasilNota.grandTotal)}
               </Text>
+                <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={tambahNotaBerikutnya}>
+                  <Text style={styles.outlineBtnText}>+ Simpan Nota Ini, Tambah Nota Berikutnya</Text>
+                </TouchableOpacity>
+                {notaDrafts.length > 0 ? (
+                  <Text style={[styles.hintText, { color: "#1B5E20", fontWeight: "700", marginTop: 6 }]}>
+                    Total semua nota: {formatRupiah(totalSemuaNota)}
+                  </Text>
+                ) : null}
             </View>
 
             <Text style={styles.label}>4. Metode Pembayaran</Text>
@@ -966,18 +1011,18 @@ export function FormBeliModal({
             {metode === "tunai" && akunList.length > 0 ? (
               <Text style={[styles.hintText, { marginTop: 6 }]}>
                 Saldo kas: {formatRupiah(saldoKas)}
-                {hasilNota.grandTotal > saldoKas ? " — MELEBIHI SALDO!" : ""}
+                {totalSemuaNota > saldoKas ? " — MELEBIHI SALDO!" : ""}
               </Text>
             ) : null}
             {metode === "cadangan" ? (
               <Text
                 style={[
                   styles.hintText,
-                  { marginTop: 6, color: saldoCadangan !== null && hasilNota.grandTotal > saldoCadangan ? "#C62828" : "#2E7D32" },
+                  { marginTop: 6, color: saldoCadangan !== null && totalSemuaNota > saldoCadangan ? "#C62828" : "#2E7D32" },
                 ]}
               >
                 Saldo cadangan: {saldoCadangan !== null ? formatRupiah(saldoCadangan) : "..."}
-                {saldoCadangan !== null && hasilNota.grandTotal > saldoCadangan ? " — MELEBIHI SALDO!" : ""}
+                {saldoCadangan !== null && totalSemuaNota > saldoCadangan ? " — MELEBIHI SALDO!" : ""}
               </Text>
             ) : null}
             {metode === "hutang" ? (
@@ -1035,10 +1080,9 @@ export function FormBeliModal({
       <Modal visible={showConfirm} animationType="fade" transparent>
         <View style={styles.backdrop}>
           <View style={styles.card}>
-            <Text style={styles.title}>Konfirmasi Nota #{nomorNotaPreview ?? "-"} Pembelian</Text>
+            <Text style={styles.title}>Konfirmasi {semuaNota.length} Nota Pembelian</Text>
             <ScrollView style={{ maxHeight: 280 }}>
-              {notaItems.map((it, idx) => {
-                const h = hasilNota.items[idx];
+              {semuaNota.flatMap((n) => hitungNotaPembelianProporsional(n.items, n.ongkir).items.map((h, idx) => ({ it: n.items[idx], h }))).map(({ it, h }, idx) => {
                 const tn = it.tokoId
                   ? tokoList.find((t) => t.id === it.tokoId)?.nama
                   : it.tokoBaruNama.trim();
@@ -1051,10 +1095,10 @@ export function FormBeliModal({
                   </Text>
                 );
               })}
-              <Text style={styles.confirmItem}>• Ongkir Nota: {formatRupiah(ongkirNum)}</Text>
+              <Text style={styles.confirmItem}>• Total ongkir: {formatRupiah(semuaNota.reduce((a, n) => a + n.ongkir, 0))}</Text>
               <Text style={styles.confirmItem}>• Metode: {metode.toUpperCase()}</Text>
               <Text style={[styles.confirmItem, { fontWeight: "700", marginTop: 6 }]}>
-                Grand Total: {formatRupiah(hasilNota.grandTotal)}
+                Grand Total: {formatRupiah(totalSemuaNota)}
               </Text>
             </ScrollView>
             <View style={styles.footerRow}>
