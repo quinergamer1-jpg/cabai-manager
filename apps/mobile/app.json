@@ -13,7 +13,12 @@
       "package": "id.cabaimanager.app"
     },
     "plugins": [
-      "expo-asset"
+      "expo-asset",
+      ["expo-image-picker", {
+        "photosPermission": "Izinkan memilih foto bukti nota.",
+        "cameraPermission": "Izinkan mengambil foto bukti nota.",
+        "microphonePermission": false
+      }]
     ],
     "experiments": {
       "baseUrl": "/cabai-manager"

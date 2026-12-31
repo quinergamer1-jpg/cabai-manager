@@ -37,14 +37,13 @@ Deno.serve(async (req: Request) => {
     const body = await req.json();
     const imageBase64: string = body?.imageBase64 ?? "";
     const caption: string = body?.caption ?? "";
-    const requestedChatId: string | undefined = body?.chatId;
 
     if (!imageBase64) {
       return jsonResponse({ ok: false, error: "Data gambar kosong." }, 400);
     }
 
-    let targetChatId = requestedChatId;
-    if (!targetChatId) {
+    let targetChatId: string;
+    {
       const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
       const { data: chats, error: errChat } = await supabase
         .from("chat_telegram")
@@ -57,11 +56,10 @@ Deno.serve(async (req: Request) => {
           400,
         );
       }
-      // Utamakan chat peran 'bukti' (grup Bukti Lapangan); fallback pengelola, lalu chat pertama
-      const target =
-        chats.find((c) => c.peran === "bukti") ??
-        chats.find((c) => c.peran === "pengelola") ??
-        chats[0];
+      const target = chats.find((c) => c.peran === "bukti");
+      if (!target) {
+        return jsonResponse({ ok: false, error: "Grup Bukti Lapangan belum dikonfigurasi." }, 400);
+      }
       targetChatId = String(target.chat_id);
     }
 

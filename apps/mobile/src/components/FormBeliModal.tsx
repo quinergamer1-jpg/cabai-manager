@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
+import * as ImagePicker from "expo-image-picker";
 import {
   Alert,
+  Image,
   Modal,
   Platform,
   ScrollView,
@@ -12,11 +14,31 @@ import {
   View,
 } from "react-native";
 import { bagiPembayaran, hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok, normalisasiNamaProduk, punyaTokoPembelian } from "@cabai/core";
-import { type AkunDana, validasiSaldoAkun } from "../lib/akun";
+import { type AkunDana, hitungSemuaSaldoAkun, validasiSaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+
+function beriPesan(judul: string, pesan: string) {
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    window.alert(judul + "\n\n" + pesan);
+  } else {
+    Alert.alert(judul, pesan);
+  }
+}
+
+async function muatDaftarNama(tabel: "produk" | "toko") {
+  const hasil: Array<{ id: string; nama: string; satuan_default?: string; deleted_at: string | null }> = [];
+  const kolom = tabel === "produk" ? "id, nama, satuan_default, deleted_at" : "id, nama, deleted_at";
+  for (let awal = 0; ; awal += 500) {
+    const { data, error } = await supabase.from(tabel).select(kolom).order("id").range(awal, awal + 499);
+    if (error) throw error;
+    const baris = (data ?? []) as unknown as typeof hasil;
+    hasil.push(...baris);
+    if (baris.length < 500) return hasil;
+  }
+}
 
 const PILIHAN_SATUAN = ["ml", "gram", "pcs"] as const;
 const PILIHAN_KEMASAN = ["pcs", "box", "botol", "bungkus", "sak", "jeriken", "rol", "pak"] as const;
@@ -143,6 +165,7 @@ export function FormBeliModal({
   ]);
   const [buktiRef, setBuktiRef] = useState("");
   const [sendingFoto, setSendingFoto] = useState(false);
+  const [fotoDraf, setFotoDraf] = useState("");
 
   const [saving, setSaving] = useState(false);
   const [langkah, setLangkah] = useState(0);
@@ -308,14 +331,14 @@ export function FormBeliModal({
     [semuaNota],
   );
 
-  function validasiBagian(nota: NotaDraft): string | null {
+  function validasiBagian(nota: NotaDraft, daftarAkun = akunList): string | null {
     if (!nota.bagianBayar) return null;
     const bagian = nota.bagianBayar;
     const nominal = bagian.map((p) => Number(p.nominal.replace(/\D/g, "")));
     if (bagian.length < 2 || bagian.some((p) => !p.akunId) || nominal.some((n) => !Number.isSafeInteger(n) || n <= 0)) {
       return "Pilih akun dan isi nominal positif untuk setiap bagian pembayaran.";
     }
-    if (bagian.some((p) => !akunList.some((a) => a.id === p.akunId && (p.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas")))) {
+    if (bagian.some((p) => !daftarAkun.some((a) => a.id === p.akunId && (p.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas")))) {
       return "Akun pembayaran tidak sesuai metode.";
     }
     const total = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal + nota.admin;
@@ -326,6 +349,10 @@ export function FormBeliModal({
   }
 
   function tambahNotaBerikutnya() {
+    if (fotoDraf || sendingFoto) {
+      tampilkanError("Foto belum dikirim", "Kirim atau hapus foto pilihan sebelum melanjutkan.");
+      return false;
+    }
     if (notaItems.some((it) => !punyaTokoPembelian(it))) {
       tampilkanError("Toko wajib diisi", "Pilih toko untuk setiap barang sebelum melanjutkan.");
       setLangkah(0);
@@ -336,19 +363,19 @@ export function FormBeliModal({
       return;
     }
     if (notaItems.length === 0) {
-      Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
+      beriPesan("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
     }
     const pesanBagian = validasiBagian({ items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama, metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined });
-    if (pesanBagian) { Alert.alert("Periksa pembayaran", pesanBagian); return; }
+    if (pesanBagian) { beriPesan("Periksa pembayaran", pesanBagian); return; }
     if (!bayarGabungan && (metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
-      Alert.alert("Validasi", metode === "transfer"
+      beriPesan("Validasi", metode === "transfer"
         ? "Pilih rekening untuk nota ini sebelum pindah ke nota berikutnya."
         : "Pilih akun kas untuk nota ini sebelum pindah ke nota berikutnya.");
       return;
     }
     if (!bayarGabungan && adminNum > 0 && metode !== "tunai" && metode !== "transfer") {
-      Alert.alert("Validasi", "Admin nota ini memerlukan pembayaran tunai atau transfer.");
+      beriPesan("Validasi", "Admin nota ini memerlukan pembayaran tunai atau transfer.");
       return;
     }
     setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined }]);
@@ -375,7 +402,7 @@ export function FormBeliModal({
 
   function bukaNotaSementara(i: number) {
     if (notaItems.length) {
-      Alert.alert("Nota aktif masih berisi barang", "Selesaikan nota aktif sebelum membuka nota sementara.");
+      beriPesan("Nota aktif masih berisi barang", "Selesaikan nota aktif sebelum membuka nota sementara.");
       return;
     }
     const n = notaDrafts[i];
@@ -400,10 +427,7 @@ export function FormBeliModal({
     const jml = Number(jumlahKemasan.replace(",", ".") || "0");
     const isi = Number(isiPerKemasan.replace(",", ".") || "0");
     const hrg = Number(hargaKemasan.replace(/\D/g, "") || "0");
-    if (!hargaKemasan.trim()) {
-      Alert.alert("Harga belum diisi", "Isi harga per kemasan, atau 0 bila gratis.");
-      return;
-    }
+    if (!hargaKemasan.trim()) return null;
     if (jml > 0 && isi > 0 && hrg >= 0) {
       return Math.round((jml * hrg) / (jml * isi));
     }
@@ -413,15 +437,12 @@ export function FormBeliModal({
   async function simpanProdukBaru() {
     const nama = namaBaru.trim().replace(/\s+/g, " ");
     if (!nama) {
-      Alert.alert("Validasi", "Nama produk baru wajib diisi.");
+      beriPesan("Validasi", "Nama produk baru wajib diisi.");
       return;
     }
     setSaving(true);
     try {
-      const { data: semuaProduk, error: cekError } = await supabase
-        .from("produk")
-        .select("id, nama, satuan_default, deleted_at");
-      if (cekError) throw cekError;
+      const semuaProduk = await muatDaftarNama("produk");
       const cocok = (semuaProduk ?? []).find((p) => normalisasiNamaProduk(p.nama) === normalisasiNamaProduk(nama));
       if (cocok) {
         if (cocok.deleted_at) {
@@ -429,7 +450,7 @@ export function FormBeliModal({
           if (error) throw error;
           await onSaved();
         }
-        Alert.alert("Produk digunakan kembali", `Produk "${cocok.nama}" dipilih dengan satuan stok ${cocok.satuan_default}.`);
+        beriPesan("Produk digunakan kembali", `Produk "${cocok.nama}" dipilih dengan satuan stok ${cocok.satuan_default}.`);
         setProdukId(String(cocok.id));
         setCariProduk(String(cocok.nama));
         setShowProdukBaru(false);
@@ -475,7 +496,7 @@ export function FormBeliModal({
     const normal = normalisasiNamaProduk;
     if (!baris.length || barisProduk.some((b) => !b.nama.trim() && (b.jumlah || b.isi || b.harga))) {
       setPesanProduk("Isi nama pada setiap baris yang memiliki rincian.");
-      Alert.alert("Periksa produk", "Isi nama pada setiap baris yang memiliki rincian.");
+      beriPesan("Periksa produk", "Isi nama pada setiap baris yang memiliki rincian.");
       return;
     }
     if (baris.some((b) => baris.some((x) => normal(x.nama) === normal(b.nama) && x.satuan !== b.satuan))) {
@@ -490,12 +511,12 @@ export function FormBeliModal({
     }));
     if (rincian.some((b) => !Number.isFinite(b.jumlah) || b.jumlah <= 0 || !Number.isFinite(b.isi) || b.isi <= 0 || !Number.isSafeInteger(b.harga))) {
       setPesanProduk("Setiap barang memerlukan jumlah kemasan dan isi lebih dari 0.");
-      Alert.alert("Periksa rincian", "Jumlah kemasan dan isi harus lebih dari nol. Isi harga setiap produk.");
+      beriPesan("Periksa rincian", "Jumlah kemasan dan isi harus lebih dari nol. Isi harga setiap produk.");
       return;
     }
     if (baris.some((b) => !b.harga.trim())) {
       setPesanProduk("Isi harga setiap barang, atau 0 jika gratis.");
-      Alert.alert("Periksa harga", "Isi harga per kemasan, atau 0 jika gratis.");
+      beriPesan("Periksa harga", "Isi harga per kemasan, atau 0 jika gratis.");
       return;
     }
     {
@@ -503,7 +524,7 @@ export function FormBeliModal({
       const bedaSatuan = rincian.find((b) => existing.has(normal(b.nama)) && existing.get(normal(b.nama))!.satuan_default !== b.satuan);
       if (bedaSatuan) {
         setPesanProduk(`Satuan ${bedaSatuan.nama} harus mengikuti satuan stok yang terdaftar.`);
-        Alert.alert("Periksa satuan", `${bedaSatuan.nama} sudah tercatat dengan satuan ${existing.get(normal(bedaSatuan.nama))!.satuan_default}. Pilih satuan tersebut.`);
+        beriPesan("Periksa satuan", `${bedaSatuan.nama} sudah tercatat dengan satuan ${existing.get(normal(bedaSatuan.nama))!.satuan_default}. Pilih satuan tersebut.`);
         return;
       }
       const baru = [...new Map(rincian.filter((b) => !existing.has(normal(b.nama))).map((b) => [normal(b.nama), b])).values()].map((b) => ({
@@ -526,22 +547,22 @@ export function FormBeliModal({
 
   function tambahKeNota(lanjutKePembayaran = false) {
     if (!produkTerpilih) {
-      Alert.alert("Validasi", "Pilih atau daftarkan produk terlebih dahulu.");
+      beriPesan("Validasi", "Pilih atau daftarkan produk terlebih dahulu.");
       return;
     }
     const jml = Number(jumlahKemasan.replace(",", ".") || "0");
     const isi = Number(isiPerKemasan.replace(",", ".") || "0");
     const hrg = Number(hargaKemasan.replace(/\D/g, "") || "0");
     if (!Number.isFinite(jml) || jml <= 0) {
-      Alert.alert("Validasi", "Jumlah kemasan harus lebih dari 0.");
+      beriPesan("Validasi", "Jumlah kemasan harus lebih dari 0.");
       return;
     }
     if (!Number.isFinite(isi) || isi <= 0) {
-      Alert.alert("Validasi", `Isi per kemasan (${produkTerpilih.satuan_default}) wajib diisi > 0.`);
+      beriPesan("Validasi", `Isi per kemasan (${produkTerpilih.satuan_default}) wajib diisi > 0.`);
       return;
     }
     if (!hargaKemasan.trim() || !Number.isSafeInteger(hrg)) {
-      Alert.alert("Harga belum diisi", "Isi harga per kemasan, atau 0 bila gratis.");
+      beriPesan("Harga belum diisi", "Isi harga per kemasan, atau 0 bila gratis.");
       return;
     }
     setNotaItems((prev) => [
@@ -579,7 +600,7 @@ export function FormBeliModal({
     if (!nama) return;
     const tokoSama = tokoList.find((t) => normalisasiNamaProduk(t.nama) === normalisasiNamaProduk(nama));
     if (tokoSama) {
-      Alert.alert("Toko sudah ada", `Toko "${tokoSama.nama}" sudah terdaftar dan akan dipilih.`);
+      beriPesan("Toko sudah ada", `Toko "${tokoSama.nama}" sudah terdaftar dan akan dipilih.`);
       setItemTokoId(tokoSama.id);
       if (!showTokoPengecualian) ubahTokoNota(tokoSama.id);
       setShowKelolaToko(false);
@@ -607,74 +628,101 @@ export function FormBeliModal({
     }
   }
 
-  async function cekSebelumSimpan() {
+  async function periksaSebelumSimpan() {
+    if (fotoDraf || sendingFoto) {
+      tampilkanError("Foto belum dikirim", "Kirim atau hapus foto pilihan sebelum menyimpan.");
+      return false;
+    }
     if (semuaNota.some((n) => n.items.some((it) => !punyaTokoPembelian(it)))) {
       tampilkanError("Toko wajib diisi", "Pilih atau daftarkan toko untuk setiap barang pada setiap nota.");
       setLangkah(0);
-      return;
+      return false;
     }
     if (notaItems.length && !sudahPilihPembayaran) {
       setLangkah(2);
       setPesanPembayaran("Pilih metode pembayaran untuk nota ini terlebih dahulu.");
-      return;
+      return false;
     }
     if (semuaNota.length === 0) {
-      Alert.alert("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
-      return;
+      beriPesan("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
+      return false;
     }
     if (notaItems.length > 0 && !bayarGabungan && (metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
-      Alert.alert("Validasi", metode === "transfer"
+      beriPesan("Validasi", metode === "transfer"
         ? "Pilih rekening tujuan untuk pembayaran transfer."
         : "Pilih akun kas yang membayar nota ini.");
-      return;
+      return false;
     }
+    const akunList = (await hitungSemuaSaldoAkun()).filter((a) => a.aktif);
+    const { data: cadanganTerakhir, error: errCadangan } = await supabase.from("cadangan_mutasi")
+      .select("saldo_sesudah").eq("siklus_id", siklusId)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (errCadangan) throw errCadangan;
+    const saldoCadangan = Number(cadanganTerakhir?.saldo_sesudah ?? 0);
     const akunKasDefault = akunList.find((a) => a.jenis === "kas")?.id ?? null;
     const totalPerAkun = new Map<string, number>();
     let totalCadangan = 0;
     for (const nota of semuaNota) {
-      const pesanBagian = validasiBagian(nota);
-      if (pesanBagian) { Alert.alert("Periksa pembayaran", pesanBagian); return; }
+      const pesanBagian = validasiBagian(nota, akunList);
+      if (pesanBagian) { beriPesan("Periksa pembayaran", pesanBagian); return false; }
       if (nota.bagianBayar) {
         for (const p of nota.bagianBayar) totalPerAkun.set(p.akunId, (totalPerAkun.get(p.akunId) ?? 0) + Number(p.nominal.replace(/\D/g, "")));
         continue;
       }
       if (nota.admin > 0 && nota.metode !== "tunai" && nota.metode !== "transfer") {
-        Alert.alert("Validasi", "Admin nota memerlukan akun tunai atau transfer.");
-        return;
+        beriPesan("Validasi", "Admin nota memerlukan akun tunai atau transfer.");
+        return false;
+      }
+      if (nota.metode === "hutang" && hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal <= 0) {
+        beriPesan("Periksa hutang", "Nota hutang harus memiliki total lebih dari nol.");
+        return false;
       }
       if (nota.metode === "cadangan") totalCadangan += hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
       if (nota.metode !== "tunai" && nota.metode !== "transfer") continue;
       const idAkun = nota.akunId || (nota.metode === "tunai" ? akunKasDefault : null);
       if (!idAkun || !akunList.some((a) => a.id === idAkun && (nota.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"))) {
-        Alert.alert("Akun belum sesuai", "Pilih akun kas atau rekening yang sesuai pada setiap nota.");
-        return;
+        beriPesan("Akun belum sesuai", "Pilih akun kas atau rekening yang sesuai pada setiap nota.");
+        return false;
       }
       const total = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal + nota.admin;
       totalPerAkun.set(idAkun, (totalPerAkun.get(idAkun) ?? 0) + total);
     }
-    if (totalCadangan > 0 && (saldoCadangan === null || totalCadangan > saldoCadangan)) {
-      Alert.alert("Cadangan belum cukup", "Periksa saldo cadangan atau pilih sumber dana lain.");
-      return;
+    if (totalCadangan > saldoCadangan) {
+      beriPesan("Cadangan belum cukup", "Periksa saldo cadangan atau pilih sumber dana lain.");
+      return false;
     }
     for (const [idAkun, total] of totalPerAkun) {
       const akun = akunList.find((a) => a.id === idAkun);
       const cekSaldo = validasiSaldoAkun(akun, total);
       if (!cekSaldo.ok) {
-        Alert.alert(
+        beriPesan(
           "Saldo tidak cukup",
           `${cekSaldo.pesan} Pilih akun lain atau kurangi nominal nota.`,
         );
-        return;
+        return false;
       }
     }
     // Hitung nomor nota berikutnya untuk ditampilkan di konfirmasi
-    const { data: kelompokLama } = await supabase
+    const { data: kelompokLama, error: errNomor } = await supabase
       .from("pembelian")
       .select("kelompok_id")
       .eq("siklus_id", siklusId)
       .not("kelompok_id", "is", null);
+    if (errNomor) throw errNomor;
     setNomorNotaPreview(new Set((kelompokLama ?? []).map((r) => r.kelompok_id)).size + 1);
-    setShowConfirm(true);
+    return true;
+  }
+
+  async function cekSebelumSimpan() {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (await periksaSebelumSimpan()) setShowConfirm(true);
+    } catch (e) {
+      tampilkanError("Saldo belum dapat diperiksa", getErrMsg(e, "Muat ulang saldo sebelum menyimpan."));
+    } finally {
+      setSaving(false);
+    }
   }
 
   /** Foto nota kertas -> kirim ke Telegram (grup Bukti Lapangan) -> simpan message_id sbg bukti_ref. */
@@ -696,8 +744,9 @@ export function FormBeliModal({
       if (error || !data?.ok) {
         throw new Error(error?.message || data?.error || "Gagal mengirim foto ke Telegram.");
       }
+      if (!data.message_id) throw new Error("ID pesan Telegram tidak diterima.");
       setBuktiRef(String(data.message_id));
-      Alert.alert("Berhasil", `Foto nota terkirim ke Telegram (ID: ${data.message_id}).`);
+      setFotoDraf("");
     } catch (e) {
       tampilkanError("Gagal Kirim Foto", getErrMsg(e, "Gagal mengirim foto nota."));
     } finally {
@@ -705,27 +754,49 @@ export function FormBeliModal({
     }
   }
 
-  function ambilFotoNota() {
-    if (Platform.OS !== "web" || typeof document === "undefined") {
-      Alert.alert("Info", "Fitur kamera langsung saat ini tersedia di versi web/PWA.");
-      return;
-    }
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "image/*";
-    input.setAttribute("capture", "environment");
-    input.onchange = (e: Event) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === "string") {
-          void kirimFotoNota(reader.result);
+  async function ambilFotoNota(kamera: boolean) {
+    try {
+      if (Platform.OS === "web" && typeof document !== "undefined") {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = "image/*";
+        if (kamera) input.setAttribute("capture", "environment");
+        input.onchange = () => {
+          const file = input.files?.[0];
+          if (!file) return;
+          if (!file.type.startsWith("image/") || file.size > 10 * 1024 * 1024) {
+            tampilkanError("Foto tidak sesuai", "Pilih gambar maksimal 10 MB.");
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => { if (typeof reader.result === "string") setFotoDraf(reader.result); };
+          reader.onerror = () => tampilkanError("Gagal membaca foto", "Pilih foto kembali.");
+          reader.readAsDataURL(file);
+        };
+        input.click();
+        return;
+      }
+      if (kamera) {
+        const izin = await ImagePicker.requestCameraPermissionsAsync();
+        if (!izin.granted) {
+          tampilkanError("Izin kamera diperlukan", "Izinkan akses kamera melalui pengaturan perangkat.");
+          return;
         }
+      }
+      const opsi: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ["images"], base64: true, quality: 0.7,
       };
-      reader.readAsDataURL(file);
-    };
-    input.click();
+      const hasil = kamera ? await ImagePicker.launchCameraAsync(opsi) : await ImagePicker.launchImageLibraryAsync(opsi);
+      if (hasil.canceled) return;
+      const gambar = hasil.assets[0]?.base64;
+      if (!gambar || gambar.length > 14 * 1024 * 1024) {
+        tampilkanError("Foto tidak sesuai", "Pilih gambar maksimal 10 MB.");
+        return;
+      }
+      setFotoDraf("data:image/jpeg;base64," + gambar);
+    } catch (e) {
+      tampilkanError("Gagal memilih foto", getErrMsg(e, "Pilih foto kembali."));
+    }
   }
 
   async function simpanNota() {
@@ -733,14 +804,14 @@ export function FormBeliModal({
     setSaving(true);
     let notaTercatat = false;
     try {
+      if (!(await periksaSebelumSimpan())) { setShowConfirm(false); return; }
       const penggunaId = await getPenggunaId();
       const tanggal = todayIso();
       // Produk baru dibuat atau diaktifkan saat penyimpanan akhir.
       const drafProduk = semuaNota.flatMap((n) => n.items).filter((it) => it.produkDraf);
       const idProdukFinal = new Map<string, string>();
       if (drafProduk.length) {
-        const { data: daftarProduk, error: errDaftar } = await supabase.from("produk").select("id, nama, satuan_default, deleted_at");
-        if (errDaftar) throw errDaftar;
+        const daftarProduk = await muatDaftarNama("produk");
         const cocokNama = new Map((daftarProduk ?? []).map((p) => [normalisasiNamaProduk(p.nama), p]));
         for (const it of drafProduk) {
           const nama = normalisasiNamaProduk(it.produkNama);
@@ -765,24 +836,28 @@ export function FormBeliModal({
           }
         }
       }
-      const sumberDana =
-        metode === "cadangan" ? "cadangan" : metode === "hutang" ? "hutang" : metode === "pengelola" ? "pengelola" : metode === "pribadi" ? "pribadi" : "kas";
-      const metodeBayar = metode === "transfer" ? "transfer" : "tunai";
       // Akun kas default untuk tunai; transfer wajib pilih rekening
-      const akunKasDefault = akunList.find((a) => a.jenis === "kas")?.id ?? null;
-      const akunPembeli =
-        sumberDana === "kas" ? (akunId || (metode === "tunai" ? akunKasDefault : null)) : null;
-
+      const akunKasDefault = akunList.find((a) => a.aktif && a.jenis === "kas")?.id ?? null;
       // Resolve toko per item: existing / buat baru / kosong.
       // Satu nama toko baru hanya dibuat sekali walau dipakai banyak item.
       const semuaItems = semuaNota.flatMap((n) => n.items);
       const normalisasiNama = (nama: string) => nama.trim().replace(/\s+/g, " ");
       const tokoBaruUnik = [...new Set(semuaItems.map((it) => normalisasiNama(it.tokoBaruNama)).filter(Boolean))];
       const tokoMap = new Map<string, { id: string; nama: string }>();
-      for (const t of tokoList) tokoMap.set(normalisasiNama(t.nama).toLowerCase(), { id: t.id, nama: t.nama });
+      const tokoTerdaftar = await muatDaftarNama("toko");
+      for (const t of tokoTerdaftar) {
+        if (!t.deleted_at) tokoMap.set(normalisasiNama(t.nama).toLowerCase(), { id: t.id, nama: t.nama });
+      }
       for (const nama of tokoBaruUnik) {
         const kunci = normalisasiNama(nama).toLowerCase();
         if (tokoMap.has(kunci)) continue;
+        const tokoLama = tokoTerdaftar.find((t) => normalisasiNama(t.nama).toLowerCase() === kunci);
+        if (tokoLama) {
+          const { error } = await supabase.from("toko").update({ deleted_at: null, deleted_by: null }).eq("id", tokoLama.id);
+          if (error) throw error;
+          tokoMap.set(kunci, { id: tokoLama.id, nama: tokoLama.nama });
+          continue;
+        }
         const idBaru = makeUuid();
         const { error: errToko } = await supabase
           .from("toko")
@@ -841,106 +916,74 @@ export function FormBeliModal({
         };
         });
       });
-      const { error } = await supabase.from("pembelian").insert(rows);
-      if (error) throw error;
-      notaTercatat = true;
+      const pembayaran: Record<string, unknown>[] = [];
+      const pengeluaran: Record<string, unknown>[] = [];
+      const cadangan: Record<string, unknown>[] = [];
+      const utang: Record<string, unknown>[] = [];
+      let saldoCadanganBaru: number | null = null;
+      if (semuaNota.some((n) => !n.bagianBayar && n.metode === "cadangan")) {
+        const { data, error } = await supabase.from("cadangan_mutasi").select("saldo_sesudah")
+          .eq("siklus_id", siklusId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+        if (error) throw error;
+        saldoCadanganBaru = Number(data?.saldo_sesudah ?? 0);
+      }
       for (const [idx, nota] of semuaNota.entries()) {
+        const totalBarang = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
         if (nota.bagianBayar) {
           const bagian = nota.bagianBayar;
-          const totalBarang = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
           const nominal = bagian.map((p) => Number(p.nominal.replace(/\D/g, "")));
           const alokasi = bagiPembayaran([totalBarang, nota.admin], nominal);
-          const pembayaran = bagian.flatMap((p, i) => alokasi[0][i] > 0 ? [{
-            kelompok_id: kelompokIds[idx], siklus_id: siklusId, tanggal,
-            sumber_dana: "kas", metode: p.metode, akun_id: p.akunId,
-            jumlah: alokasi[0][i], created_by: penggunaId,
-          }] : []);
-          if (pembayaran.length) {
-            const { error: errBayar } = await supabase.from("pembelian_bayar").insert(pembayaran);
-            if (errBayar) throw errBayar;
-          }
           for (const [i, p] of bagian.entries()) {
-            if (alokasi[1][i] <= 0) continue;
-            const { error: errAdmin } = await supabase.from("pengeluaran").insert({
+            if (alokasi[0][i] > 0) pembayaran.push({
+              kelompok_id: kelompokIds[idx], siklus_id: siklusId, tanggal,
+              sumber_dana: "kas", metode: p.metode, akun_id: p.akunId,
+              jumlah: alokasi[0][i], created_by: penggunaId,
+            });
+            if (alokasi[1][i] > 0) pengeluaran.push({
               id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "lain",
               barang_jasa: `Biaya admin nota pembelian #${nomorNota + idx}`,
               kegiatan: `Nota pembelian ${kelompokIds[idx]}`, total: alokasi[1][i],
               sumber_dana: "kas", akun_id: p.akunId, metode: p.metode,
               status_anggaran: "dalam_pagu", created_by: penggunaId,
             });
-            if (errAdmin) throw errAdmin;
           }
           continue;
         }
-        if (nota.admin <= 0) continue;
-        const { error: errAdmin } = await supabase.from("pengeluaran").insert({
+        if (nota.admin > 0) pengeluaran.push({
           id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "lain",
           barang_jasa: `Biaya admin nota pembelian #${nomorNota + idx}`,
           kegiatan: `Nota pembelian ${kelompokIds[idx]}`, total: nota.admin,
           sumber_dana: "kas", akun_id: nota.akunId || akunKasDefault,
           metode: nota.metode, status_anggaran: "dalam_pagu", created_by: penggunaId,
         });
-        if (errAdmin) throw errAdmin;
-      }
-
-      // Efek samping pembayaran non-kas:
-      // - cadangan -> mutasi cadangan keluar (saldo berkurang)
-      // - hutang    -> catat utang (uang belum keluar)
-      for (let notaIdx = 0; notaIdx < semuaNota.length; notaIdx++) {
-        const nota = semuaNota[notaIdx];
-        if (nota.bagianBayar || nota.metode !== "cadangan") continue;
-        const totalCad = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
-        const { data: cadLast } = await supabase
-          .from("cadangan_mutasi")
-          .select("saldo_sesudah")
-          .eq("siklus_id", siklusId)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        const saldoCad = Number(cadLast?.saldo_sesudah ?? 0);
-        const hCad = hitungKeluarCadangan(totalCad, saldoCad);
-        if (hCad.keluar > 0) {
-          const { error: errCad } = await supabase.from("cadangan_mutasi").insert({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal,
-            jenis: "keluar",
-            jumlah: hCad.keluar,
-            saldo_sesudah: hCad.saldoSesudah,
-            keterangan:
-              hCad.kurang > 0
-                ? `Pembelian Nota #${nomorNota + notaIdx} (kurang ${formatRupiah(hCad.kurang)} tidak tertutup cadangan)`
-                : `Pembelian Nota #${nomorNota + notaIdx}`,
-            created_by: penggunaId,
+        if (nota.metode === "cadangan") {
+          const h = hitungKeluarCadangan(totalBarang, saldoCadanganBaru ?? 0);
+          if (h.kurang > 0) throw new Error("Saldo cadangan tidak cukup.");
+          saldoCadanganBaru = h.saldoSesudah;
+          if (h.keluar > 0) cadangan.push({
+            id: makeUuid(), siklus_id: siklusId, tanggal, jenis: "keluar",
+            jumlah: h.keluar, saldo_sesudah: h.saldoSesudah,
+            keterangan: `Pembelian Nota #${nomorNota + idx}`, created_by: penggunaId,
           });
-          if (errCad) throw errCad;
         }
-      }
-
-      for (let notaIdx = 0; notaIdx < semuaNota.length; notaIdx++) {
-        const nota = semuaNota[notaIdx];
-        if (nota.bagianBayar || nota.metode !== "hutang") continue;
-        const namaTokoNota = [
-          ...new Set(
-            nota.items.map((it) => {
-              if (it.tokoId) return tokoList.find((t) => t.id === it.tokoId)?.nama ?? null;
-              return it.tokoBaruNama.trim() || null;
-            }).filter(Boolean) as string[],
-          ),
-        ].join(", ");
-        const { error: errUtang } = await supabase.from("utang").insert({
-          id: makeUuid(),
-          siklus_id: siklusId,
-          tanggal,
-          pihak: namaTokoNota || "Belum diisi",
+        if (nota.metode === "hutang") utang.push({
+          id: makeUuid(), siklus_id: siklusId, tanggal,
+          pihak: [...new Set(nota.items.map((it) => resolveToko(it).nama).filter(Boolean))].join(", "),
           jenis: "pembelian",
-          barang_jasa: `Pembelian Nota #${nomorNota + notaIdx}: ${nota.items.map((it) => it.produkNama).join(", ")}`,
-          jumlah: hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal,
-          referensi_tabel: "pembelian",
-          referensi_id: kelompokIds[notaIdx] ?? null,
-          created_by: penggunaId,
+          barang_jasa: `Pembelian Nota #${nomorNota + idx}: ${nota.items.map((it) => it.produkNama).join(", ")}`,
+          jumlah: totalBarang, referensi_tabel: "pembelian",
+          referensi_id: kelompokIds[idx], created_by: penggunaId,
         });
-        if (errUtang) throw errUtang;
+      }
+      // Jika respons terputus, status transaksi perlu diperiksa sebelum mencoba ulang.
+      notaTercatat = true;
+      const { error } = await supabase.rpc("simpan_nota_pembelian", {
+        p_pembelian: rows, p_pembayaran: pembayaran, p_pengeluaran: pengeluaran,
+        p_cadangan: cadangan, p_utang: utang,
+      });
+      if (error) {
+        if (error.code && error.code !== "PGRST000" && error.code !== "PGRST001") notaTercatat = false;
+        throw error;
       }
 
       setShowConfirm(false);
@@ -970,7 +1013,7 @@ export function FormBeliModal({
       if (notaTercatat) {
         setPerluPemeriksaan(true);
         setShowConfirm(false);
-        tampilkanError("Nota tercatat sebagian", "Jangan simpan ulang. Periksa riwayat nota dan rincian pembayaran. " + getErrMsg(e, "Rincian belum lengkap."));
+        tampilkanError("Status nota belum pasti", "Jangan simpan ulang sebelum memeriksa riwayat nota dan pembayaran. " + getErrMsg(e, "Respons penyimpanan terputus."));
       } else {
         tampilkanError("Gagal Simpan Nota", getErrMsg(e, "Gagal menyimpan nota pembelian."));
       }
@@ -1001,7 +1044,7 @@ export function FormBeliModal({
                 if (i === 2 && langkah !== 2 && !notaItems.length) {
                   if (showBanyakProduk && barisProduk.some((b) => b.nama.trim())) { void masukkanBanyakProduk(); return; }
                   if (!showBanyakProduk && produkTerpilih) { tambahKeNota(true); return; }
-                  Alert.alert("Produk belum masuk", "Isi barang pada nota terlebih dahulu."); return;
+                  beriPesan("Produk belum masuk", "Isi barang pada nota terlebih dahulu."); return;
                 }
                 setLangkah(i);
               }}>
@@ -1700,12 +1743,17 @@ export function FormBeliModal({
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <TouchableOpacity
                 style={[styles.outlineBtn, { marginTop: 0, flex: 1 }]}
-                onPress={ambilFotoNota}
+                onPress={() => void ambilFotoNota(true)}
                 disabled={sendingFoto}
               >
-                <Text style={styles.outlineBtnText}>
-                  {sendingFoto ? "Mengirim foto..." : buktiRef ? "Ganti Foto Nota Ini" : "Ambil Foto Nota Ini"}
-                </Text>
+                <Text style={styles.outlineBtnText}>Kamera</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.outlineBtn, { marginTop: 0, flex: 1 }]}
+                onPress={() => void ambilFotoNota(false)}
+                disabled={sendingFoto}
+              >
+                <Text style={styles.outlineBtnText}>Pilih dari galeri</Text>
               </TouchableOpacity>
               {buktiRef ? (
                 <TouchableOpacity onPress={() => setBuktiRef("")}>
@@ -1713,6 +1761,17 @@ export function FormBeliModal({
                 </TouchableOpacity>
               ) : null}
             </View>
+            {fotoDraf ? (
+              <View style={styles.subBox}>
+                <Image source={{ uri: fotoDraf }} resizeMode="contain" style={{ width: "100%", height: 180 }} />
+                <TouchableOpacity style={styles.primaryBtn} disabled={sendingFoto} onPress={() => void kirimFotoNota(fotoDraf)}>
+                  <Text style={styles.primaryBtnText}>{sendingFoto ? "Mengirim..." : "Kirim ke Bukti Lapangan"}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity disabled={sendingFoto} onPress={() => setFotoDraf("")}>
+                  <Text style={styles.linkText}>Batalkan foto pilihan</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             <Text style={[styles.hintText, { marginTop: 4 }]}>
               {buktiRef
                 ? `Foto nota ini tertaut ke pesan Telegram (ID: ${buktiRef}).`
@@ -1750,7 +1809,7 @@ export function FormBeliModal({
                   tambahKeNota(true);
                   return;
                 }
-                if (langkah === 1 && !notaItems.length) { Alert.alert("Produk belum masuk", "Isi rincian produk lalu lanjut ke pembayaran."); return; }
+                if (langkah === 1 && !notaItems.length) { beriPesan("Produk belum masuk", "Isi rincian produk lalu lanjut ke pembayaran."); return; }
                 if (langkah < 2) setLangkah(langkah + 1);
                 else void cekSebelumSimpan();
               }}

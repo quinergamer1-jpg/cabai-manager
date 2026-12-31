@@ -30,7 +30,9 @@ export function validasiSaldoAkun(
   if (!Number.isFinite(nominal) || nominal < 0) {
     return { ok: false, pesan: "Nominal transaksi tidak valid." };
   }
-  if (akun.saldo == null) return { ok: true };
+  if (akun.saldo == null || !Number.isFinite(akun.saldo)) {
+    return { ok: false, pesan: "Saldo akun belum dapat diperiksa. Muat ulang saldo terlebih dahulu." };
+  }
   const saldo = Number(akun.saldo);
   if (nominal > saldo) {
     return {
@@ -63,26 +65,27 @@ export async function hitungSemuaSaldoAkun(): Promise<SaldoAkun[]> {
   const akun = await fetchAkunDana(false);
   if (akun.length === 0) return [];
 
-  const [
-    { data: masukKas },
-    { data: keluarKas },
-    { data: setoran },
-    { data: talangan },
-    { data: pengeluaran },
-    { data: pembelian },
-    { data: beliBayar },
-  ] = await Promise.all([
-    supabase.from("kas_masuk").select("akun_id, jumlah").is("deleted_at", null),
-    supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null),
-    supabase.from("setoran").select("akun_id, jumlah"),
-    supabase.from("talangan").select("akun_id, jumlah"),
-    supabase.from("pengeluaran").select("akun_id, total, sumber_dana"),
-    supabase.from("pembelian").select("akun_id, total, sumber_dana"),
-    supabase
-      .from("pembelian_bayar")
-      .select("akun_id, jumlah, sumber_dana")
-      .eq("sumber_dana", "kas")
-      .is("deleted_at", null),
+  // Baca seluruh ledger, termasuk ketika jumlah baris melampaui batas respons Supabase.
+  async function semuaBaris(buat: (awal: number, akhir: number) => PromiseLike<{
+    data: any[] | null; error: { message: string } | null;
+  }>) {
+    const hasil: any[] = [];
+    for (let awal = 0; ; awal += 500) {
+      const { data, error } = await buat(awal, awal + 499);
+      if (error) throw new Error(error.message);
+      hasil.push(...(data ?? []));
+      if (!data || data.length < 500) return hasil;
+    }
+  }
+  const [masukKas, keluarKas, setoran, talangan, pengeluaran, pembelian, beliBayar] = await Promise.all([
+    semuaBaris((a, b) => supabase.from("kas_masuk").select("akun_id, jumlah").is("deleted_at", null).order("id").range(a, b)),
+    semuaBaris((a, b) => supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null).order("id").range(a, b)),
+    semuaBaris((a, b) => supabase.from("setoran").select("akun_id, jumlah").order("id").range(a, b)),
+    semuaBaris((a, b) => supabase.from("talangan").select("akun_id, jumlah").order("id").range(a, b)),
+    semuaBaris((a, b) => supabase.from("pengeluaran").select("akun_id, total, sumber_dana").order("id").range(a, b)),
+    semuaBaris((a, b) => supabase.from("pembelian").select("akun_id, total, sumber_dana").order("id").range(a, b)),
+    semuaBaris((a, b) => supabase.from("pembelian_bayar").select("akun_id, jumlah, sumber_dana")
+      .eq("sumber_dana", "kas").is("deleted_at", null).order("id").range(a, b)),
   ]);
 
   const mapMasuk = new Map<string, number>();

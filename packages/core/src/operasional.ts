@@ -232,14 +232,17 @@ export function hitungNotaPembelianProporsional(
   const totalSubtotal = subtotals.reduce((a, b) => a + b, 0);
 
   let sisaOngkir = ongkir;
+  let subtotalKumulatif = 0;
   const hasil: ItemNotaPembelianHasil[] = items.map((it, idx) => {
     const subtotal = subtotals[idx];
     let ongkirItem = 0;
-    if (ongkir > 0 && totalSubtotal > 0) {
+    if (ongkir > 0) {
+      subtotalKumulatif += subtotal;
       if (idx === items.length - 1) {
         ongkirItem = sisaOngkir;
-      } else {
-        ongkirItem = Math.round((ongkir * subtotal) / totalSubtotal);
+      } else if (totalSubtotal > 0) {
+        const alokasiKumulatif = Math.round((ongkir * subtotalKumulatif) / totalSubtotal);
+        ongkirItem = alokasiKumulatif - (ongkir - sisaOngkir);
         sisaOngkir -= ongkirItem;
       }
     }
