@@ -22,7 +22,7 @@ Status: disetujui untuk pengerjaan MVP. Semua keputusan terbuka sudah ditutup (l
 - Periode pembagian (rekap), pengembalian modal, dan bagi hasil
 - Penghentian panen (MoU Pasal 8), gagal total, pembatalan siklus, dan penundaan pengembalian modal
 - Tutup siklus dan dokumen resmi (kuitansi, Berita Acara Lampiran 2, laporan akhir)
-- Bot Telegram dan laporan investor (mingguan dan per kejadian)
+- Bot Telegram: japri pengelola, grup asisten petani, dan grup bukti lapangan sesuai jenis pesan. Pengelola meneruskan laporan kepada investor.
 - Tautan read-only untuk investor
 - Sinkronisasi offline ke Supabase
 

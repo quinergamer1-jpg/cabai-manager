@@ -87,8 +87,9 @@ async function laporanKejadian(): Promise<{ terkirim: number; peristiwa: number 
     supabase.from("siklus").select("id, nama").order("created_at", { ascending: false }),
     supabase
       .from("chat_telegram")
-      .select("chat_id, siklus_id, investor_id")
-      .eq("aktif", true),
+      .select("chat_id, siklus_id, investor_id, peran")
+      .eq("aktif", true)
+      .in("peran", ["bukti"]),
   ]);
   if (!siklusList?.length || !chatList?.length) return { terkirim: 0, peristiwa: 0 };
 

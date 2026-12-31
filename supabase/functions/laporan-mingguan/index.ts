@@ -43,7 +43,8 @@ Deno.serve(async (req: Request) => {
       supabase
         .from("chat_telegram")
         .select("chat_id, peran, siklus_id, investor_id")
-        .eq("aktif", true),
+        .eq("aktif", true)
+        .in("peran", ["pengelola", "karyawan"]),
     ]);
 
     if (!siklusList || siklusList.length === 0 || !chatList || chatList.length === 0) {
@@ -351,7 +352,7 @@ Deno.serve(async (req: Request) => {
 
     // Routing per chat:
     //  - chat.siklus_id terisi        -> hanya siklus itu
-    //  - chat.investor_id -> ikut siklus investor tsb
+    //  - laporan mingguan hanya ke japri pengelola dan grup asisten (karyawan)
     //  - tidak terpetakan             -> SEMUA siklus (perilaku lama, untuk grup bersama)
     // Pemisahan data hanya terjadi kalau grup memang dipetakan ke siklus.
     let terkirim = 0;
@@ -370,39 +371,6 @@ Deno.serve(async (req: Request) => {
         .filter(Boolean)
         .join("\n\n");
       if (!blok) continue;
-
-      // Blok personal untuk chat terdaftar sebagai investor: posisi sesuai kontribusinya
-      if (c.investor_id) {
-        const invId = c.investor_id;
-        const siklusInv = invSiklusMap.get(invId);
-        const stat = siklusInv ? statPerSiklus.get(siklusInv) : null;
-        if (siklusInv && stat) {
-          if (!cacheInvStats.has(invId)) {
-            const [{ data: setsInv }, { data: pbagi }] = await Promise.all([
-              supabase.from("setoran").select("jumlah").eq("investor_id", invId),
-              supabase
-                .from("pembayaran_investor")
-                .select("jenis, jumlah")
-                .eq("investor_id", invId)
-                .is("deleted_at", null),
-            ]);
-            cacheInvStats.set(invId, {
-              setoran: (setsInv ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
-              modalKembali: (pbagi ?? [])
-                .filter((r) => r.jenis === "modal")
-                .reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
-              bagianLaba: (pbagi ?? [])
-                .filter((r) => r.jenis === "laba")
-                .reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
-            });
-          }
-          const st = cacheInvStats.get(invId)!;
-          const modalDasar = stat.kebModal > 0 ? stat.kebModal : 1;
-          const porsiBps = Math.round((st.setoran * 10000) / modalDasar);
-          const estimasiLaba = Math.round((stat.laba * 4000 * porsiBps) / 10000 / 10000);
-          blok += `\n\n👤 *Posisi Anda, ${invNamaMap.get(invId) ?? "Investor"}:*\n- Setoran Anda: ${formatRp(st.setoran)} (porsi ${(porsiBps / 100).toFixed(1)}% modal)\n- Modal sudah kembali ke Anda: ${formatRp(st.modalKembali)}${st.bagianLaba > 0 ? `\n- Bagian laba sudah dibagikan: ${formatRp(st.bagianLaba)}` : ""}\n- Estimasi bagian laba sementara: ${formatRp(estimasiLaba)}`;
-        }
-      }
 
       const isGroup = Number(c.chat_id) < 0;
       const pesan = `${salam}, berikut *Laporan Mingguan & Update Pencapaian Cabai Manager*:\n\n${blok}${barisAkun}${isGroup ? barisStokMenipis : ""}`;

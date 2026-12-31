@@ -7,6 +7,7 @@
 
 ## 2. Otorisasi
 - Hanya `chat_id` yang aktif di tabel `chat_telegram` yang diproses.
+- Routing pesan: foto/nota dan catatan kejadian ke chat berperan `bukti`; rekap mingguan dan peringatan ke chat berperan `karyawan`/asisten; laporan investor dikirim melalui japri `pengelola`, bukan langsung ke chat berperan `investor`.
 - Chat lain: tidak ada balasan.
 - Peran per chat: `pengelola`, `karyawan`, `investor`. Perintah dibatasi sesuai peran.
 
