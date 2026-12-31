@@ -920,10 +920,26 @@ export function FormBeliModal({
                 </View>
                 {barisProduk.map((b, i) => {
                   const ubah = (field: keyof typeof b, value: string) => setBarisProduk((prev) => prev.map((r, j) => j === i ? { ...r, [field]: value } : r));
+                  const kata = normalisasiNamaProduk(b.nama);
+                  const sama = kata ? produkList.find((p) => normalisasiNamaProduk(p.nama) === kata) : undefined;
+                  const saran = kata && !sama ? produkList.filter((p) => normalisasiNamaProduk(p.nama).includes(kata)).slice(0, 5) : [];
                   return (
                     <View key={i} style={{ borderTopWidth: 1, borderColor: "#93C5FD", marginTop: 10, paddingTop: 6, gap: 5 }}>
                       <Text style={styles.label}>Produk {i + 1}</Text>
-                      <TextInput style={styles.input} placeholder="Nama produk" value={b.nama} onChangeText={(v) => ubah("nama", v)} />
+                      <TextInput style={styles.input} placeholder="Cari nama atau ketik produk baru" value={b.nama} onChangeText={(v) => {
+                        const cocok = produkList.find((p) => normalisasiNamaProduk(p.nama) === normalisasiNamaProduk(v));
+                        setBarisProduk((prev) => prev.map((r, j) => j === i ? {
+                          ...r, nama: v, satuan: cocok?.satuan_default ?? r.satuan,
+                        } : r));
+                      }} />
+                      {sama ? (
+                        <Text style={{ color: "#166534", fontWeight: "700" }}>Sudah terdaftar · Stok masuk ke {sama.nama}</Text>
+                      ) : kata ? (
+                        <Text style={{ color: "#92400E", fontWeight: "700" }}>Nama belum terdaftar · Akan dibuat saat dimasukkan ke nota</Text>
+                      ) : null}
+                      {saran.map((p) => <TouchableOpacity key={p.id} style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => prev.map((r, j) => j === i ? { ...r, nama: p.nama, satuan: p.satuan_default } : r))}>
+                        <Text style={styles.outlineBtnText}>Pakai {p.nama} · {p.satuan_default}</Text>
+                      </TouchableOpacity>)}
                       <Text style={styles.label}>Satuan kemasan</Text>
                       <View style={styles.chipRow}>
                         {PILIHAN_KEMASAN.map((u) => <TouchableOpacity key={u} style={[styles.chip, b.jenisKemasan === u && styles.chipActive]} onPress={() => ubah("jenisKemasan", u)}>
