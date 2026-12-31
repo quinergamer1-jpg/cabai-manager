@@ -399,7 +399,7 @@ export function FormAktivitasModal({
             kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}`,
             total: totalUpahPekerja,
             sumber_dana: metodePekerja === "cadangan" ? "cadangan" : "kas",
-            akun_id: metodePekerja === "hutang" || metodePekerja === "cadangan" ? null : (akunPekerjaId || akunList.find((a) => a.jenis === (metodePekerja === "transfer" ? "bank" : "kas"))?.id || null),
+            akun_id: metodePekerja === "cadangan" ? null : (akunPekerjaId || akunList.find((a) => a.jenis === (metodePekerja === "transfer" ? "bank" : "kas"))?.id || null),
             status_anggaran: "dalam_pagu",
             created_by: penggunaId,
           });
