@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as ImagePicker from "expo-image-picker";
 import {
   Alert,
@@ -17,8 +17,9 @@ import { bagiPembayaran, hitungKeluarCadangan, hitungNotaPembelianProporsional, 
 import { type AkunDana, hitungSemuaSaldoAkun, validasiSaldoAkun } from "../lib/akun";
 import { bacaInputDesimal, formatAngka, formatHst, formatInputDesimal, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
+import { formatTanggalNota, tanggalHariIniWib, tanggalNotaValid } from "../lib/tanggalNota";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
+import { getErrMsg, getPenggunaId, makeUuid } from "../lib/utils";
 
 function beriPesan(judul: string, pesan: string) {
   if (Platform.OS === "web" && typeof window !== "undefined") {
@@ -87,6 +88,8 @@ interface NotaItem {
   tokoKhusus?: boolean;
 }
 interface NotaDraft {
+  tanggal: string;
+  fotoDraf?: string;
   admin: number;
   items: NotaItem[];
   ongkir: number;
@@ -186,6 +189,9 @@ export function FormBeliModal({
   const [buktiRef, setBuktiRef] = useState("");
   const [sendingFoto, setSendingFoto] = useState(false);
   const [fotoDraf, setFotoDraf] = useState("");
+  const [tanggalNota, setTanggalNota] = useState(tanggalHariIniWib);
+  const fotoTerkirim = useRef(new Map<string, string>());
+  const peringatanTelegram = useRef<string[]>([]);
 
   const [saving, setSaving] = useState(false);
   const [langkah, setLangkah] = useState(0);
@@ -343,8 +349,8 @@ export function FormBeliModal({
     [notaItems, ongkirNum],
   );
   const semuaNota = useMemo<NotaDraft[]>(
-    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined }] : [])],
-    [notaDrafts, notaItems, ongkirNum, adminNum, notaTokoId, notaTokoBaruNama, metode, akunId, buktiRef, bayarGabungan, bagianBayar],
+    () => [...notaDrafts, ...(notaItems.length ? [{ tanggal: tanggalNota, fotoDraf, items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined }] : [])],
+    [notaDrafts, notaItems, ongkirNum, adminNum, notaTokoId, notaTokoBaruNama, metode, akunId, buktiRef, fotoDraf, tanggalNota, bayarGabungan, bagianBayar],
   );
   const totalSemuaNota = useMemo(
     () => semuaNota.reduce((total, n) => total + hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal + n.admin, 0),
@@ -369,10 +375,7 @@ export function FormBeliModal({
   }
 
   function tambahNotaBerikutnya() {
-    if (fotoDraf || sendingFoto) {
-      tampilkanError("Foto belum dikirim", "Kirim atau hapus foto pilihan sebelum melanjutkan.");
-      return false;
-    }
+    if (!tanggalNotaValid(tanggalNota)) { beriPesan("Tanggal tidak valid", "Isi tanggal nota dengan format YYYY-MM-DD."); return false; }
     if (notaItems.some((it) => !punyaTokoPembelian(it))) {
       tampilkanError("Toko wajib diisi", "Pilih toko untuk setiap barang sebelum melanjutkan.");
       setLangkah(0);
@@ -386,7 +389,7 @@ export function FormBeliModal({
       beriPesan("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
     }
-    const pesanBagian = validasiBagian({ items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama, metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined });
+    const pesanBagian = validasiBagian({ tanggal: tanggalNota, items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama, metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined });
     if (pesanBagian) { beriPesan("Periksa pembayaran", pesanBagian); return; }
     if (!bayarGabungan && (metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
       beriPesan("Validasi", metode === "transfer"
@@ -398,7 +401,7 @@ export function FormBeliModal({
       beriPesan("Validasi", "Admin nota ini memerlukan pembayaran tunai atau transfer.");
       return;
     }
-    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined }]);
+    setNotaDrafts((prev) => [...prev, { tanggal: tanggalNota, fotoDraf, items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined }]);
     setNotaItems([]);
     setBarisProduk([{ ...BARIS_BARU }]);
     setOngkirStr("");
@@ -418,6 +421,8 @@ export function FormBeliModal({
     setBayarGabungan(false);
     setBagianBayar([{ metode: "tunai", akunId: "", nominal: "" }, { metode: "transfer", akunId: "", nominal: "" }]);
     setBuktiRef("");
+    setFotoDraf("");
+    setTanggalNota(tanggalHariIniWib());
     return true;
   }
 
@@ -440,6 +445,8 @@ export function FormBeliModal({
     setPesanPembayaran("");
     setAkunId(n.akunId);
     setBuktiRef(n.buktiRef);
+    setFotoDraf(n.fotoDraf ?? "");
+    setTanggalNota(n.tanggal);
     setBayarGabungan(!!n.bagianBayar);
     if (n.bagianBayar) setBagianBayar(n.bagianBayar);
     setNotaDrafts((prev) => prev.filter((_, j) => j !== i));
@@ -664,8 +671,8 @@ export function FormBeliModal({
   }
 
   async function periksaSebelumSimpan() {
-    if (fotoDraf || sendingFoto) {
-      tampilkanError("Foto belum dikirim", "Kirim atau hapus foto pilihan sebelum menyimpan.");
+    if (semuaNota.some((n) => !tanggalNotaValid(n.tanggal))) {
+      beriPesan("Tanggal tidak valid", "Periksa tanggal setiap nota sebelum menyimpan.");
       return false;
     }
     if (semuaNota.some((n) => n.items.some((it) => !punyaTokoPembelian(it)))) {
@@ -760,30 +767,39 @@ export function FormBeliModal({
     }
   }
 
-  /** Foto nota kertas -> kirim ke Telegram (grup Bukti Lapangan) -> simpan message_id sbg bukti_ref. */
-  async function kirimFotoNota(base64: string) {
+  /** Foto dikirim hanya setelah pengguna menyetujui penyimpanan akhir. */
+  async function kirimNotaTelegram(nota: NotaDraft, nomor: number) {
+    const hasil = hitungNotaPembelianProporsional(nota.items, nota.ongkir);
+    const caption = [
+      `NOTA PEMBELIAN #${nomor}`,
+      `Tanggal: ${formatTanggalNota(nota.tanggal)}`,
+      `Toko: ${[...new Set(nota.items.map((it) => it.tokoId ? tokoList.find((t) => t.id === it.tokoId)?.nama ?? it.tokoId : it.tokoBaruNama).filter(Boolean))].join(", ")}`,
+      "",
+      ...nota.items.map((it, i) => `${i + 1}. ${it.produkNama} · ${formatAngka(it.jumlahKemasan)} ${it.jenisKemasan} x ${formatAngka(it.isiAsli ?? it.isiPerKemasan)} ${it.satuanIsi ?? it.satuan} · ${formatRupiah(it.hargaPerKemasan)}/kemasan · ${formatRupiah(hasil.items[i].subtotal)}${it.tokoKhusus ? ` · Toko: ${tokoList.find((t) => t.id === it.tokoId)?.nama ?? it.tokoBaruNama}` : ""}`),
+      "",
+      `Ongkir: ${formatRupiah(nota.ongkir)}`,
+      `Admin: ${formatRupiah(nota.admin)}`,
+      `Total: ${formatRupiah(hasil.grandTotal + nota.admin)}`,
+      nota.bagianBayar
+        ? "Pembayaran: " + nota.bagianBayar.map((p) => `${p.metode} ${akunList.find((a) => a.id === p.akunId)?.nama ?? ""} ${formatRupiah(Number(p.nominal.replace(/\D/g, "")))}`).join("; ")
+        : `Pembayaran: ${nota.metode} ${akunList.find((a) => a.id === nota.akunId)?.nama ?? ""}`.trim(),
+    ].join("\n");
+    const kunci = (nota.fotoDraf ?? "") + caption;
+    const sudah = fotoTerkirim.current.get(kunci);
+    if (sudah) return sudah;
     setSendingFoto(true);
     try {
-      const caption = [
-        "📄 Foto Nota Pembelian",
-        `📦 ${notaItems.length} item pada nota ini`,
-        `💰 Total nota ini: ${formatRupiah(hasilNota.grandTotal)}`,
-        `🏪 Toko: ${[...new Set(notaItems.map((it) => {
-          if (it.tokoId) return tokoList.find((t) => t.id === it.tokoId)?.nama ?? "-";
-          return it.tokoBaruNama.trim() || "Umum";
-        }))].join(", ")}`,
-      ].join("\n");
       const { data, error } = await supabase.functions.invoke("kirim-foto-telegram", {
-        body: { imageBase64: base64, caption },
+        body: { imageBase64: nota.fotoDraf ?? "", caption },
       });
       if (error || !data?.ok) {
-        throw new Error(error?.message || data?.error || "Gagal mengirim foto ke Telegram.");
+        throw new Error(error?.message || data?.error || "Gagal mengirim nota ke Telegram.");
       }
       if (!data.message_id) throw new Error("ID pesan Telegram tidak diterima.");
-      setBuktiRef(String(data.message_id));
-      setFotoDraf("");
-    } catch (e) {
-      tampilkanError("Gagal Kirim Foto", getErrMsg(e, "Gagal mengirim foto nota."));
+      if (data.peringatan) peringatanTelegram.current.push(String(data.peringatan));
+      const id = String(data.message_id);
+      fotoTerkirim.current.set(kunci, id);
+      return id;
     } finally {
       setSendingFoto(false);
     }
@@ -804,7 +820,7 @@ export function FormBeliModal({
             return;
           }
           const reader = new FileReader();
-          reader.onload = () => { if (typeof reader.result === "string") setFotoDraf(reader.result); };
+          reader.onload = () => { if (typeof reader.result === "string") { setFotoDraf(reader.result); setBuktiRef(""); } };
           reader.onerror = () => tampilkanError("Gagal membaca foto", "Pilih foto kembali.");
           reader.readAsDataURL(file);
         };
@@ -829,6 +845,7 @@ export function FormBeliModal({
         return;
       }
       setFotoDraf("data:image/jpeg;base64," + gambar);
+      setBuktiRef("");
     } catch (e) {
       tampilkanError("Gagal memilih foto", getErrMsg(e, "Pilih foto kembali."));
     }
@@ -841,7 +858,6 @@ export function FormBeliModal({
     try {
       if (!(await periksaSebelumSimpan())) { setShowConfirm(false); return; }
       const penggunaId = await getPenggunaId();
-      const tanggal = todayIso();
       // Produk baru dibuat atau diaktifkan saat penyimpanan akhir.
       const drafProduk = semuaNota.flatMap((n) => n.items).filter((it) => it.produkDraf);
       const idProdukFinal = new Map<string, string>();
@@ -925,7 +941,7 @@ export function FormBeliModal({
         return {
           id: makeUuid(),
           siklus_id: siklusId,
-          tanggal,
+          tanggal: nota.tanggal,
           supplier: tk.nama,
           toko_id: tk.id,
           produk_id: idProdukFinal.get(it.produkId) ?? it.produkId,
@@ -963,6 +979,7 @@ export function FormBeliModal({
         saldoCadanganBaru = Number(data?.saldo_sesudah ?? 0);
       }
       for (const [idx, nota] of semuaNota.entries()) {
+        const tanggal = nota.tanggal;
         const totalBarang = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
         if (nota.bagianBayar) {
           const bagian = nota.bagianBayar;
@@ -1010,6 +1027,10 @@ export function FormBeliModal({
           referensi_id: kelompokIds[idx], created_by: penggunaId,
         });
       }
+      for (const [idx, nota] of semuaNota.entries()) {
+        const referensi = await kirimNotaTelegram(nota, nomorNota + idx);
+        for (const baris of rows) if (baris.kelompok_id === kelompokIds[idx]) baris.bukti_ref = nota.buktiRef.trim() || (nota.fotoDraf ? referensi : null);
+      }
       // Jika respons terputus, status transaksi perlu diperiksa sebelum mencoba ulang.
       notaTercatat = true;
       const { error } = await supabase.rpc("simpan_nota_pembelian", {
@@ -1024,6 +1045,7 @@ export function FormBeliModal({
       setShowConfirm(false);
       setLangkah(0);
       setNotaItems([]);
+      setBarisProduk([{ ...BARIS_BARU }]);
       setNotaDrafts([]);
       setNotaTokoId("");
       setNotaTokoBaruNama("");
@@ -1037,6 +1059,9 @@ export function FormBeliModal({
       setOngkirStr("");
       setAdminStr("");
       setBuktiRef("");
+      setFotoDraf("");
+      setTanggalNota(tanggalHariIniWib());
+      fotoTerkirim.current.clear();
       setBayarGabungan(false);
       setSudahPilihPembayaran(false);
       setPesanPembayaran("");
@@ -1044,13 +1069,18 @@ export function FormBeliModal({
       setProdukId("");
       await onSaved();
       onClose();
+      if (peringatanTelegram.current.length) {
+        beriPesan("Nota tersimpan", peringatanTelegram.current.join("\n"));
+        peringatanTelegram.current = [];
+      }
     } catch (e) {
       if (notaTercatat) {
         setPerluPemeriksaan(true);
         setShowConfirm(false);
         tampilkanError("Status nota belum pasti", "Jangan simpan ulang sebelum memeriksa riwayat nota dan pembayaran. " + getErrMsg(e, "Respons penyimpanan terputus."));
       } else {
-        tampilkanError("Gagal Simpan Nota", getErrMsg(e, "Gagal menyimpan nota pembelian."));
+        tampilkanError("Gagal Simpan Nota", getErrMsg(e, "Gagal menyimpan nota pembelian.") +
+          (fotoTerkirim.current.size ? " Pesan Telegram yang sudah terkirim akan digunakan kembali jika rincian tidak berubah." : ""));
       }
     } finally {
       setSaving(false);
@@ -1106,6 +1136,9 @@ export function FormBeliModal({
               </TouchableOpacity>
             </View> : null}
             <Text style={styles.stepTitle}>Dari toko mana?</Text>
+            <Text style={styles.fieldLabel}>Tanggal nota (YYYY-MM-DD)</Text>
+            <TextInput style={styles.input} value={tanggalNota} onChangeText={setTanggalNota} placeholder="2027-01-31" />
+            <Text style={styles.hintText}>Tanggal ini digunakan untuk riwayat dan pencatatan pembayaran nota.</Text>
             <Text style={styles.fieldLabel}>Cari toko terdaftar</Text>
             <TextInput style={styles.input} value={cariToko} onChangeText={setCariToko} placeholder="Ketik nama toko" />
             <Text style={styles.stepHelp}>Pilih toko pada nota. Jika belum terdaftar, tambahkan di bawah.</Text>
@@ -1657,6 +1690,7 @@ export function FormBeliModal({
             {langkah === 2 ? <>
             <View style={styles.subBox}>
               <Text style={styles.stepTitle}>Biaya & pembayaran nota {notaDrafts.length + 1}</Text>
+              <Text style={styles.hintText}>Tanggal: {formatTanggalNota(tanggalNota)}</Text>
               <Text style={styles.totalText}>{notaItems.length} produk · {formatRupiah(hasilNota.grandTotal)}</Text>
               <Text style={styles.hintText}>Toko: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Tanpa toko"}</Text>
               <TouchableOpacity style={styles.outlineBtn} onPress={() => {
@@ -1821,9 +1855,7 @@ export function FormBeliModal({
             {fotoDraf ? (
               <View style={styles.subBox}>
                 <Image source={{ uri: fotoDraf }} resizeMode="contain" style={{ width: "100%", height: 180 }} />
-                <TouchableOpacity style={styles.primaryBtn} disabled={sendingFoto} onPress={() => void kirimFotoNota(fotoDraf)}>
-                  <Text style={styles.primaryBtnText}>{sendingFoto ? "Mengirim..." : "Kirim ke Bukti Lapangan"}</Text>
-                </TouchableOpacity>
+                <Text style={styles.hintText}>Foto belum dikirim. Foto dan rincian dikirim ke Bukti Lapangan saat Simpan akhir.</Text>
                 <TouchableOpacity disabled={sendingFoto} onPress={() => setFotoDraf("")}>
                   <Text style={styles.linkText}>Batalkan foto pilihan</Text>
                 </TouchableOpacity>
@@ -1832,14 +1864,15 @@ export function FormBeliModal({
             <Text style={[styles.hintText, { marginTop: 4 }]}>
               {buktiRef
                 ? `Foto nota ini tertaut ke pesan Telegram (ID: ${buktiRef}).`
-                : "Foto dikirim ke grup Bukti Lapangan Telegram dan ID pesan ditautkan ke nota ini."}
+                : "Foto baru dikirim ke Bukti Lapangan setelah Anda menekan Simpan akhir."}
             </Text>
-            <TextInput
+            <Text style={styles.hintText}>Rincian setiap nota dikirim ke Bukti Lapangan saat Simpan akhir, termasuk jika tanpa foto.</Text>
+            {!fotoDraf ? <TextInput
               style={[styles.input, { marginTop: 6 }]}
               value={buktiRef}
               onChangeText={setBuktiRef}
               placeholder="Atau isi ID pesan / https://t.me/... manual"
-            />
+            /> : null}
             <TouchableOpacity style={[styles.outlineBtn, { marginTop: 12 }]} onPress={() => { if (tambahNotaBerikutnya()) setLangkah(0); }}>
               <Text style={styles.outlineBtnText}>Simpan sementara & tambah nota lain</Text>
             </TouchableOpacity>
@@ -1894,7 +1927,7 @@ export function FormBeliModal({
                 const namaToko = (tokoList.find((t) => t.id === n.tokoId)?.nama ?? n.tokoBaruNama) || "Umum";
                 return (
                   <View key={`konfirmasi-nota-${notaIdx}`}>
-                    <Text style={[styles.confirmItem, { fontWeight: "700", color: "#1B5E20", marginTop: 6 }]}>Nota {notaIdx + 1} · Toko: {namaToko} · Ongkir: {formatRupiah(n.ongkir)}</Text>
+                    <Text style={[styles.confirmItem, { fontWeight: "700", color: "#1B5E20", marginTop: 6 }]}>Nota {notaIdx + 1} · {formatTanggalNota(n.tanggal)} · Toko: {namaToko} · Ongkir: {formatRupiah(n.ongkir)}</Text>
                     {n.bagianBayar ? n.bagianBayar.map((p, i) => <Text key={i} style={styles.confirmItem}>
                       {p.metode === "tunai" ? "Tunai" : "Transfer"} · {akunList.find((a) => a.id === p.akunId)?.nama} · {formatRupiah(Number(p.nominal.replace(/\D/g, "")))}
                     </Text>) : <Text style={styles.confirmItem}>Pembayaran: {n.metode} {akunList.find((a) => a.id === n.akunId)?.nama ?? ""}</Text>}
@@ -1907,7 +1940,7 @@ export function FormBeliModal({
                     <Text style={[styles.confirmItem, { fontWeight: "700" }]}>
                       Total nota {notaIdx + 1}: {formatRupiah(hasil.grandTotal + n.admin)} (admin {formatRupiah(n.admin)})
                     </Text>
-                    <Text style={styles.confirmItem}>Foto nota · {n.buktiRef ? `Tertaut ke Telegram (${n.buktiRef})` : "Belum ada"}</Text>
+                    <Text style={styles.confirmItem}>Foto nota · {n.fotoDraf ? "Dikirim saat Simpan akhir" : n.buktiRef ? `Tertaut ke Telegram (${n.buktiRef})` : "Belum ada"}</Text>
                   </View>
                 );
               })}

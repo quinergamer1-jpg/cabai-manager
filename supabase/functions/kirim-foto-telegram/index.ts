@@ -38,8 +38,8 @@ Deno.serve(async (req: Request) => {
     const imageBase64: string = body?.imageBase64 ?? "";
     const caption: string = body?.caption ?? "";
 
-    if (!imageBase64) {
-      return jsonResponse({ ok: false, error: "Data gambar kosong." }, 400);
+    if (!imageBase64 && !caption.trim()) {
+      return jsonResponse({ ok: false, error: "Foto atau rincian nota wajib diisi." }, 400);
     }
 
     let targetChatId: string;
@@ -63,6 +63,25 @@ Deno.serve(async (req: Request) => {
       targetChatId = String(target.chat_id);
     }
 
+    if (!imageBase64) {
+      const karakter = Array.from(caption);
+      let messageId = "";
+      for (let i = 0; i < karakter.length; i += 1900) {
+        const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: targetChatId, text: karakter.slice(i, i + 1900).join("") }),
+        });
+        const hasil = await res.json();
+        if (!res.ok || !hasil?.ok) {
+          if (messageId) return jsonResponse({ ok: true, message_id: messageId, chat_id: targetChatId,
+            peringatan: "Rincian nota belum terkirim lengkap ke Telegram." });
+          return jsonResponse({ ok: false, error: hasil?.description ?? "Gagal mengirim rincian nota." }, 502);
+        }
+        if (!messageId) messageId = String(hasil.result?.message_id ?? "");
+      }
+      return jsonResponse({ ok: true, message_id: messageId, chat_id: targetChatId });
+    }
+
     // Konversi data URL / base64 menjadi Blob
     const base64Clean = imageBase64.includes(",") ? imageBase64.split(",")[1] : imageBase64;
     const binaryStr = atob(base64Clean);
@@ -81,7 +100,7 @@ Deno.serve(async (req: Request) => {
     const ext = mime === "image/png" ? "bukti.png" : mime === "image/webp" ? "bukti.webp" : "bukti.jpg";
     formData.append("photo", blob, ext);
     if (caption) {
-      formData.append("caption", caption.slice(0, 1024));
+      formData.append("caption", caption.length <= 1024 ? caption : caption.split("\n")[0].slice(0, 900) + "\nRincian menyusul.");
     }
 
     const tgRes = await fetch(
@@ -101,6 +120,23 @@ Deno.serve(async (req: Request) => {
     }
 
     const messageId = String(tgJson.result?.message_id ?? "");
+    // Telegram membatasi keterangan foto. Rincian panjang dikirim sebagai pesan lanjutan.
+    if (caption.length > 1024) {
+      const karakter = Array.from(caption);
+      try {
+        for (let i = 0; i < karakter.length; i += 1900) {
+          const lanjutan = await fetch(
+            `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
+            { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ chat_id: targetChatId, text: karakter.slice(i, i + 1900).join("") }) },
+          );
+          if (!lanjutan.ok) throw new Error("Pesan rincian gagal dikirim.");
+        }
+      } catch {
+        return jsonResponse({ ok: true, message_id: messageId, chat_id: targetChatId,
+          peringatan: "Foto terkirim, tetapi rincian panjang belum terkirim lengkap ke Telegram." });
+      }
+    }
     return jsonResponse({ ok: true, message_id: messageId, chat_id: targetChatId });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Kesalahan tidak diketahui.";
