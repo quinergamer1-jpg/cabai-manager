@@ -235,6 +235,8 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [utang, setUtang] = useState<UtangItem[]>([]);
   const [utangTarget, setUtangTarget] = useState<UtangItem | null>(null);
   const [utangParts, setUtangParts] = useState<PiuPart[]>([]);
+  const [utangAdminStr, setUtangAdminStr] = useState("");
+  const [utangAdminAkunId, setUtangAdminAkunId] = useState<string | null>(null);
   const [showCatatUtang, setShowCatatUtang] = useState(false);
   const [cuPihak, setCuPihak] = useState("");
   const [cuJenis, setCuJenis] = useState<UtangItem["jenis"]>("jasa");
@@ -805,6 +807,8 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   function bukaBayarUtang(u: UtangItem) {
     const sisa = u.jumlah - u.terbayar;
     setUtangTarget(u);
+    setUtangAdminStr("");
+    setUtangAdminAkunId(null);
     setUtangParts([partBaru(Math.max(0, sisa))]);
   }
 
@@ -814,6 +818,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     const sisa = u.jumlah - u.terbayar;
     const parts = partsAngka(utangParts);
     const totalBayar = parts.reduce((a, b) => a + b.jumlah, 0);
+    const admin = Number(utangAdminStr.replace(/\D/g, "") || "0");
     if (parts.length === 0 || totalBayar <= 0) {
       Alert.alert("Validasi", "Isi minimal satu jumlah pembayaran lebih dari 0.");
       return;
@@ -832,6 +837,13 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       if (part.sumber === "cadangan" || !part.akunId) continue;
       totalPerAkun.set(part.akunId, (totalPerAkun.get(part.akunId) ?? 0) + part.jumlah);
     }
+    if (admin > 0) {
+      if (!utangAdminAkunId) {
+        Alert.alert("Validasi", "Pilih akun yang membayar biaya admin.");
+        return;
+      }
+      totalPerAkun.set(utangAdminAkunId, (totalPerAkun.get(utangAdminAkunId) ?? 0) + admin);
+    }
     for (const [akunId, nominal] of totalPerAkun) {
       const cek = validasiSaldoAkun(akunList.find((a) => a.id === akunId), nominal);
       if (!cek.ok) {
@@ -842,7 +854,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     const labelJenis = UTANG_JENIS_LABEL[u.jenis] ?? u.jenis;
     konfirmasiSimpan(
       `Pelunasan Utang — ${u.pihak}`,
-      `Jenis: ${labelJenis}${u.barang_jasa ? ` · ${u.barang_jasa}` : ""}\nTagihan: ${formatRupiah(u.jumlah)} · Terbayar: ${formatRupiah(u.terbayar)} · Sisa: ${formatRupiah(sisa)}\n\nPembayaran:\n${ringkasanParts(parts)}\n\nTotal dibayar: ${formatRupiah(totalBayar)}${sisa - totalBayar <= 0 ? "\n→ Status jadi LUNAS" : `\n→ Sisa setelah ini: ${formatRupiah(sisa - totalBayar)}`}`,
+      `Jenis: ${labelJenis}${u.barang_jasa ? ` · ${u.barang_jasa}` : ""}\nTagihan: ${formatRupiah(u.jumlah)} · Terbayar: ${formatRupiah(u.terbayar)} · Sisa: ${formatRupiah(sisa)}\n\nPembayaran:\n${ringkasanParts(parts)}\nPelunasan: ${formatRupiah(totalBayar)}\nAdmin: ${formatRupiah(admin)}${sisa - totalBayar <= 0 ? "\n→ Status jadi LUNAS" : `\n→ Sisa setelah ini: ${formatRupiah(sisa - totalBayar)}`}`,
       async () => {
     setSaving(true);
     try {
@@ -927,6 +939,21 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         }
       }
 
+      if (admin > 0) {
+        const { error: errAdmin } = sid
+          ? await supabase.from("pengeluaran").insert({
+              id: makeUuid(), siklus_id: sid, tanggal: todayIso(), kategori: "lain",
+              barang_jasa: `Biaya admin pelunasan utang ${u.pihak} (${u.id})`,
+              total: admin, sumber_dana: "kas", akun_id: utangAdminAkunId,
+              status_anggaran: "dalam_pagu", created_by: penggunaId,
+            })
+          : await supabase.from("kas_keluar").insert({
+              id: makeUuid(), tanggal: todayIso(), tujuan: "biaya_admin_utang",
+              referensi_id: u.id, jumlah: admin, akun_id: utangAdminAkunId,
+              keterangan: `Biaya admin pelunasan utang ${u.pihak}`, created_by: penggunaId,
+            });
+        if (errAdmin) throw errAdmin;
+      }
       if (totalBayar >= sisa) {
         const { error: errUpd } = await supabase
           .from("utang")
@@ -936,6 +963,8 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       }
 
       setUtangTarget(null);
+      setUtangAdminStr("");
+      setUtangAdminAkunId(null);
       await muatData();
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pembayaran utang."));
@@ -1651,6 +1680,18 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
             </Text>
             <Text style={[styles.muted, { marginTop: 8, fontWeight: "700" }]}>Pembayaran (multi-akun / cicilan):</Text>
             <PartEditor parts={utangParts} onChange={setUtangParts} akunList={akunList} akunDefault={akunDefault} denganCadangan />
+            <Text style={styles.muted}>Biaya admin (Rp, opsional)</Text>
+            <TextInput style={styles.input} value={utangAdminStr} onChangeText={(t) => setUtangAdminStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="0" />
+            {Number(utangAdminStr.replace(/\D/g, "") || "0") > 0 && (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                <Text style={styles.muted}>Akun pembayar admin</Text>
+                {akunList.filter((a) => a.aktif).map((a) => (
+                  <TouchableOpacity key={a.id} style={[styles.secondaryBtn, { paddingHorizontal: 12, minHeight: 36 }, utangAdminAkunId === a.id && { backgroundColor: "#1B4332" }]} onPress={() => setUtangAdminAkunId(a.id)}>
+                    <Text style={[styles.secondaryBtnText, utangAdminAkunId === a.id && { color: "#FFFFFF" }]}>{a.nama} ({formatRupiah(a.saldo)})</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
               <Text style={styles.muted}>
                 Total: {formatRupiah(partsAngka(utangParts).reduce((a, p) => a + p.jumlah, 0))} / Sisa{" "}
