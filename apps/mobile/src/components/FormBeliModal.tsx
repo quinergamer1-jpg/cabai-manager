@@ -512,11 +512,12 @@ export function FormBeliModal({
       // Resolve toko per item: existing / buat baru / kosong.
       // Satu nama toko baru hanya dibuat sekali walau dipakai banyak item.
       const semuaItems = semuaNota.flatMap((n) => n.items);
-      const tokoBaruUnik = [...new Set(semuaItems.map((it) => it.tokoBaruNama.trim()).filter(Boolean))];
+      const normalisasiNama = (nama: string) => nama.trim().replace(/\s+/g, " ");
+      const tokoBaruUnik = [...new Set(semuaItems.map((it) => normalisasiNama(it.tokoBaruNama)).filter(Boolean))];
       const tokoMap = new Map<string, { id: string; nama: string }>();
-      for (const t of tokoList) tokoMap.set(t.nama.toLowerCase(), { id: t.id, nama: t.nama });
+      for (const t of tokoList) tokoMap.set(normalisasiNama(t.nama).toLowerCase(), { id: t.id, nama: t.nama });
       for (const nama of tokoBaruUnik) {
-        const kunci = nama.toLowerCase();
+        const kunci = normalisasiNama(nama).toLowerCase();
         if (tokoMap.has(kunci)) continue;
         const idBaru = makeUuid();
         const { error: errToko } = await supabase
@@ -531,7 +532,7 @@ export function FormBeliModal({
           const t = tokoList.find((x) => x.id === it.tokoId);
           return { id: it.tokoId, nama: t?.nama ?? null };
         }
-        const nama = it.tokoBaruNama.trim();
+        const nama = normalisasiNama(it.tokoBaruNama);
         if (!nama) return { id: null, nama: null };
         const t = tokoMap.get(nama.toLowerCase());
         return t ? { id: t.id, nama: t.nama } : { id: null, nama };
