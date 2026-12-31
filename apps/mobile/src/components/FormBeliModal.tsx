@@ -19,6 +19,9 @@ import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 const PILIHAN_SATUAN = ["ml", "gram", "pcs"] as const;
 const PILIHAN_KEMASAN = ["pcs", "box", "botol", "bungkus", "sak", "jeriken", "rol", "pak"] as const;
+const KATEGORI_BARANG = [["pupuk", "Pupuk"], ["zpt", "ZPT"], ["pestisida", "Pestisida"], ["media_tanam", "Media tanam"], ["alat_pertanian", "Alat"], ["mulsa_terpal", "Mulsa/Terpal"], ["lainnya", "Lainnya"]] as const;
+const KELOMPOK_BARANG = [["persediaan", "Persediaan"], ["aset", "Aset/alat"], ["jasa", "Jasa"], ["lainnya", "Lainnya"]] as const;
+const BARIS_BARU = { nama: "", jumlah: "", isi: "", harga: "", satuan: "ml", jenisKemasan: "pcs", kategori: "lainnya", kelompok: "persediaan" };
 
 type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang" | "pengelola" | "pribadi";
 type BagianBayar = { metode: "tunai" | "transfer"; akunId: string; nominal: string };
@@ -88,7 +91,7 @@ export function FormBeliModal({
   // Form tambah produk baru (opsional)
   const [showProdukBaru, setShowProdukBaru] = useState(false);
   const [showBanyakProduk, setShowBanyakProduk] = useState(true);
-  const [barisProduk, setBarisProduk] = useState([{ nama: "", jumlah: "", isi: "", harga: "", satuan: "ml", jenisKemasan: "pcs" }]);
+  const [barisProduk, setBarisProduk] = useState([{ ...BARIS_BARU }]);
   const [namaBaru, setNamaBaru] = useState("");
   const [satuanBaru, setSatuanBaru] = useState<string>("ml");
   const [jenisBaru, setJenisBaru] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
@@ -408,8 +411,8 @@ export function FormBeliModal({
     try {
       const baru = rincian.filter((b) => !existing.has(normal(b.nama))).map((b) => ({
         id: makeUuid(), nama: b.nama, satuan_default: b.satuan, satuan_stok: b.satuan,
-        jenis: kategoriBaru === "pupuk" ? "pupuk" : kategoriBaru === "pestisida" ? "semprot" : "lain",
-        kategori: kategoriBaru, kelompok_barang: kelompokBaru,
+        jenis: b.kategori === "pupuk" ? "pupuk" : b.kategori === "pestisida" ? "semprot" : "lain",
+        kategori: b.kategori, kelompok_barang: b.kelompok,
       }));
       if (baru.length) {
         const { error } = await supabase.from("produk").insert(baru);
@@ -422,7 +425,7 @@ export function FormBeliModal({
         jumlahKemasan: b.jumlah, jenisKemasan: b.jenisKemasan, isiPerKemasan: b.isi, hargaPerKemasan: b.harga,
         tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(),
       }))]);
-      setBarisProduk([{ nama: "", jumlah: "", isi: "", harga: "", satuan: "ml", jenisKemasan: "pcs" }]);
+      setBarisProduk([{ ...BARIS_BARU }]);
       setShowBanyakProduk(false);
       await onSaved();
     } catch (e) {
@@ -843,7 +846,8 @@ export function FormBeliModal({
         <View style={styles.card}>
           <View style={styles.headerRow}>
             <View>
-              <Text style={styles.title}>Catat Nota Pembelian</Text>
+              <Text style={styles.eyebrow}>PEMBELIAN</Text>
+              <Text style={styles.title}>Catat nota pembelian</Text>
               {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
             </View>
             <TouchableOpacity style={styles.closeBtn} onPress={() => { setLangkah(0); onClose(); }}>
@@ -851,18 +855,17 @@ export function FormBeliModal({
             </TouchableOpacity>
           </View>
 
-          <View style={[styles.chipRow, { marginBottom: 10 }]}>
+          <View style={styles.progressRow}>
             {["Toko", "Produk", "Pembayaran"].map((nama, i) => (
-              <View key={nama} style={[styles.chip, langkah === i && styles.chipActive]}>
-                <Text style={[styles.chipText, langkah === i && styles.chipTextActive]}>{i + 1}. {nama}</Text>
+              <View key={nama} style={[styles.progressItem, langkah === i && styles.progressActive]}>
+                <Text style={[styles.progressText, langkah === i && styles.progressTextActive]}>{langkah > i ? "✓" : i + 1} · {nama}</Text>
               </View>
             ))}
           </View>
           <ScrollView key={langkah} showsVerticalScrollIndicator style={styles.scroll} keyboardShouldPersistTaps="handled">
             {langkah === 0 ? <>
-            <Text style={[styles.hintText, { marginBottom: 8 }]}>
-              Pilih toko untuk nota ini atau daftarkan toko baru.
-            </Text>
+            <Text style={styles.stepTitle}>Dari toko mana?</Text>
+            <Text style={styles.stepHelp}>Pilih toko pada nota. Jika belum terdaftar, tambahkan di bawah.</Text>
             <View style={{ backgroundColor: "#E0F2FE", borderColor: "#0369A1", borderWidth: 2, borderRadius: 10, padding: 12, marginBottom: 10 }}>
               <Text style={[styles.label, { color: "#0C4A6E", fontSize: 16, fontWeight: "700" }]}>Toko tempat membeli</Text>
               <Text style={{ color: "#164E63", fontSize: 13 }}>Pilih satu toko untuk seluruh nota ini.</Text>
@@ -900,32 +903,17 @@ export function FormBeliModal({
             </TouchableOpacity>
             {showBanyakProduk ? (
               <View style={styles.subBox}>
-                <Text style={styles.label}>Isi beberapa produk dalam nota ini</Text>
-                <Text style={styles.hintText}>Setiap baris berisi nama, satuan stok, jumlah kemasan, isi kemasan dan harga per kemasan. Produk lama dengan nama sama akan digunakan kembali.</Text>
-                <Text style={styles.label}>Kategori untuk produk baru</Text>
-                <View style={styles.chipRow}>
-                  {([["pupuk", "Pupuk"], ["zpt", "ZPT"], ["pestisida", "Pestisida"], ["media_tanam", "Media tanam"], ["alat_pertanian", "Alat"], ["mulsa_terpal", "Mulsa/Terpal"], ["lainnya", "Lainnya"]]).map(([k, l]) => (
-                    <TouchableOpacity key={k} style={[styles.chip, kategoriBaru === k && styles.chipActive]} onPress={() => setKategoriBaru(k)}>
-                      <Text style={[styles.chipText, kategoriBaru === k && styles.chipTextActive]}>{l}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-                <Text style={styles.label}>Kelompok untuk produk baru</Text>
-                <View style={styles.chipRow}>
-                  {([["persediaan", "Persediaan"], ["aset", "Aset/alat"], ["jasa", "Jasa"], ["lainnya", "Lainnya"]] as const).map(([k, l]) => (
-                    <TouchableOpacity key={k} style={[styles.chip, kelompokBaru === k && styles.chipActive]} onPress={() => setKelompokBaru(k)}>
-                      <Text style={[styles.chipText, kelompokBaru === k && styles.chipTextActive]}>{l}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
+                <Text style={styles.stepTitle}>Produk pada nota</Text>
+                <Text style={styles.stepHelp}>Ketik nama untuk mencari produk. Isi satu kartu untuk setiap barang pada nota.</Text>
                 {barisProduk.map((b, i) => {
                   const ubah = (field: keyof typeof b, value: string) => setBarisProduk((prev) => prev.map((r, j) => j === i ? { ...r, [field]: value } : r));
                   const kata = normalisasiNamaProduk(b.nama);
                   const sama = kata ? produkList.find((p) => normalisasiNamaProduk(p.nama) === kata) : undefined;
                   const saran = kata && !sama ? produkList.filter((p) => normalisasiNamaProduk(p.nama).includes(kata)).slice(0, 5) : [];
                   return (
-                    <View key={i} style={{ borderTopWidth: 1, borderColor: "#93C5FD", marginTop: 10, paddingTop: 6, gap: 5 }}>
-                      <Text style={styles.label}>Produk {i + 1}</Text>
+                    <View key={i} style={styles.productCard}>
+                      <Text style={styles.productTitle}>Barang {i + 1}</Text>
+                      <Text style={styles.fieldLabel}>Nama produk</Text>
                       <TextInput style={styles.input} placeholder="Cari nama atau ketik produk baru" value={b.nama} onChangeText={(v) => {
                         const cocok = produkList.find((p) => normalisasiNamaProduk(p.nama) === normalisasiNamaProduk(v));
                         setBarisProduk((prev) => prev.map((r, j) => j === i ? {
@@ -933,33 +921,57 @@ export function FormBeliModal({
                         } : r));
                       }} />
                       {sama ? (
-                        <Text style={{ color: "#166534", fontWeight: "700" }}>Sudah terdaftar · Stok masuk ke {sama.nama}</Text>
+                        <Text style={styles.existingBadge}>Produk terdaftar · {sama.nama}</Text>
                       ) : kata ? (
-                        <Text style={{ color: "#92400E", fontWeight: "700" }}>Nama belum terdaftar · Akan dibuat saat dimasukkan ke nota</Text>
+                        <Text style={styles.newBadge}>Produk baru · Akan didaftarkan</Text>
                       ) : null}
+                      {kata && !sama ? <>
+                        <Text style={styles.fieldLabel}>Kategori produk baru</Text>
+                        <View style={styles.chipRow}>
+                          {KATEGORI_BARANG.map(([k, l]) => <TouchableOpacity key={k} style={[styles.chip, b.kategori === k && styles.chipActive]} onPress={() => ubah("kategori", k)}>
+                            <Text style={[styles.chipText, b.kategori === k && styles.chipTextActive]}>{l}</Text>
+                          </TouchableOpacity>)}
+                        </View>
+                        <Text style={styles.fieldLabel}>Kelompok barang</Text>
+                        <View style={styles.chipRow}>
+                          {KELOMPOK_BARANG.map(([k, l]) => <TouchableOpacity key={k} style={[styles.chip, b.kelompok === k && styles.chipActive]} onPress={() => ubah("kelompok", k)}>
+                            <Text style={[styles.chipText, b.kelompok === k && styles.chipTextActive]}>{l}</Text>
+                          </TouchableOpacity>)}
+                        </View>
+                      </> : null}
                       {saran.map((p) => <TouchableOpacity key={p.id} style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => prev.map((r, j) => j === i ? { ...r, nama: p.nama, satuan: p.satuan_default } : r))}>
                         <Text style={styles.outlineBtnText}>Pakai {p.nama} · {p.satuan_default}</Text>
                       </TouchableOpacity>)}
-                      <Text style={styles.label}>Satuan kemasan</Text>
+                      <Text style={styles.fieldLabel}>Jenis kemasan</Text>
                       <View style={styles.chipRow}>
                         {PILIHAN_KEMASAN.map((u) => <TouchableOpacity key={u} style={[styles.chip, b.jenisKemasan === u && styles.chipActive]} onPress={() => ubah("jenisKemasan", u)}>
                           <Text style={[styles.chipText, b.jenisKemasan === u && styles.chipTextActive]}>{u}</Text>
                         </TouchableOpacity>)}
                       </View>
-                      <Text style={styles.label}>Satuan isi stok</Text>
+                      <Text style={styles.fieldLabel}>Satuan isi stok</Text>
                       <View style={styles.chipRow}>
                         {PILIHAN_SATUAN.map((u) => <TouchableOpacity key={u} style={[styles.chip, b.satuan === u && styles.chipActive]} onPress={() => ubah("satuan", u)}>
                           <Text style={[styles.chipText, b.satuan === u && styles.chipTextActive]}>{u}</Text>
                         </TouchableOpacity>)}
                       </View>
-                      <TextInput style={styles.input} placeholder={`Jumlah ${b.jenisKemasan}`} keyboardType="numeric" value={b.jumlah} onChangeText={(v) => ubah("jumlah", v)} />
+                      <Text style={styles.fieldLabel}>Jumlah dan isi</Text>
+                      <View style={styles.fieldRow}>
+                      <View style={styles.fieldColumn}>
+                      <Text style={styles.smallLabel}>Jumlah {b.jenisKemasan}</Text>
+                      <TextInput style={styles.input} placeholder="Mis. 2" keyboardType="numeric" value={b.jumlah} onChangeText={(v) => ubah("jumlah", v)} />
+                      </View>
+                      <View style={styles.fieldColumn}>
+                      <Text style={styles.smallLabel}>Isi per kemasan</Text>
                       <TextInput style={styles.input} placeholder={`Isi per kemasan (${b.satuan})`} keyboardType="numeric" value={b.isi} onChangeText={(v) => ubah("isi", v)} />
+                      </View>
+                      </View>
+                      <Text style={styles.fieldLabel}>Harga per kemasan (Rp)</Text>
                       <TextInput style={styles.input} placeholder="Harga per kemasan (Rp)" keyboardType="numeric" value={b.harga} onChangeText={(v) => ubah("harga", formatInputRibuan(v))} />
                       {barisProduk.length > 1 ? <TouchableOpacity onPress={() => setBarisProduk((prev) => prev.filter((_, j) => j !== i))}><Text style={{ color: "#B91C1C", fontWeight: "700" }}>Hapus baris</Text></TouchableOpacity> : null}
                     </View>
                   );
                 })}
-                <TouchableOpacity style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => [...prev, { nama: "", jumlah: "", isi: "", harga: "", satuan: "ml", jenisKemasan: "pcs" }])}>
+                <TouchableOpacity style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => [...prev, { ...BARIS_BARU }])}>
                   <Text style={styles.outlineBtnText}>+ Tambah baris produk</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.primaryBtn} disabled={saving} onPress={masukkanBanyakProduk}>
@@ -1370,7 +1382,8 @@ export function FormBeliModal({
             </> : null}
             {langkah === 2 ? <>
             <View style={styles.subBox}>
-              <Text style={styles.label}>Ringkasan nota aktif</Text>
+              <Text style={styles.stepTitle}>Pembayaran nota</Text>
+              <Text style={styles.fieldLabel}>Ringkasan barang</Text>
               <Text style={styles.totalText}>{notaItems.length} produk · {formatRupiah(hasilNota.grandTotal)}</Text>
               <Text style={styles.hintText}>Toko: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Tanpa toko"}</Text>
               {notaItems.map((it, i) => <Text key={i} style={styles.confirmItem}>{it.produkNama} · {it.jumlahKemasan} {it.jenisKemasan}</Text>)}
@@ -1606,9 +1619,9 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
-    padding: 14,
+    backgroundColor: "#F8FAF9",
+    borderRadius: 20,
+    padding: 18,
     maxHeight: "92%",
     maxWidth: 640,
     width: "100%",
@@ -1620,7 +1633,23 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     marginBottom: 8,
   },
-  title: { fontSize: 17, fontWeight: "700", color: "#1565C0" },
+  eyebrow: { fontSize: 10, fontWeight: "700", letterSpacing: 2, color: "#0F766E" },
+  title: { fontSize: 22, fontWeight: "700", color: "#173B36" },
+  progressRow: { flexDirection: "row", gap: 6, marginBottom: 14 },
+  progressItem: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 10, borderRadius: 10, backgroundColor: "#E2E8E6" },
+  progressActive: { backgroundColor: "#0F766E" },
+  progressText: { fontSize: 12, fontWeight: "700", color: "#425852" },
+  progressTextActive: { color: "#FFFFFF" },
+  stepTitle: { fontSize: 19, fontWeight: "700", color: "#173B36", marginBottom: 4 },
+  stepHelp: { fontSize: 13, color: "#475D57", lineHeight: 19, marginBottom: 10 },
+  productCard: { backgroundColor: "#FFFFFF", borderColor: "#C8DAD5", borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 12, gap: 6 },
+  productTitle: { fontSize: 16, fontWeight: "700", color: "#0F766E" },
+  fieldLabel: { fontSize: 13, fontWeight: "700", color: "#263E38", marginTop: 6 },
+  smallLabel: { fontSize: 12, fontWeight: "600", color: "#425852" },
+  fieldRow: { flexDirection: "row", gap: 8 },
+  fieldColumn: { flex: 1, gap: 4 },
+  existingBadge: { color: "#166534", backgroundColor: "#DCFCE7", borderRadius: 8, padding: 8, fontWeight: "700", fontSize: 12 },
+  newBadge: { color: "#854D0E", backgroundColor: "#FEF3C7", borderRadius: 8, padding: 8, fontWeight: "700", fontSize: 12 },
   hstBadge: {
     marginTop: 4,
     alignSelf: "flex-start",
@@ -1655,13 +1684,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#BBDEFB",
   },
-  label: { fontSize: 12, fontWeight: "600", color: "#374151", marginTop: 6, marginBottom: 4 },
+  label: { fontSize: 14, fontWeight: "700", color: "#263E38", marginTop: 6, marginBottom: 4 },
   input: {
     borderWidth: 1,
-    borderColor: "#D1D5DB",
+    borderColor: "#A8BDB6",
     borderRadius: 8,
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: 10,
     fontSize: 14,
     backgroundColor: "#FFFFFF",
   },
@@ -1674,10 +1703,10 @@ const styles = StyleSheet.create({
     borderColor: "#D1D5DB",
     backgroundColor: "#F9FAFB",
   },
-  chipActive: { backgroundColor: "#1565C0", borderColor: "#1565C0" },
+  chipActive: { backgroundColor: "#0F766E", borderColor: "#0F766E" },
   chipText: { fontSize: 12, color: "#374151" },
   chipTextActive: { color: "#FFFFFF", fontWeight: "600" },
-  hintText: { fontSize: 12, color: "#1565C0", fontWeight: "600", marginTop: 4 },
+  hintText: { fontSize: 12, color: "#365E55", fontWeight: "600", marginTop: 4 },
   notaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
   totalText: { fontSize: 14, fontWeight: "700", color: "#0D47A1", marginTop: 6 },
   outlineBtn: {
@@ -1699,7 +1728,7 @@ const styles = StyleSheet.create({
   },
   cancelBtn: { backgroundColor: "#EEEEEE" },
   cancelText: { color: "#424242", fontWeight: "600" },
-  primaryBtn: { backgroundColor: "#1565C0", borderRadius: 8, paddingVertical: 10, alignItems: "center" },
+  primaryBtn: { backgroundColor: "#0F766E", borderRadius: 10, paddingVertical: 12, alignItems: "center" },
   primaryBtnText: { color: "#FFFFFF", fontWeight: "700" },
   confirmItem: { fontSize: 13, color: "#374151", marginBottom: 4 },
 });
