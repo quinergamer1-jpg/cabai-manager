@@ -133,6 +133,7 @@ export function FormBeliModal({
 
   const [saving, setSaving] = useState(false);
   const [langkah, setLangkah] = useState(0);
+  const [pesanProduk, setPesanProduk] = useState("");
   const [perluPemeriksaan, setPerluPemeriksaan] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [nomorNotaPreview, setNomorNotaPreview] = useState<number | null>(null);
@@ -373,6 +374,10 @@ export function FormBeliModal({
     const jml = Number(jumlahKemasan.replace(",", ".") || "0");
     const isi = Number(isiPerKemasan.replace(",", ".") || "0");
     const hrg = Number(hargaKemasan.replace(/\D/g, "") || "0");
+    if (!hargaKemasan.trim()) {
+      Alert.alert("Harga belum diisi", "Isi harga per kemasan, atau 0 bila gratis.");
+      return;
+    }
     if (jml > 0 && isi > 0 && hrg >= 0) {
       return Math.round((jml * hrg) / (jml * isi));
     }
@@ -437,9 +442,11 @@ export function FormBeliModal({
   }
 
   async function masukkanBanyakProduk() {
+    setPesanProduk("");
     const baris = barisProduk.filter((b) => b.nama.trim());
     const normal = normalisasiNamaProduk;
     if (!baris.length || new Set(baris.map((b) => normal(b.nama))).size !== baris.length) {
+      setPesanProduk("Isi nama yang berbeda untuk setiap barang.");
       Alert.alert("Periksa produk", "Isi nama produk yang berbeda pada setiap baris.");
       return;
     }
@@ -450,10 +457,12 @@ export function FormBeliModal({
       harga: Number(b.harga.replace(/\D/g, "")),
     }));
     if (rincian.some((b) => !Number.isFinite(b.jumlah) || b.jumlah <= 0 || !Number.isFinite(b.isi) || b.isi <= 0 || !Number.isSafeInteger(b.harga))) {
+      setPesanProduk("Setiap barang memerlukan jumlah kemasan dan isi lebih dari 0.");
       Alert.alert("Periksa rincian", "Jumlah kemasan dan isi harus lebih dari nol. Isi harga setiap produk.");
       return;
     }
     if (baris.some((b) => !b.harga.trim())) {
+      setPesanProduk("Isi harga setiap barang, atau 0 jika gratis.");
       Alert.alert("Periksa harga", "Isi harga per kemasan, atau 0 jika gratis.");
       return;
     }
@@ -464,6 +473,7 @@ export function FormBeliModal({
       const existing = new Map((semuaProduk ?? []).map((p) => [normal(p.nama), p]));
       const bedaSatuan = rincian.find((b) => existing.has(normal(b.nama)) && existing.get(normal(b.nama))!.satuan_default !== b.satuan);
       if (bedaSatuan) {
+        setPesanProduk(`Satuan ${bedaSatuan.nama} harus mengikuti satuan stok yang terdaftar.`);
         Alert.alert("Periksa satuan", `${bedaSatuan.nama} sudah tercatat dengan satuan ${existing.get(normal(bedaSatuan.nama))!.satuan_default}. Pilih satuan tersebut.`);
         return;
       }
@@ -494,6 +504,7 @@ export function FormBeliModal({
       setLangkah(2);
       await onSaved();
     } catch (e) {
+      setPesanProduk(getErrMsg(e, "Produk belum dapat disiapkan."));
       tampilkanError("Gagal menambah produk", getErrMsg(e, "Periksa koneksi lalu coba kembali."));
     } finally {
       setSaving(false);
@@ -1085,6 +1096,7 @@ export function FormBeliModal({
                 <TouchableOpacity style={styles.primaryBtn} disabled={saving} onPress={masukkanBanyakProduk}>
                   <Text style={styles.primaryBtnText}>{saving ? "Menyiapkan..." : "Lanjut ke pembayaran"}</Text>
                 </TouchableOpacity>
+                {pesanProduk ? <Text style={{ color: "#B91C1C", fontWeight: "700", marginTop: 8 }}>{pesanProduk}</Text> : null}
               </View>
             ) : null}
             {!showBanyakProduk ? <>
@@ -1395,7 +1407,7 @@ export function FormBeliModal({
                     }}
                   >
                     <Text style={{ fontSize: 16, fontWeight: "700", color: "#2E7D32" }}>
-                      ≈ {formatRupiah(previewBiayaPerIsi)} per {produkTerpilih.satuan_default}
+                      ≈ {formatRupiah(previewBiayaPerIsi ?? 0)} per {produkTerpilih.satuan_default}
                     </Text>
                     <Text style={styles.hintText}>
                       Harga per satuan terkecil — inilah yang tercatat di stok & perhitungan HPP,
@@ -1653,6 +1665,10 @@ export function FormBeliModal({
               onPress={() => {
                 if (langkah === 1 && showBanyakProduk && barisProduk.some((b) => b.nama.trim())) {
                   void masukkanBanyakProduk();
+                  return;
+                }
+                if (langkah === 1 && !showBanyakProduk && produkTerpilih) {
+                  tambahKeNota();
                   return;
                 }
                 if (langkah === 1 && !notaItems.length) { Alert.alert("Produk belum masuk", "Isi rincian produk lalu lanjut ke pembayaran."); return; }
