@@ -212,7 +212,7 @@ export function FormBeliModal({
   );
   const semuaNota = useMemo<NotaDraft[]>(
     () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim() }] : [])],
-    [notaDrafts, notaItems, ongkirNum],
+    [notaDrafts, notaItems, ongkirNum, notaTokoId, notaTokoBaruNama],
   );
   const totalSemuaNota = useMemo(
     () => semuaNota.reduce((total, n) => total + hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal, 0),
@@ -561,6 +561,8 @@ export function FormBeliModal({
       setShowConfirm(false);
       setNotaItems([]);
       setNotaDrafts([]);
+      setNotaTokoId("");
+      setNotaTokoBaruNama("");
       setItemTokoId("");
       setItemTokoBaruMode(false);
       setItemTokoBaruNama("");
