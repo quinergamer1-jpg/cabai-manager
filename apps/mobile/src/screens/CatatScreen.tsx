@@ -177,6 +177,7 @@ export default function CatatScreen({
       kelompok_id: string | null;
       sumber_dana: string | null;
       akun_id: string | null;
+      produk_id: string | null;
       void_untuk_kelompok_id: string | null;
       produk: { nama: string } | null;
       toko: { nama: string } | null;
@@ -186,6 +187,8 @@ export default function CatatScreen({
   const [riwayatTokoId, setRiwayatTokoId] = useState<string>("");
   const [riwayatSumberDana, setRiwayatSumberDana] = useState<string>("");
   const [riwayatAkunId, setRiwayatAkunId] = useState<string>("");
+  const [riwayatProdukId, setRiwayatProdukId] = useState<string>("");
+  const [riwayatBulan, setRiwayatBulan] = useState<string>("");
   const [riwayatLoading, setRiwayatLoading] = useState(false);
   const [prodRiwayat, setProdRiwayat] = useState<
     Array<{ tanggal: string; tokoNama: string; jumlah: number; satuan: string; harga_satuan: number }>
@@ -1729,12 +1732,14 @@ export default function CatatScreen({
     setRiwayatTokoId("");
     setRiwayatSumberDana("");
     setRiwayatAkunId("");
+    setRiwayatProdukId("");
+    setRiwayatBulan("");
     if (!siklusId) return;
     setRiwayatLoading(true);
     try {
       const { data, error } = await supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, kelompok_id, sumber_dana, akun_id, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, produk_id, kelompok_id, sumber_dana, akun_id, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: false })
         .limit(300);
@@ -1759,6 +1764,7 @@ export default function CatatScreen({
           kelompok_id: (r.kelompok_id as string | null) ?? null,
           sumber_dana: (r.sumber_dana as string | null) ?? null,
           akun_id: (r.akun_id as string | null) ?? null,
+          produk_id: (r.produk_id as string | null) ?? null,
           void_untuk_kelompok_id: (r.void_untuk_kelompok_id as string | null) ?? null,
           produk: Array.isArray(r.produk) ? ((r.produk[0] as { nama: string }) ?? null) : (r.produk as { nama: string } | null),
           toko: Array.isArray(r.toko) ? ((r.toko[0] as { nama: string }) ?? null) : (r.toko as { nama: string } | null),
@@ -4481,6 +4487,23 @@ export default function CatatScreen({
               onChangeText={setRiwayatCari}
               placeholder="Cari produk / toko..."
             />
+            <TextInput
+              style={styles.input}
+              value={riwayatBulan}
+              onChangeText={setRiwayatBulan}
+              placeholder="Filter bulan (YYYY-MM), kosongkan untuk semua"
+              autoCapitalize="none"
+            />
+            <View style={styles.chipRow}>
+              <TouchableOpacity style={[styles.chip, riwayatProdukId === "" && styles.chipActive]} onPress={() => setRiwayatProdukId("")}>
+                <Text style={[styles.chipText, riwayatProdukId === "" && styles.chipTextActive]}>Semua Produk</Text>
+              </TouchableOpacity>
+              {produkList.slice(0, 20).map((p) => (
+                <TouchableOpacity key={p.id} style={[styles.chip, riwayatProdukId === p.id && styles.chipActive]} onPress={() => setRiwayatProdukId(p.id)}>
+                  <Text style={[styles.chipText, riwayatProdukId === p.id && styles.chipTextActive]}>{p.nama}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
             <View style={styles.chipRow}>
               <TouchableOpacity
                 style={[styles.chip, riwayatTokoId === "" && styles.chipActive]}
@@ -4508,6 +4531,8 @@ export default function CatatScreen({
                     if (riwayatTokoId && r.toko_id !== riwayatTokoId) return false;
                     if (riwayatSumberDana && r.sumber_dana !== riwayatSumberDana) return false;
                     if (riwayatAkunId && r.akun_id !== riwayatAkunId) return false;
+                    if (riwayatProdukId && r.produk_id !== riwayatProdukId) return false;
+                    if (riwayatBulan.trim() && !r.tanggal.startsWith(riwayatBulan.trim())) return false;
                     if (!q) return true;
                     const tokoNama = r.toko?.nama ?? r.supplier ?? "";
                     return (
