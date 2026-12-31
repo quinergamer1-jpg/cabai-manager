@@ -243,6 +243,10 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
     }
+    if (metode === "transfer" && !akunId) {
+      Alert.alert("Validasi", "Pilih rekening untuk nota ini sebelum pindah ke nota berikutnya.");
+      return;
+    }
     setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }]);
     setNotaItems([]);
     setOngkirStr("");
