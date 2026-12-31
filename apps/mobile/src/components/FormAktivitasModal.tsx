@@ -149,8 +149,10 @@ export function FormAktivitasModal({
   const [catatan, setCatatan] = useState("");
 
   // 2. Produk & Dosis (Mix)
-  const [ukuranTangki, setUkuranTangki] = useState<number>(16);
+  const [ukuranTangki, setUkuranTangki] = useState("16");
   const [jmlTangki, setJmlTangki] = useState<string>("1");
+  const [caraVolume, setCaraVolume] = useState<"total" | "tangki">("total");
+  const [airCustom, setAirCustom] = useState("16");
   const [cariProduk, setCariProduk] = useState("");
   const [produkId, setProdukId] = useState<string>("");
   const [dosisPerLiter, setDosisPerLiter] = useState("");
@@ -214,9 +216,14 @@ export function FormAktivitasModal({
 
   const volumeAir = useMemo(() => {
     if (pakaiTakaran) return 0;
+    if (caraVolume === "total") {
+      const total = Number(airCustom.replace(",", "."));
+      return Number.isFinite(total) && total > 0 ? total : 0;
+    }
     const t = Number(jmlTangki.replace(",", ".") || "0");
-    return Number.isFinite(t) && t > 0 ? Math.round(t * ukuranTangki) : 0;
-  }, [jmlTangki, ukuranTangki, pakaiTakaran]);
+    const ukuran = Number(ukuranTangki.replace(",", "."));
+    return Number.isFinite(t) && t > 0 && Number.isFinite(ukuran) && ukuran > 0 ? t * ukuran : 0;
+  }, [jmlTangki, ukuranTangki, pakaiTakaran, caraVolume, airCustom]);
 
   const jumlahPetakTerpilih = petakIds.length > 0 ? petakIds.length : 1;
   const hstTampil = hstPadaTanggal(tanggalMulai, tanggal) ?? hst;
@@ -251,6 +258,14 @@ export function FormAktivitasModal({
       Alert.alert("Validasi", "Pilih produk dari stok terlebih dahulu.");
       return;
     }
+    if (mixList.some((m) => m.produkId === prod.id)) {
+      Alert.alert("Produk sudah masuk", "Hapus baris lama jika ingin mengubah jumlah produk ini.");
+      return;
+    }
+    if (!pakaiTakaran && volumeAir <= 0) {
+      Alert.alert("Volume air belum valid", "Isi volume air lebih dari 0 liter terlebih dahulu.");
+      return;
+    }
     const dosis = pakaiTakaran
       ? Number(takaranPerPetak.replace(",", ".") || "0")
       : Number(dosisPerLiter.replace(",", ".") || "0");
@@ -263,7 +278,7 @@ export function FormAktivitasModal({
     }
     const jumlahHabis = pakaiTakaran
       ? Number((dosis * jumlahPetakTerpilih).toFixed(2))
-      : Number(((volumeAir > 0 ? volumeAir : 1) * dosis).toFixed(2));
+      : Number((volumeAir * dosis).toFixed(2));
     const stok = stokMap[prod.id] ?? 0;
     if (jumlahHabis > stok) {
       Alert.alert(
@@ -287,6 +302,8 @@ export function FormAktivitasModal({
     ]);
     setDosisPerLiter("");
     setTakaranPerPetak("");
+    setProdukId("");
+    setCariProduk("");
   }
 
   function validasiSebelumKonfirmasi() {
@@ -352,6 +369,7 @@ export function FormAktivitasModal({
         produk_id: m.produkId,
         dosis: m.dosis,
         satuan_dosis: m.satuanDosis,
+        volume_air_liter: pakaiTakaran ? null : volumeAir,
         suhu_c: suhu.trim() ? Number(suhu.replace(",", ".")) : null,
         target_serangan: PERLU_TARGET.has(jenis) && targetSerangan.trim() ? targetSerangan.trim() : null,
         jumlah_habis: m.jumlahHabis,
@@ -696,30 +714,40 @@ export function FormAktivitasModal({
                     )}
                     {!pakaiTakaran && (
                       <>
-                        <Text style={styles.label}>Ukuran Tangki & Jumlah Tangki</Text>
+                        <Text style={styles.label}>Volume air</Text>
                         <View style={styles.chipRow}>
-                          {[16, 20, 200].map((lt) => (
+                          {([["total", "Total liter"], ["tangki", "Ukuran tangki"]] as const).map(([k, l]) => (
                             <TouchableOpacity
-                              key={lt}
-                              style={[styles.chip, ukuranTangki === lt && styles.chipActive]}
-                              onPress={() => setUkuranTangki(lt)}
+                              key={k}
+                              style={[styles.chip, caraVolume === k && styles.chipActive]}
+                              disabled={mixList.length > 0}
+                              onPress={() => setCaraVolume(k)}
                             >
-                              <Text style={[styles.chipText, ukuranTangki === lt && styles.chipTextActive]}>
-                                {lt} L
+                              <Text style={[styles.chipText, caraVolume === k && styles.chipTextActive]}>
+                                {l}
                               </Text>
                             </TouchableOpacity>
                           ))}
                         </View>
+                        {caraVolume === "total" ? <>
+                          <Text style={styles.label}>Total air yang dipakai (liter)</Text>
+                          <TextInput style={styles.input} value={airCustom} onChangeText={setAirCustom} keyboardType="decimal-pad" placeholder="Isi liter sesuai kebutuhan" editable={!mixList.length} />
+                        </> : <>
+                        <Text style={styles.label}>Ukuran tangki (liter)</Text>
+                        <TextInput style={styles.input} value={ukuranTangki} keyboardType="decimal-pad" editable={!mixList.length} onChangeText={setUkuranTangki} />
                         <View style={styles.row}>
                           <TextInput
                             style={[styles.input, { flex: 1 }]}
                             value={jmlTangki}
                             onChangeText={setJmlTangki}
                             keyboardType="numeric"
+                            editable={!mixList.length}
                             placeholder="Jumlah tangki"
                           />
                           <Text style={styles.volumeLabel}>= {volumeAir} L air</Text>
                         </View>
+                        </>}
+                        {mixList.length > 0 ? <Text style={styles.accSub}>Untuk mengubah volume air, hapus dulu produk yang sudah ditambahkan.</Text> : null}
                       </>
                     )}
                     {pakaiTakaran && (
@@ -759,7 +787,7 @@ export function FormAktivitasModal({
                     </View>
 
                     <Text style={styles.label}>
-                      {pakaiTakaran ? `Takaran per petak (${petakIds.length || 1} petak)` : "Dosis per liter air"}
+                      {pakaiTakaran ? `Takaran ${produkList.find((p) => p.id === produkId)?.satuan_default ?? "satuan stok"} per petak (${petakIds.length || 1} petak)` : `Dosis ${produkList.find((p) => p.id === produkId)?.satuan_default ?? "satuan stok"} per liter air`}
                     </Text>
                     <View style={styles.row}>
                       <TextInput
@@ -767,15 +795,16 @@ export function FormAktivitasModal({
                         value={pakaiTakaran ? takaranPerPetak : dosisPerLiter}
                         onChangeText={pakaiTakaran ? setTakaranPerPetak : setDosisPerLiter}
                         keyboardType="decimal-pad"
-                        placeholder={pakaiTakaran ? "Contoh: 2 (kg/pcs per petak)" : "Contoh: 1.5"}
+                        placeholder="Isi jumlah sesuai catatan"
                       />
                       <TouchableOpacity style={styles.addBtn} onPress={tambahMix}>
-                        <Text style={styles.addBtnText}>+ Mix</Text>
+                        <Text style={styles.addBtnText}>+ Tambah produk</Text>
                       </TouchableOpacity>
                     </View>
 
                     {mixList.length > 0 && (
                       <View style={styles.mixBox}>
+                        <Text style={styles.label}>Produk tercatat ({mixList.length})</Text>
                         {mixList.map((m, idx) => (
                           <View key={`${m.produkId}-${idx}`} style={styles.mixRow}>
                             <Text style={{ flex: 1, fontSize: 13, color: "#1F2937" }}>
