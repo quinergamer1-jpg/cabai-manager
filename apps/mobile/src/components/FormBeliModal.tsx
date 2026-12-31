@@ -44,6 +44,7 @@ export interface FormBeliModalProps {
 
 interface NotaItem {
   produkId: string;
+  produkDraf?: { kategori: string; kelompok: string };
   produkNama: string;
   satuan: string;
   jumlahKemasan: number;
@@ -466,48 +467,29 @@ export function FormBeliModal({
       Alert.alert("Periksa harga", "Isi harga per kemasan, atau 0 jika gratis.");
       return;
     }
-    setSaving(true);
-    try {
-      const { data: semuaProduk, error: errProduk } = await supabase.from("produk").select("id, nama, satuan_default, deleted_at");
-      if (errProduk) throw errProduk;
-      const existing = new Map((semuaProduk ?? []).map((p) => [normal(p.nama), p]));
+    {
+      const existing = new Map(produkList.map((p) => [normal(p.nama), p]));
       const bedaSatuan = rincian.find((b) => existing.has(normal(b.nama)) && existing.get(normal(b.nama))!.satuan_default !== b.satuan);
       if (bedaSatuan) {
         setPesanProduk(`Satuan ${bedaSatuan.nama} harus mengikuti satuan stok yang terdaftar.`);
         Alert.alert("Periksa satuan", `${bedaSatuan.nama} sudah tercatat dengan satuan ${existing.get(normal(bedaSatuan.nama))!.satuan_default}. Pilih satuan tersebut.`);
         return;
       }
-      for (const b of rincian) {
-        const lama = existing.get(normal(b.nama));
-        if (lama?.deleted_at) {
-          const { error } = await supabase.from("produk").update({ deleted_at: null, deleted_by: null }).eq("id", lama.id);
-          if (error) throw error;
-        }
-      }
       const baru = rincian.filter((b) => !existing.has(normal(b.nama))).map((b) => ({
         id: makeUuid(), nama: b.nama, satuan_default: b.satuan, satuan_stok: b.satuan,
         jenis: b.kategori === "pupuk" ? "pupuk" : b.kategori === "pestisida" ? "semprot" : "lain",
         kategori: b.kategori, kelompok_barang: b.kelompok,
       }));
-      if (baru.length) {
-        const { error } = await supabase.from("produk").insert(baru);
-        if (error) throw error;
-      }
       const ids = new Map([...existing.entries()].map(([k, p]) => [k, p.id]));
       for (const p of baru) ids.set(normal(p.nama), p.id);
       setNotaItems((prev) => [...prev, ...rincian.map((b) => ({
         produkId: ids.get(normal(b.nama))!, produkNama: b.nama, satuan: b.satuan,
+        produkDraf: !existing.has(normal(b.nama)) ? { kategori: b.kategori, kelompok: b.kelompok } : undefined,
         jumlahKemasan: b.jumlah, jenisKemasan: b.jenisKemasan, isiPerKemasan: b.isi, hargaPerKemasan: b.harga,
         tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(),
       }))]);
       setBarisProduk([{ ...BARIS_BARU }]);
       setLangkah(2);
-      await onSaved();
-    } catch (e) {
-      setPesanProduk(getErrMsg(e, "Produk belum dapat disiapkan."));
-      tampilkanError("Gagal menambah produk", getErrMsg(e, "Periksa koneksi lalu coba kembali."));
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -707,6 +689,35 @@ export function FormBeliModal({
     try {
       const penggunaId = await getPenggunaId();
       const tanggal = todayIso();
+      // Produk baru dibuat atau diaktifkan saat penyimpanan akhir.
+      const drafProduk = semuaNota.flatMap((n) => n.items).filter((it) => it.produkDraf);
+      const idProdukFinal = new Map<string, string>();
+      if (drafProduk.length) {
+        const { data: daftarProduk, error: errDaftar } = await supabase.from("produk").select("id, nama, satuan_default, deleted_at");
+        if (errDaftar) throw errDaftar;
+        const cocokNama = new Map((daftarProduk ?? []).map((p) => [normalisasiNamaProduk(p.nama), p]));
+        for (const it of drafProduk) {
+          const nama = normalisasiNamaProduk(it.produkNama);
+          const lama = cocokNama.get(nama);
+          if (lama) {
+            if (lama.satuan_default !== it.satuan) throw new Error(`Satuan ${it.produkNama} harus ${lama.satuan_default}.`);
+            if (lama.deleted_at) {
+              const { error } = await supabase.from("produk").update({ deleted_at: null, deleted_by: null }).eq("id", lama.id);
+              if (error) throw error;
+            }
+            idProdukFinal.set(it.produkId, lama.id);
+          } else {
+            const d = it.produkDraf!;
+            const { error } = await supabase.from("produk").insert({
+              id: it.produkId, nama: it.produkNama, satuan_default: it.satuan, satuan_stok: it.satuan,
+              jenis: d.kategori === "pupuk" ? "pupuk" : d.kategori === "pestisida" ? "semprot" : "lain",
+              kategori: d.kategori, kelompok_barang: d.kelompok,
+            });
+            if (error) throw error;
+            cocokNama.set(nama, { id: it.produkId, nama: it.produkNama, satuan_default: it.satuan, deleted_at: null });
+          }
+        }
+      }
       const sumberDana =
         metode === "cadangan" ? "cadangan" : metode === "hutang" ? "hutang" : metode === "pengelola" ? "pengelola" : metode === "pribadi" ? "pribadi" : "kas";
       const metodeBayar = metode === "transfer" ? "transfer" : "tunai";
@@ -760,7 +771,7 @@ export function FormBeliModal({
           tanggal,
           supplier: tk.nama,
           toko_id: tk.id,
-          produk_id: it.produkId,
+          produk_id: idProdukFinal.get(it.produkId) ?? it.produkId,
           jumlah: h.totalIsi,
           satuan: it.satuan,
           harga_satuan: h.totalIsi > 0 ? Math.round(h.subtotal / h.totalIsi) : 0,
