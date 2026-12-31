@@ -41,6 +41,11 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
   const [setorAkunId, setSetorAkunId] = useState<string | null>(null);
   const [setorJumlahStr, setSetorJumlahStr] = useState("");
   const [setorKet, setSetorKet] = useState("");
+  const [showTransfer, setShowTransfer] = useState(false);
+  const [transferDariId, setTransferDariId] = useState<string | null>(null);
+  const [transferKeId, setTransferKeId] = useState<string | null>(null);
+  const [transferJumlahStr, setTransferJumlahStr] = useState("");
+  const [transferKet, setTransferKet] = useState("");
 
   async function toggleRincian(akunId: string) {
     if (rincianAkunId === akunId) {
@@ -186,6 +191,33 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
     );
   }
 
+  async function simpanTransfer() {
+    const jumlah = Number(transferJumlahStr.replace(/\D/g, "") || "0");
+    const dari = daftar.find((a) => a.id === transferDariId);
+    const ke = daftar.find((a) => a.id === transferKeId);
+    if (!dari || !ke || dari.id === ke.id || jumlah <= 0) {
+      Alert.alert("Validasi", "Pilih akun sumber, akun tujuan yang berbeda, dan nominal lebih dari 0.");
+      return;
+    }
+    if (jumlah > dari.saldo) {
+      Alert.alert("Saldo tidak cukup", `${dari.nama} hanya memiliki saldo ${formatRupiah(dari.saldo)}.`);
+      return;
+    }
+    konfirmasiSimpan("Transfer Antar-Akun", `Dari: ${dari.nama}\nKe: ${ke.nama}\nNominal: ${formatRupiah(jumlah)}\n${transferKet.trim() ? `Catatan: ${transferKet.trim()}` : ""}`, async () => {
+      setSaving(true);
+      try {
+        const penggunaId = await getPenggunaId();
+        const ref = makeUuid();
+        const { error: keluarError } = await supabase.from("kas_keluar").insert({ id: makeUuid(), siklus_id: siklusId ?? null, tanggal: todayIso(), tujuan: "transfer_antar_akun", jumlah, akun_id: dari.id, referensi_id: ref, keterangan: `Transfer ke ${ke.nama}${transferKet.trim() ? `: ${transferKet.trim()}` : ""}`, created_by: penggunaId });
+        if (keluarError) throw keluarError;
+        const { error: masukError } = await supabase.from("kas_masuk").insert({ id: makeUuid(), siklus_id: siklusId ?? null, tanggal: todayIso(), sumber: "transfer_antar_akun", jumlah, akun_id: ke.id, referensi_id: ref, keterangan: `Transfer dari ${dari.nama}${transferKet.trim() ? `: ${transferKet.trim()}` : ""}`, created_by: penggunaId });
+        if (masukError) throw masukError;
+        setShowTransfer(false); setTransferJumlahStr(""); setTransferKet(""); await muatData();
+      } catch (e) { Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan transfer antar-akun.")); }
+      finally { setSaving(false); }
+    });
+  }
+
   async function hapus(a: SaldoAkun) {
     Alert.alert("Hapus akun?", `${a.nama} akan dinonaktifkan (data transaksi tetap tersimpan).`, [
       { text: "Batal", style: "cancel" },
@@ -230,6 +262,9 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
             <Text style={styles.muted}>Total Saldo Semua Akun Aktif</Text>
             <Text style={styles.totalSaldo}>{formatRupiah(totalKas)}</Text>
           </View>
+          <TouchableOpacity style={[styles.secondaryBtn, { marginBottom: 10 }]} onPress={() => { setTransferDariId(daftar.find((a) => a.aktif)?.id ?? null); setTransferKeId(null); setTransferJumlahStr(""); setTransferKet(""); setShowTransfer(true); }}>
+            <Text style={styles.secondaryBtnText}>⇄ Transfer Antar-Akun</Text>
+          </TouchableOpacity>
 
           {cadangan ? (
             <View style={[styles.card, { borderColor: "#8D6E63" }]}>
@@ -444,6 +479,18 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
             </View>
           </ScrollView>
         </View>
+      </Modal>
+      <Modal visible={showTransfer} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}><ScrollView contentContainerStyle={styles.modalCard}>
+          <Text style={styles.sectionTitle}>Transfer Antar-Akun</Text>
+          <Text style={styles.muted}>Bukan pendapatan atau biaya. Saldo akun sumber berkurang dan tujuan bertambah.</Text>
+          <Text style={styles.label}>Dari Akun</Text><View style={styles.chipRow}>{daftar.filter((a) => a.aktif).map((a) => <TouchableOpacity key={a.id} style={[styles.chip, transferDariId === a.id && styles.chipActive]} onPress={() => setTransferDariId(a.id)}><Text style={[styles.chipText, transferDariId === a.id && styles.chipTextActive]}>{a.nama} ({formatRupiah(a.saldo)})</Text></TouchableOpacity>)}</View>
+          <Text style={styles.label}>Ke Akun</Text><View style={styles.chipRow}>{daftar.filter((a) => a.aktif && a.id !== transferDariId).map((a) => <TouchableOpacity key={a.id} style={[styles.chip, transferKeId === a.id && styles.chipActive]} onPress={() => setTransferKeId(a.id)}><Text style={[styles.chipText, transferKeId === a.id && styles.chipTextActive]}>{a.nama}</Text></TouchableOpacity>)}</View>
+          <Text style={styles.label}>Nominal (Rp)</Text><TextInput style={styles.input} value={transferJumlahStr} onChangeText={(t) => setTransferJumlahStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="0" />
+          <Text style={styles.label}>Catatan (opsional)</Text><TextInput style={styles.input} value={transferKet} onChangeText={setTransferKet} placeholder="Contoh: pindah kas operasional" />
+          <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12, backgroundColor: "#2E7D32" }]} onPress={simpanTransfer} disabled={saving}><Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>{saving ? "Menyimpan..." : "Simpan Transfer"}</Text></TouchableOpacity>
+          <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 8 }]} onPress={() => setShowTransfer(false)}><Text style={styles.secondaryBtnText}>Batal</Text></TouchableOpacity>
+        </ScrollView></View>
       </Modal>
     </View>
   );
