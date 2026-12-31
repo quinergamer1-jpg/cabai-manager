@@ -84,7 +84,7 @@ export default function BerandaScreen({
         return;
       }
 
-      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }, { data: appList }, { data: jadSiklus }, { data: expenseRows }, { data: buyRows }, { data: absRows }, { data: utangRows }] =
+      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }, { data: appList }, { data: jadSiklus }, expenseResult, { data: buyRows }, { data: absRows }, { data: utangRows }] =
         await Promise.all([
           supabase.from("investor").select("id").eq("siklus_id", s.id).is("deleted_at", null),
           supabase
@@ -120,6 +120,8 @@ export default function BerandaScreen({
           supabase.from("absensi").select("id, tanggal, upah, terbayar, status_bayar, petikan_id").eq("siklus_id", s.id).eq("status_bayar", "belum").limit(3000),
           supabase.from("utang").select("id, tanggal, jumlah, terbayar, referensi_tabel, referensi_id, jenis").eq("siklus_id", s.id).is("deleted_at", null).limit(3000),
         ]);
+      const expenseRows = expenseResult.data;
+      const biayaBelumTersedia = !!expenseResult.error;
 
       let terkumpul = 0;
       const invIds = (invList ?? []).map((i) => i.id);
@@ -215,7 +217,9 @@ export default function BerandaScreen({
         proyeksi: proj
           ? { ...proj, roiPersen: modalProyek > 0 ? Math.round((proj.labaEstimasi / modalProyek) * 1000) / 10 : 0 }
           : null,
-        peringatanBiayaPetikan: (petList ?? []).length >= 2
+        peringatanBiayaPetikan: biayaBelumTersedia
+          ? { ...cekDuaPetikanDiBawahBiaya([]), pesan: "Data biaya petikan gagal dimuat. Pastikan migrasi 0071 terpasang, lalu muat ulang." }
+          : (petList ?? []).length >= 2
           ? cekDuaPetikanDiBawahBiaya(hitungBiayaPerKejadianPetik({
               petikan: (petList ?? []).map((p: any) => ({ id: p.id, tanggal: p.tanggal,
                 omzet: Number(p.omzet ?? 0), biayaPanen: 0, biayaPerawatanTerpakai: 0, created_at: p.created_at })),
@@ -378,9 +382,11 @@ export default function BerandaScreen({
         ]}>
           <Text style={[styles.label, { fontWeight: "700" }]}>Kondisi hasil dan biaya petikan</Text>
           <Text style={styles.muted}>{data.peringatanBiayaPetikan.pesan}</Text>
-          <Text style={styles.muted}>
-            Dua petikan terakhir: omzet {formatRupiah(data.peringatanBiayaPetikan.totalOmzet)} · biaya tercatat/estimasi {formatRupiah(data.peringatanBiayaPetikan.totalBiaya)}
-          </Text>
+          {data.peringatanBiayaPetikan.petikanDiperiksa >= 2 ? (
+            <Text style={styles.muted}>
+              Dua petikan terakhir: omzet {formatRupiah(data.peringatanBiayaPetikan.totalOmzet)} · biaya tercatat/estimasi {formatRupiah(data.peringatanBiayaPetikan.totalBiaya)}
+            </Text>
+          ) : null}
           <Text style={styles.muted}>Biaya produk terpakai memakai estimasi FIFO; stok tanpa harga dapat membuat hasil belum lengkap.</Text>
         </View>
       ) : null}
