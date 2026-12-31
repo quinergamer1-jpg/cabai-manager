@@ -53,6 +53,7 @@ interface NotaDraft {
   tokoId: string | null;
   tokoBaruNama: string;
   metode: MetodeBeli;
+  akunId: string;
   buktiRef: string;
 }
 
@@ -229,8 +230,8 @@ export function FormBeliModal({
     [notaItems, ongkirNum],
   );
   const semuaNota = useMemo<NotaDraft[]>(
-    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, buktiRef }] : [])],
-    [notaDrafts, notaItems, ongkirNum, notaTokoId, notaTokoBaruNama, metode, buktiRef],
+    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }] : [])],
+    [notaDrafts, notaItems, ongkirNum, notaTokoId, notaTokoBaruNama, metode, akunId, buktiRef],
   );
   const totalSemuaNota = useMemo(
     () => semuaNota.reduce((total, n) => total + hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal, 0),
@@ -242,7 +243,7 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
     }
-    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, buktiRef }]);
+    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }]);
     setNotaItems([]);
     setOngkirStr("");
     setProdukId("");
@@ -253,6 +254,7 @@ export function FormBeliModal({
     setNotaTokoId("");
     setNotaTokoBaruNama("");
     setShowTokoPengecualian(false);
+    setMetode("tunai");
     Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
   }
 
@@ -381,10 +383,6 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Pilih rekening tujuan untuk pembayaran transfer.");
       return;
     }
-    if (new Set(semuaNota.map((n) => n.metode)).size > 1) {
-      Alert.alert("Validasi", "Sumber dana berbeda antar-nota belum dapat digabung dalam satu sesi. Simpan nota dengan sumber dana yang sama, atau buat sesi baru.");
-      return;
-    }
     // Hitung nomor nota berikutnya untuk ditampilkan di konfirmasi
     const { data: kelompokLama } = await supabase
       .from("pembelian")
@@ -489,9 +487,11 @@ export function FormBeliModal({
 
       // Nomor nota = preview saat konfirmasi (fallback: hitung ulang)
       const nomorNota = nomorNotaPreview ?? 1;
+      const kelompokIds: string[] = [];
       const rows = semuaNota.flatMap((nota, notaIdx) => {
         const hasil = hitungNotaPembelianProporsional(nota.items, nota.ongkir);
         const kelompokId = makeUuid();
+        kelompokIds.push(kelompokId);
         return nota.items.map((it, idx) => {
         const h = hasil.items[idx];
         const tk = resolveToko(it);
@@ -516,7 +516,7 @@ export function FormBeliModal({
           nomor_nota: nomorNota + notaIdx,
           sumber_dana: nota.metode === "cadangan" ? "cadangan" : nota.metode === "hutang" ? "hutang" : nota.metode === "pengelola" ? "pengelola" : nota.metode === "pribadi" ? "pribadi" : "kas",
           metode: nota.metode === "transfer" ? "transfer" : "tunai",
-          akun_id: akunPembeli,
+          akun_id: nota.metode === "tunai" || nota.metode === "transfer" ? (nota.akunId || (nota.metode === "tunai" ? akunKasDefault : null)) : null,
           bukti_ref: nota.buktiRef.trim() || null,
           created_by: penggunaId,
         };
@@ -528,8 +528,10 @@ export function FormBeliModal({
       // Efek samping pembayaran non-kas:
       // - cadangan -> mutasi cadangan keluar (saldo berkurang)
       // - hutang    -> catat utang (uang belum keluar)
-      if (metode === "cadangan") {
-        const totalCad = totalSemuaNota;
+      for (let notaIdx = 0; notaIdx < semuaNota.length; notaIdx++) {
+        const nota = semuaNota[notaIdx];
+        if (nota.metode !== "cadangan") continue;
+        const totalCad = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
         const { data: cadLast } = await supabase
           .from("cadangan_mutasi")
           .select("saldo_sesudah")
@@ -549,18 +551,20 @@ export function FormBeliModal({
             saldo_sesudah: hCad.saldoSesudah,
             keterangan:
               hCad.kurang > 0
-                ? `Pembelian Nota #${nomorNota} (kurang ${formatRupiah(hCad.kurang)} tidak tertutup cadangan)`
-                : `Pembelian Nota #${nomorNota}`,
+                ? `Pembelian Nota #${nomorNota + notaIdx} (kurang ${formatRupiah(hCad.kurang)} tidak tertutup cadangan)`
+                : `Pembelian Nota #${nomorNota + notaIdx}`,
             created_by: penggunaId,
           });
           if (errCad) throw errCad;
         }
       }
 
-      if (metode === "hutang") {
+      for (let notaIdx = 0; notaIdx < semuaNota.length; notaIdx++) {
+        const nota = semuaNota[notaIdx];
+        if (nota.metode !== "hutang") continue;
         const namaTokoNota = [
           ...new Set(
-            semuaItems.map((it) => {
+            nota.items.map((it) => {
               if (it.tokoId) return tokoList.find((t) => t.id === it.tokoId)?.nama ?? null;
               return it.tokoBaruNama.trim() || null;
             }).filter(Boolean) as string[],
@@ -572,10 +576,10 @@ export function FormBeliModal({
           tanggal,
           pihak: namaTokoNota || "Belum diisi",
           jenis: "pembelian",
-          barang_jasa: `Pembelian ${semuaNota.length} nota: ${semuaNota.flatMap((n) => n.items).map((it) => it.produkNama).join(", ")}`,
-          jumlah: totalSemuaNota,
+          barang_jasa: `Pembelian Nota #${nomorNota + notaIdx}: ${nota.items.map((it) => it.produkNama).join(", ")}`,
+          jumlah: hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal,
           referensi_tabel: "pembelian",
-          referensi_id: rows[0]?.kelompok_id ?? null,
+          referensi_id: kelompokIds[notaIdx] ?? null,
           created_by: penggunaId,
         });
         if (errUtang) throw errUtang;
