@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok } from "@cabai/core";
+import { hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok, normalisasiNamaProduk } from "@cabai/core";
 import { type AkunDana, validasiSaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
@@ -83,6 +83,8 @@ export function FormBeliModal({
 
   // Form tambah produk baru (opsional)
   const [showProdukBaru, setShowProdukBaru] = useState(false);
+  const [showBanyakProduk, setShowBanyakProduk] = useState(false);
+  const [barisProduk, setBarisProduk] = useState([{ nama: "", jumlah: "", isi: "", harga: "", satuan: "ml" }]);
   const [namaBaru, setNamaBaru] = useState("");
   const [satuanBaru, setSatuanBaru] = useState<string>("ml");
   const [jenisBaru, setJenisBaru] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
@@ -326,8 +328,8 @@ export function FormBeliModal({
       if (error) throw error;
       setProdukBaruTerakhir(nama);
       setProdukId(id);
-      // Form dibiarkan terbuka: nama & kandungan dikosongkan agar bisa
-      // langsung mendaftarkan produk baru berikutnya (input massal).
+      setCariProduk(nama);
+      setShowProdukBaru(false);
       setNamaBaru("");
       setUnsurBaru("");
       setBahanBaru("");
@@ -337,6 +339,60 @@ export function FormBeliModal({
       tampilkanError("Produk Belum Tersimpan", /duplicate|unique|already exists/i.test(pesan)
         ? `Produk "${nama}" sudah terdaftar. Pilih produk yang sudah ada.`
         : pesan);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function masukkanBanyakProduk() {
+    const baris = barisProduk.filter((b) => b.nama.trim());
+    const normal = normalisasiNamaProduk;
+    if (!baris.length || new Set(baris.map((b) => normal(b.nama))).size !== baris.length) {
+      Alert.alert("Periksa produk", "Isi nama produk yang berbeda pada setiap baris.");
+      return;
+    }
+    const rincian = baris.map((b) => ({
+      ...b, nama: b.nama.trim().replace(/\s+/g, " "),
+      jumlah: Number(b.jumlah.replace(",", ".")),
+      isi: Number(b.isi.replace(",", ".")),
+      harga: Number(b.harga.replace(/\D/g, "")),
+    }));
+    if (rincian.some((b) => !Number.isFinite(b.jumlah) || b.jumlah <= 0 || !Number.isFinite(b.isi) || b.isi <= 0 || !Number.isSafeInteger(b.harga))) {
+      Alert.alert("Periksa rincian", "Jumlah kemasan dan isi harus lebih dari nol. Isi harga setiap produk.");
+      return;
+    }
+    if (baris.some((b) => !b.harga.trim())) {
+      Alert.alert("Periksa harga", "Isi harga per kemasan, atau 0 jika gratis.");
+      return;
+    }
+    const existing = new Map(produkList.map((p) => [normal(p.nama), p]));
+    if (rincian.some((b) => existing.has(normal(b.nama)) && existing.get(normal(b.nama))!.satuan_default !== b.satuan)) {
+      Alert.alert("Periksa satuan", "Gunakan satuan stok produk yang sudah terdaftar.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const baru = rincian.filter((b) => !existing.has(normal(b.nama))).map((b) => ({
+        id: makeUuid(), nama: b.nama, satuan_default: b.satuan, satuan_stok: b.satuan,
+        jenis: kategoriBaru === "pupuk" ? "pupuk" : kategoriBaru === "pestisida" ? "semprot" : "lain",
+        kategori: kategoriBaru, kelompok_barang: kelompokBaru,
+      }));
+      if (baru.length) {
+        const { error } = await supabase.from("produk").insert(baru);
+        if (error) throw error;
+      }
+      const ids = new Map([...existing.entries()].map(([k, p]) => [k, p.id]));
+      for (const p of baru) ids.set(normal(p.nama), p.id);
+      setNotaItems((prev) => [...prev, ...rincian.map((b) => ({
+        produkId: ids.get(normal(b.nama))!, produkNama: b.nama, satuan: b.satuan,
+        jumlahKemasan: b.jumlah, isiPerKemasan: b.isi, hargaPerKemasan: b.harga,
+        tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(),
+      }))]);
+      setBarisProduk([{ nama: "", jumlah: "", isi: "", harga: "", satuan: "ml" }]);
+      setShowBanyakProduk(false);
+      await onSaved();
+    } catch (e) {
+      tampilkanError("Gagal menambah produk", getErrMsg(e, "Periksa koneksi lalu coba kembali."));
     } finally {
       setSaving(false);
     }
@@ -367,8 +423,8 @@ export function FormBeliModal({
         jumlahKemasan: jml,
         isiPerKemasan: isi,
         hargaPerKemasan: hrg,
-        tokoId: (notaTokoId || itemTokoId) || null,
-        tokoBaruNama: notaTokoBaruNama.trim() || (itemTokoBaruMode ? itemTokoBaruTrim : ""),
+        tokoId: (showTokoPengecualian && itemTokoId ? itemTokoId : itemTokoBaruMode && showTokoPengecualian ? null : notaTokoId) || null,
+        tokoBaruNama: showTokoPengecualian && itemTokoBaruMode ? itemTokoBaruTrim : notaTokoBaruNama.trim(),
       },
     ]);
     setJumlahKemasan("");
@@ -377,6 +433,10 @@ export function FormBeliModal({
     // Reset pilihan produk agar bisa langsung tambah produk berikutnya
     setProdukId("");
     setCariProduk("");
+    setItemTokoId("");
+    setItemTokoBaruMode(false);
+    setItemTokoBaruNama("");
+    setShowTokoPengecualian(false);
   }
 
   /** Daftarkan toko baru langsung dari form beli, lalu langsung memilihnya. */
@@ -387,7 +447,7 @@ export function FormBeliModal({
     if (tokoSama) {
       Alert.alert("Toko sudah ada", `Toko "${tokoSama.nama}" sudah terdaftar dan akan dipilih.`);
       setItemTokoId(tokoSama.id);
-      setNotaTokoId(tokoSama.id);
+      if (!showTokoPengecualian) setNotaTokoId(tokoSama.id);
       setShowKelolaToko(false);
       return;
     }
@@ -402,7 +462,7 @@ export function FormBeliModal({
       setTokoKelolaNama("");
       setShowKelolaToko(false);
       setItemTokoId(id);
-      setNotaTokoId(id);
+      if (!showTokoPengecualian) setNotaTokoId(id);
       setItemTokoBaruMode(false);
       await onSaved();
     } catch (e) {
@@ -702,33 +762,88 @@ export function FormBeliModal({
 
           <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
             <Text style={[styles.hintText, { marginBottom: 8 }]}>
-              Satu nota bisa berisi banyak produk. Untuk setiap produk: pilih/daftarkan produk → isi kemasan, harga, dan toko → tekan “Masukkan ke Daftar Nota”. Ulangi untuk produk berikutnya.
+              Pilih toko sekali untuk nota ini. Cari produk, isi kemasan dan harga, lalu masukkan ke nota. Ulangi untuk produk berikutnya.
             </Text>
-            <View style={{ backgroundColor: "#FFF8E1", borderColor: "#FFB300", borderWidth: 1, borderRadius: 8, padding: 9, marginBottom: 10 }}>
-              <Text style={[styles.label, { color: "#6D4C41" }]}>Toko untuk nota ini</Text>
-              <Text style={styles.hintText}>Toko ini otomatis dipakai untuk setiap produk yang Anda tambahkan ke nota.</Text>
+            <View style={{ backgroundColor: "#E0F2FE", borderColor: "#0369A1", borderWidth: 2, borderRadius: 10, padding: 12, marginBottom: 10 }}>
+              <Text style={[styles.label, { color: "#0C4A6E", fontSize: 16, fontWeight: "700" }]}>Toko tempat membeli</Text>
+              <Text style={{ color: "#164E63", fontSize: 13 }}>Pilih satu toko untuk seluruh nota ini.</Text>
+              <Text style={{ color: "#0C4A6E", fontWeight: "700", marginVertical: 6 }}>Terpilih: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Belum memilih toko"}</Text>
               <View style={styles.chipRow}>
-                <TouchableOpacity style={[styles.chip, !notaTokoId && !notaTokoBaruNama && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(""); }}>
-                  <Text style={[styles.chipText, !notaTokoId && !notaTokoBaruNama && styles.chipTextActive]}>Umum</Text>
+                <TouchableOpacity style={[styles.chip, !notaTokoId && !notaTokoBaruNama && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(""); setShowKelolaToko(false); }}>
+                  <Text style={[styles.chipText, !notaTokoId && !notaTokoBaruNama && styles.chipTextActive]}>Tanpa toko</Text>
                 </TouchableOpacity>
                 {tokoList.map((t) => (
-                  <TouchableOpacity key={t.id} style={[styles.chip, notaTokoId === t.id && styles.chipActive]} onPress={() => { setNotaTokoId(t.id); setNotaTokoBaruNama(""); }}>
+                  <TouchableOpacity key={t.id} style={[styles.chip, notaTokoId === t.id && styles.chipActive]} onPress={() => { setNotaTokoId(t.id); setNotaTokoBaruNama(""); setShowKelolaToko(false); }}>
                     <Text style={[styles.chipText, notaTokoId === t.id && styles.chipTextActive]}>{t.nama}</Text>
                   </TouchableOpacity>
                 ))}
-                <TouchableOpacity style={[styles.chip, showKelolaToko && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(""); setShowKelolaToko(true); }}>
-                  <Text style={[styles.chipText, !!notaTokoBaruNama && styles.chipTextActive]}>+ Toko Baru</Text>
+                <TouchableOpacity style={[styles.chip, { backgroundColor: "#075985", borderColor: "#075985" }]} onPress={() => setShowKelolaToko(true)}>
+                  <Text style={styles.chipTextActive}>+ Tambah toko</Text>
                 </TouchableOpacity>
               </View>
               {showKelolaToko ? (
-                <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 6 }}>
-                  <TextInput style={[styles.input, { flex: 1, marginTop: 0 }]} value={tokoKelolaNama} onChangeText={setTokoKelolaNama} placeholder="Nama toko baru untuk nota ini" />
-                  <TouchableOpacity style={[styles.primaryBtn, { paddingHorizontal: 12 }]} onPress={tambahTokoInline} disabled={saving}>
-                    <Text style={styles.primaryBtnText}>Simpan</Text>
+                <View style={{ gap: 6, marginTop: 6 }}>
+                  <TextInput style={styles.input} value={tokoKelolaNama} onChangeText={setTokoKelolaNama} placeholder="Nama toko" />
+                  <TouchableOpacity style={styles.primaryBtn} onPress={tambahTokoInline} disabled={saving || !tokoKelolaNama.trim()}>
+                    <Text style={styles.primaryBtnText}>Daftarkan dan pilih toko</Text>
                   </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setShowKelolaToko(false)}><Text style={styles.linkText}>Batal tambah toko</Text></TouchableOpacity>
                 </View>
               ) : null}
             </View>
+            <TouchableOpacity
+              style={[styles.outlineBtn, { marginVertical: 8 }]}
+              onPress={() => { setShowBanyakProduk((v) => !v); setShowProdukBaru(false); }}
+            >
+              <Text style={styles.outlineBtnText}>{showBanyakProduk ? "Tutup input banyak produk" : "+ Masukkan banyak produk sekaligus"}</Text>
+            </TouchableOpacity>
+            {showBanyakProduk ? (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>Isi beberapa produk dalam nota ini</Text>
+                <Text style={styles.hintText}>Setiap baris berisi nama, satuan stok, jumlah kemasan, isi kemasan dan harga per kemasan. Produk lama dengan nama sama akan digunakan kembali.</Text>
+                <Text style={styles.label}>Kategori untuk produk baru</Text>
+                <View style={styles.chipRow}>
+                  {([["pupuk", "Pupuk"], ["zpt", "ZPT"], ["pestisida", "Pestisida"], ["media_tanam", "Media tanam"], ["alat_pertanian", "Alat"], ["mulsa_terpal", "Mulsa/Terpal"], ["lainnya", "Lainnya"]]).map(([k, l]) => (
+                    <TouchableOpacity key={k} style={[styles.chip, kategoriBaru === k && styles.chipActive]} onPress={() => setKategoriBaru(k)}>
+                      <Text style={[styles.chipText, kategoriBaru === k && styles.chipTextActive]}>{l}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.label}>Kelompok untuk produk baru</Text>
+                <View style={styles.chipRow}>
+                  {([["persediaan", "Persediaan"], ["aset", "Aset/alat"], ["jasa", "Jasa"], ["lainnya", "Lainnya"]] as const).map(([k, l]) => (
+                    <TouchableOpacity key={k} style={[styles.chip, kelompokBaru === k && styles.chipActive]} onPress={() => setKelompokBaru(k)}>
+                      <Text style={[styles.chipText, kelompokBaru === k && styles.chipTextActive]}>{l}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {barisProduk.map((b, i) => {
+                  const ubah = (field: keyof typeof b, value: string) => setBarisProduk((prev) => prev.map((r, j) => j === i ? { ...r, [field]: value } : r));
+                  return (
+                    <View key={i} style={{ borderTopWidth: 1, borderColor: "#93C5FD", marginTop: 10, paddingTop: 6, gap: 5 }}>
+                      <Text style={styles.label}>Produk {i + 1}</Text>
+                      <TextInput style={styles.input} placeholder="Nama produk" value={b.nama} onChangeText={(v) => ubah("nama", v)} />
+                      <View style={styles.chipRow}>
+                        {PILIHAN_SATUAN.map((u) => <TouchableOpacity key={u} style={[styles.chip, b.satuan === u && styles.chipActive]} onPress={() => ubah("satuan", u)}>
+                          <Text style={[styles.chipText, b.satuan === u && styles.chipTextActive]}>{u}</Text>
+                        </TouchableOpacity>)}
+                      </View>
+                      <TextInput style={styles.input} placeholder="Jumlah kemasan" keyboardType="numeric" value={b.jumlah} onChangeText={(v) => ubah("jumlah", v)} />
+                      <TextInput style={styles.input} placeholder={`Isi per kemasan (${b.satuan})`} keyboardType="numeric" value={b.isi} onChangeText={(v) => ubah("isi", v)} />
+                      <TextInput style={styles.input} placeholder="Harga per kemasan (Rp)" keyboardType="numeric" value={b.harga} onChangeText={(v) => ubah("harga", formatInputRibuan(v))} />
+                      {barisProduk.length > 1 ? <TouchableOpacity onPress={() => setBarisProduk((prev) => prev.filter((_, j) => j !== i))}><Text style={{ color: "#B91C1C", fontWeight: "700" }}>Hapus baris</Text></TouchableOpacity> : null}
+                    </View>
+                  );
+                })}
+                <TouchableOpacity style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => [...prev, { nama: "", jumlah: "", isi: "", harga: "", satuan: "ml" }])}>
+                  <Text style={styles.outlineBtnText}>+ Tambah baris produk</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.primaryBtn} disabled={saving} onPress={masukkanBanyakProduk}>
+                  <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Masukkan semua ke nota"}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+            {!showBanyakProduk ? <>
             <View style={styles.rowBetween}>
               <Text style={styles.label}>1. Pilih produk yang dibeli</Text>
               <TouchableOpacity onPress={() => setShowProdukBaru((v) => !v)}>
@@ -741,7 +856,7 @@ export function FormBeliModal({
             <TextInput
               style={[styles.input, { marginBottom: 6 }]}
               value={cariProduk}
-              onChangeText={setCariProduk}
+              onChangeText={(teks) => { setCariProduk(teks); setProdukId(""); setShowProdukBaru(false); }}
               placeholder="Cari produk yang sudah terdaftar..."
             />
             <Text style={[styles.hintText, { fontWeight: "700", marginBottom: 4 }]}>
@@ -788,7 +903,7 @@ export function FormBeliModal({
                       <TouchableOpacity
                         key={p.id}
                         style={[styles.chip, aktif && styles.chipActive]}
-                        onPress={() => setProdukId(p.id)}
+                        onPress={() => { setProdukId(p.id); setCariProduk(p.nama); setShowProdukBaru(false); }}
                       >
                         <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
                           {p.nama} ({p.satuan_default})
@@ -802,7 +917,7 @@ export function FormBeliModal({
             {showProdukBaru ? (
               <View style={styles.subBox}>
                 <Text style={[styles.label, { color: "#1B5E20" }]}>Daftarkan produk yang belum ada</Text>
-                <Text style={styles.hintText}>Setelah disimpan, produk otomatis dipilih untuk item nota ini. Anda masih bisa menambah produk lain setelah menekan “Masukkan ke Daftar Nota”.</Text>
+                <Text style={styles.hintText}>Setelah disimpan, isi jumlah kemasan dan harga untuk memasukkan produk ke nota.</Text>
                 <TextInput
                   style={styles.input}
                   value={namaBaru}
@@ -983,7 +1098,7 @@ export function FormBeliModal({
                     }}
                   >
                     <Text style={[styles.chipText, !itemTokoId && !itemTokoBaruMode && styles.chipTextActive]}>
-                      Umum
+                      Ikuti toko nota
                     </Text>
                   </TouchableOpacity>
                   {tokoList.map((t) => (
@@ -1062,6 +1177,7 @@ export function FormBeliModal({
               </View>
             )}
 
+            </> : null}
             {/* 3. Daftar Item Nota & Ongkir — selalu tampil agar alur jelas */}
             <View style={styles.subBox}>
               <Text style={styles.label}>3. Daftar Nota ({semuaNota.length} nota, {notaItems.length} produk aktif)</Text>

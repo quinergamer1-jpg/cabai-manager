@@ -2492,6 +2492,19 @@ export default function CatatScreen({
         Angka merah = hari melewati jadwal aplikasi (untuk Beli: jumlah produk stok menipis).
       </Text>
       <View style={styles.grid}>
+        {([
+          { label: "Catat Semprot", jenis: "semprot", warna: "#2E7D32" },
+          { label: "Catat Kocor / Fertigasi", jenis: "kocor", warna: "#00695C" },
+          { label: "Catat Tabur", jenis: "penaburan", warna: "#795548" },
+        ] as const).map((a) => (
+          <TouchableOpacity
+            key={a.jenis}
+            style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: a.warna, backgroundColor: "#E8F5E9" }]}
+            onPress={() => bukaDenganCekPetak(() => { setJenisAplikasi(a.jenis); setMode("aplikasi"); })}
+          >
+            <Text style={[styles.menuCardText, { color: a.warna }]}>{a.label}</Text>
+          </TouchableOpacity>
+        ))}
         <TouchableOpacity
           style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
           onPress={() =>
@@ -2500,9 +2513,9 @@ export default function CatatScreen({
             })
           }
         >
-          <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Pupuk & Semprot</Text>
+          <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Catat Pemupukan</Text>
           <Text style={[styles.muted, { fontSize: 11, marginTop: 2 }]}>
-            Dasar · Susulan · Daun · Kocor · Semprot
+            Dasar · Susulan · Daun · Tabur · Kocor · Semprot
           </Text>
           {(
             [
@@ -3238,11 +3251,12 @@ export default function CatatScreen({
       {/* Pilih jenis aplikasi: pupuk dasar/susulan/daun, kocor/fertigasi, semprot */}
       <Modal visible={mode === "pilih_aplikasi"} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { maxHeight: "90%" }]}>
             <Text style={styles.sectionTitle}>Pilih Jenis Aplikasi</Text>
             <Text style={styles.muted}>
               Pupuk ke tanah/akar, kocor fertigasi, atau semprot ke tajuk.
             </Text>
+            <ScrollView style={{ flexGrow: 0 }} nestedScrollEnabled>
             {(
               [
                 { key: "pupuk_dasar", label: "Pupuk Dasar", desc: "Pupuk dasar saat tanam (NPK, ZA, kandang)", warna: "#33691E" },
@@ -3265,6 +3279,7 @@ export default function CatatScreen({
                 <Text style={styles.muted}>{o.desc}</Text>
               </TouchableOpacity>
             ))}
+            </ScrollView>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                 <Text style={styles.cancelBtnText}>Batal</Text>
