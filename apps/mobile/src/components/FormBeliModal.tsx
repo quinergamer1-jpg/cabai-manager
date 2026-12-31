@@ -1154,6 +1154,12 @@ export function FormBeliModal({
                 {totalSemuaNota > saldoKas ? " — MELEBIHI SALDO!" : ""}
               </Text>
             ) : null}
+            {(metode === "pengelola" || metode === "pribadi") && (
+              <Text style={[styles.hintText, { marginTop: 6, color: "#6D4C41" }]}> 
+                Tidak perlu mengisi saldo akun. Nominal otomatis mengikuti total nota dan tidak mengurangi saldo kas/rekening investor.
+                {metode === "pengelola" ? " Catat sebagai kontribusi pengelola." : " Catat sebagai dana pribadi."}
+              </Text>
+            )}
             {metode === "cadangan" ? (
               <Text
                 style={[
