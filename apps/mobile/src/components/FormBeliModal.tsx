@@ -22,7 +22,7 @@ const PILIHAN_SATUAN = ["ml", "gram", "pcs"] as const;
 const PILIHAN_KEMASAN = ["pcs", "box", "botol", "bungkus", "sak", "jeriken", "rol", "pak"] as const;
 const KATEGORI_BARANG = [["pupuk", "Pupuk"], ["zpt", "ZPT"], ["pestisida", "Pestisida"], ["media_tanam", "Media tanam"], ["alat_pertanian", "Alat"], ["mulsa_terpal", "Mulsa/Terpal"], ["lainnya", "Lainnya"]] as const;
 const KELOMPOK_BARANG = [["persediaan", "Persediaan"], ["aset", "Aset/alat"], ["jasa", "Jasa"], ["lainnya", "Lainnya"]] as const;
-const BARIS_BARU = { nama: "", jumlah: "", isi: "", harga: "", satuan: "ml", jenisKemasan: "pcs", kategori: "lainnya", kelompok: "persediaan" };
+const BARIS_BARU = { nama: "", merek: "", jumlah: "", isi: "", harga: "", satuan: "ml", jenisKemasan: "pcs", kategori: "lainnya", kelompok: "persediaan" };
 
 type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang" | "pengelola" | "pribadi";
 type BagianBayar = { metode: "tunai" | "transfer"; akunId: string; nominal: string };
@@ -45,7 +45,7 @@ export interface FormBeliModalProps {
 
 interface NotaItem {
   produkId: string;
-  produkDraf?: { kategori: string; kelompok: string };
+  produkDraf?: { kategori: string; kelompok: string; merek: string };
   produkNama: string;
   satuan: string;
   jumlahKemasan: number;
@@ -103,6 +103,7 @@ export function FormBeliModal({
     satuan_isi: string | null; jenis_kemasan: string | null;
   }>>({});
   const [namaBaru, setNamaBaru] = useState("");
+  const [merekBaru, setMerekBaru] = useState("");
   const [satuanBaru, setSatuanBaru] = useState<string>("ml");
   const [jenisBaru, setJenisBaru] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
   const [kategoriBaru, setKategoriBaru] = useState("lainnya");
@@ -439,6 +440,7 @@ export function FormBeliModal({
       const { error } = await supabase.from("produk").insert({
         id,
         nama,
+        merek: merekBaru.trim() || null,
         satuan_default: satuanStok,
         satuan_stok: satuanStok,
         jenis: jenisBaru,
@@ -453,6 +455,7 @@ export function FormBeliModal({
       setCariProduk(nama);
       setShowProdukBaru(false);
       setNamaBaru("");
+      setMerekBaru("");
       setUnsurBaru("");
       setBahanBaru("");
       await onSaved();
@@ -512,7 +515,7 @@ export function FormBeliModal({
       for (const p of baru) ids.set(normal(p.nama), p.id);
       setNotaItems((prev) => [...prev, ...rincian.map((b) => ({
         produkId: ids.get(normal(b.nama))!, produkNama: b.nama, satuan: b.satuan,
-        produkDraf: !existing.has(normal(b.nama)) ? { kategori: b.kategori, kelompok: b.kelompok } : undefined,
+        produkDraf: !existing.has(normal(b.nama)) ? { kategori: b.kategori, kelompok: b.kelompok, merek: b.merek.trim() } : undefined,
         jumlahKemasan: b.jumlah, jenisKemasan: b.jenisKemasan, isiPerKemasan: b.isi, hargaPerKemasan: b.harga,
         tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(),
       }))]);
@@ -755,6 +758,7 @@ export function FormBeliModal({
               id: it.produkId, nama: it.produkNama, satuan_default: it.satuan, satuan_stok: it.satuan,
               jenis: d.kategori === "pupuk" ? "pupuk" : d.kategori === "pestisida" ? "semprot" : "lain",
               kategori: d.kategori, kelompok_barang: d.kelompok,
+              merek: d.merek || null,
             });
             if (error) throw error;
             cocokNama.set(nama, { id: it.produkId, nama: it.produkNama, satuan_default: it.satuan, deleted_at: null });
@@ -1106,6 +1110,8 @@ export function FormBeliModal({
                         ) : null}
                       </View> : null}
                       {kata && !sama ? <>
+                        <Text style={styles.fieldLabel}>Merek (opsional)</Text>
+                        <TextInput style={styles.input} placeholder="Nama merek" value={b.merek} onChangeText={(v) => ubah("merek", v)} />
                         <Text style={styles.fieldLabel}>Kategori produk baru</Text>
                         <View style={styles.chipRow}>
                           {KATEGORI_BARANG.map(([k, l]) => <TouchableOpacity key={k} style={[styles.chip, b.kategori === k && styles.chipActive]} onPress={() => ubah("kategori", k)}>
@@ -1192,6 +1198,7 @@ export function FormBeliModal({
                   style={[styles.primaryBtn, { marginTop: 8 }]}
                   onPress={() => {
                     setNamaBaru(cariProduk.trim());
+                    setMerekBaru("");
                     setShowProdukBaru(true);
                   }}
                 >
@@ -1242,6 +1249,7 @@ export function FormBeliModal({
                   onChangeText={setNamaBaru}
                   placeholder="Nama produk baru"
                 />
+                <TextInput style={styles.input} value={merekBaru} onChangeText={setMerekBaru} placeholder="Merek (opsional)" />
                 <Text style={styles.label}>Satuan Terkecil</Text>
                 <View style={styles.chipRow}>
                   {PILIHAN_SATUAN.map((s) => (

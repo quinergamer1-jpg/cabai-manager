@@ -60,6 +60,7 @@ const DEFAULT_GRADES = ["A", "B", "C", "SDB", "SP", "PL"] as const;
 interface ProdukRow {
   id: string;
   nama: string;
+  merek?: string | null;
   satuan_default: string;
   jenis: "pupuk" | "kocor" | "semprot" | "lain";
   stok_min?: number | null;
@@ -384,6 +385,7 @@ export default function CatatScreen({
   // Detail / Edit Produk & Koreksi Stok
   const [selectedProduk, setSelectedProduk] = useState<ProdukRow | null>(null);
   const [editProdNama, setEditProdNama] = useState("");
+  const [editProdMerek, setEditProdMerek] = useState("");
   const [editProdSatuan, setEditProdSatuan] = useState("");
   const [editProdStokMin, setEditProdStokMin] = useState("");
   const [filterJenisApp, setFilterJenisApp] = useState<"semua" | "semprot" | "kocor" | "pupuk">("semua");
@@ -447,7 +449,7 @@ export default function CatatScreen({
 
       const { data: prodData, error: errP } = await supabase
         .from("produk")
-        .select("id, nama, satuan_default, jenis, stok_min, unsur_hara, bahan_aktif, kelompok_barang")
+        .select("id, nama, merek, satuan_default, jenis, stok_min, unsur_hara, bahan_aktif, kelompok_barang")
         .is("deleted_at", null)
         .order("nama", { ascending: true });
       if (errP) throw errP;
@@ -2423,6 +2425,7 @@ export default function CatatScreen({
         .from("produk")
         .update({
           nama,
+          merek: editProdMerek.trim() || null,
           satuan_default: editProdSatuan.trim() || "pcs",
           jenis: editProdJenis,
           unsur_hara: editProdUnsur.trim() || null,
@@ -2826,6 +2829,7 @@ export default function CatatScreen({
             onPress={() => {
               setSelectedProduk(p);
               setEditProdNama(p.nama);
+              setEditProdMerek(p.merek ?? "");
               setEditProdSatuan(p.satuan_default);
               setEditProdStokMin(p.stok_min != null ? String(p.stok_min) : "");
               setEditProdJenis(p.jenis);
@@ -4662,6 +4666,7 @@ export default function CatatScreen({
               onChangeText={setEditProdNama}
               placeholder="Nama produk"
             />
+            <TextInput style={styles.input} value={editProdMerek} onChangeText={setEditProdMerek} placeholder="Merek (opsional)" />
             <View style={styles.chipRow}>
               {PILIHAN_SATUAN.map((sat) => (
                 <TouchableOpacity
@@ -5013,7 +5018,11 @@ export default function CatatScreen({
                       }}><Text style={styles.chipText}>Tampilkan semua nota</Text></TouchableOpacity>
                       {riwayatProdukId ? <TouchableOpacity style={styles.chip} onPress={() => void muatProdRiwayat(riwayatProdukId).then(() => {
                         const p = produkList.find((x) => x.id === riwayatProdukId);
-                        if (p) { setSelectedProduk(p); setMode("produk_detail"); }
+                        if (p) {
+                          setSelectedProduk(p); setEditProdNama(p.nama); setEditProdMerek(p.merek ?? ""); setEditProdSatuan(p.satuan_default);
+                          setEditProdJenis(p.jenis); setEditProdStokMin(p.stok_min == null ? "" : String(p.stok_min));
+                          setEditProdUnsur(p.unsur_hara ?? ""); setEditProdBahan(p.bahan_aktif ?? ""); setMode("produk_detail");
+                        }
                       })}><Text style={styles.chipText}>Riwayat produk semua siklus</Text></TouchableOpacity> : null}
                     </View>;
                   }
@@ -5069,7 +5078,7 @@ export default function CatatScreen({
                           {r.produk_id ? <TouchableOpacity style={styles.chip} onPress={() => {
                             const p = produkList.find((x) => x.id === r.produk_id);
                             if (!p) return;
-                            setSelectedProduk(p); setEditProdNama(p.nama); setEditProdSatuan(p.satuan_default);
+                            setSelectedProduk(p); setEditProdNama(p.nama); setEditProdMerek(p.merek ?? ""); setEditProdSatuan(p.satuan_default);
                             setEditProdStokMin(p.stok_min != null ? String(p.stok_min) : "");
                             setEditProdJenis(p.jenis); setEditProdUnsur(p.unsur_hara ?? ""); setEditProdBahan(p.bahan_aktif ?? "");
                             setKoreksiJumlah(""); setKoreksiAlasan(""); setKoreksiError(null);

@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -15,6 +17,8 @@ import { formatPersenBps, formatRupiah } from "../lib/format";
 import { getErrMsg, hitungHst, todayIso } from "../lib/utils";
 import { hitungProyeksiBerjalan } from "../lib/proyeksi";
 import { muatDataBiayaBerjalan } from "../lib/biayaBerjalan";
+import { muatLaporanPembelian } from "../lib/laporanPembelian";
+import { tampilkanError } from "../lib/konfirmasi";
 import {
   cetakLaporanAktivitas,
   cetakLaporanArusKasAkun,
@@ -28,6 +32,7 @@ import {
   cetakLaporanProyeksi,
   cetakLaporanRiwayatLahan,
   cetakLaporanStokPembelian,
+  cetakLaporanPembelianRinci,
   cetakLaporanUtangPiutang,
 } from "../lib/cetak";
 
@@ -35,6 +40,7 @@ type JenisLaporan =
   | "aktivitas"
   | "panen"
   | "stok"
+  | "pembelian_rinci"
   | "modal"
   | "utang"
   | "biaya"
@@ -50,6 +56,7 @@ const JENIS_LABEL: Record<JenisLaporan, string> = {
   aktivitas: "Aktivitas",
   panen: "Panen",
   stok: "Stok & Pembelian",
+  pembelian_rinci: "Pembelian Produk Rinci",
   modal: "Penerimaan Modal",
   utang: "Utang & Piutang",
   biaya: "Biaya per Aktivitas",
@@ -87,6 +94,7 @@ export default function LaporanScreen({
   const [jenis, setJenis] = useState<JenisLaporan>("aktivitas");
   const [rentang, setRentang] = useState<"minggu" | "bulan" | "siklus">("bulan");
   const [generating, setGenerating] = useState(false);
+  const [filterBeli, setFilterBeli] = useState({ toko: "", produk: "", merek: "", sumber: "", dari: "", sampai: "" });
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -95,7 +103,6 @@ export default function LaporanScreen({
       const { data, error } = await supabase
         .from("siklus")
         .select(kolom)
-        .is("ditutup_at", null)
         .order("created_at", { ascending: false });
       if (error) throw error;
       const semua = (data ?? []) as unknown as SiklusRingkas[];
@@ -148,10 +155,28 @@ export default function LaporanScreen({
 
   async function generatePdf() {
     if (!siklus) return;
-    const { dari, sampai } = rentangTanggal();
+    let { dari, sampai } = rentangTanggal();
+    let jendela: Window | null = null;
+    if (jenis === "pembelian_rinci") {
+      if (filterBeli.dari || filterBeli.sampai) {
+        const tanggalValid = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+        if (!tanggalValid(filterBeli.dari) || !tanggalValid(filterBeli.sampai) || filterBeli.dari > filterBeli.sampai) {
+          tampilkanError("Periksa tanggal", "Isi tanggal awal dan akhir dengan format YYYY-MM-DD."); return;
+        }
+        dari = filterBeli.dari; sampai = filterBeli.sampai;
+      }
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        jendela = window.open("", "_blank");
+        if (!jendela) { tampilkanError("Cetak belum terbuka", "Izinkan jendela cetak pada peramban."); return; }
+      }
+    }
     setGenerating(true);
     try {
-      if (jenis === "aktivitas") {
+      if (jenis === "pembelian_rinci") {
+        const { rows, ringkasan } = await muatLaporanPembelian(siklus.id, dari, sampai, filterBeli);
+        cetakLaporanPembelianRinci({ siklus: siklus.nama, dari, sampai, rows, ringkasan, jendela,
+          filter: [filterBeli.toko && `Toko ${filterBeli.toko}`, filterBeli.produk && `Produk ${filterBeli.produk}`, filterBeli.merek && `Merek ${filterBeli.merek}`, filterBeli.sumber && `Sumber ${filterBeli.sumber}`].filter(Boolean).join(' · ') });
+      } else if (jenis === "aktivitas") {
         const [{ data: app }, petakMap, produkMap, { data: ops }, { data: pk }] = await Promise.all([
           supabase
             .from("aplikasi")
@@ -752,6 +777,7 @@ export default function LaporanScreen({
         });
       }
     } catch (e) {
+      jendela?.close();
       Alert.alert("Gagal", getErrMsg(e, "Gagal membuat laporan."));
     } finally {
       setGenerating(false);
@@ -846,24 +872,41 @@ export default function LaporanScreen({
               </TouchableOpacity>
             ))}
           </View>
+          {jenis === "pembelian_rinci" ? <View style={styles.card}>
+            <Text style={styles.label}>Filter laporan pembelian</Text>
+            <Text style={styles.muted}>Kosongkan tanggal untuk memakai periode di atas. Filter nama dapat dikosongkan untuk semua data.</Text>
+            {([
+              ["dari", "Tanggal awal YYYY-MM-DD"], ["sampai", "Tanggal akhir YYYY-MM-DD"],
+              ["toko", "Nama toko"], ["produk", "Nama produk"], ["merek", "Merek produk"],
+            ] as const).map(([k, label]) => <TextInput key={k} style={styles.input} placeholder={label} value={filterBeli[k]}
+              onChangeText={(v) => setFilterBeli((p) => ({ ...p, [k]: v.trimStart() }))} />)}
+            <Text style={styles.label}>Sumber dana</Text>
+            <View style={styles.chipRow}>{["", "kas", "cadangan", "hutang", "pengelola", "pribadi", "campuran"].map((s) => <TouchableOpacity key={s}
+              style={[styles.chip, filterBeli.sumber === s && styles.chipActive]} onPress={() => setFilterBeli((p) => ({ ...p, sumber: s }))}>
+              <Text style={[styles.chipText, filterBeli.sumber === s && styles.chipTextActive]}>{s || "Semua sumber"}</Text>
+            </TouchableOpacity>)}</View>
+            <TouchableOpacity style={styles.secondaryBtn} onPress={() => setFilterBeli({ toko: "", produk: "", merek: "", sumber: "", dari: "", sampai: "" })}>
+              <Text style={styles.secondaryBtnText}>Atur ulang filter</Text>
+            </TouchableOpacity>
+          </View> : null}
           <Text style={[styles.muted, { fontSize: 12, marginTop: 8 }]}>
-            PDF berisi rincian transaksi + blok tanda tangan. Kirim Telegram = ringkasan teks ke grup pengelola.
+            PDF berisi rincian transaksi dan blok tanda tangan. Untuk laporan yang menyediakan Telegram, tombol tersebut mengirim ringkasan ke pengelola.
           </Text>
           <View style={styles.rowBtns}>
-            <TouchableOpacity
+            {jenis !== "pembelian_rinci" ? <TouchableOpacity
               style={[styles.secondaryBtn, styles.flexBtn]}
               onPress={kirimTelegram}
               disabled={generating}
             >
               <Text style={styles.secondaryBtnText}>Telegram</Text>
-            </TouchableOpacity>
+            </TouchableOpacity> : null}
             <TouchableOpacity
               style={[styles.primaryBtn, styles.flexBtn]}
               onPress={generatePdf}
               disabled={generating}
             >
               <Text style={styles.primaryBtnText}>
-                {generating ? "Menyiapkan..." : "Buat PDF"}
+                {generating ? "Menyiapkan..." : jenis === "pembelian_rinci" ? "Buat PDF Pembelian" : "Buat PDF"}
               </Text>
             </TouchableOpacity>
           </View>
@@ -887,6 +930,7 @@ const styles = StyleSheet.create({
   },
   center: { padding: 40, alignItems: "center" },
   muted: { color: "#666", fontSize: 13 },
+  input: { borderWidth: 1, borderColor: "#CBD5D0", borderRadius: 8, padding: 10, marginTop: 6, backgroundColor: "#fff" },
   label: { fontWeight: "700", fontSize: 13, color: "#333", marginBottom: 6 },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: {

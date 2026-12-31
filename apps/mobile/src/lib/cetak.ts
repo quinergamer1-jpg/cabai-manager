@@ -3,6 +3,8 @@ import * as Print from "expo-print";
 import { formatPersenBps, formatRupiah } from "./format";
 import { supabase } from "./supabase";
 import { getPenggunaId } from "./utils";
+import type { BarisCetakPembelian } from './laporanPembelian';
+import type { ringkasLaporanPembelian } from '@cabai/core';
 
 async function catatGenerateDokumen(recordId: string | undefined, jenis: string): Promise<void> {
   try {
@@ -42,10 +44,10 @@ function bungkusHtml(judul: string, bodyHtml: string): string {
 </html>`;
 }
 
-function bukaPrintHtml(judul: string, bodyHtml: string): void {
+function bukaPrintHtml(judul: string, bodyHtml: string, jendela?: Window | null): void {
   const html = bungkusHtml(judul, bodyHtml);
   if (Platform.OS === "web" && typeof window !== "undefined") {
-    const win = window.open("", "_blank");
+    const win = jendela ?? window.open("", "_blank");
     if (!win) return;
     win.document.write(html);
     win.document.close();
@@ -702,6 +704,34 @@ export function cetakLaporanStokPembelian(params: {
     <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
   `;
   bukaPrintHtml("Laporan Pembelian & Stok", html);
+}
+
+export function cetakLaporanPembelianRinci(params: {
+  siklus: string; dari: string; sampai: string; filter: string;
+  rows: BarisCetakPembelian[]; ringkasan: ReturnType<typeof ringkasLaporanPembelian>; jendela?: Window | null;
+}) {
+  const e = (s: unknown) => String(s ?? '-').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const rp = (n: number) => e(formatRupiah(n));
+  const tabel = (judul: string, kepala: string[], baris: string[]) => `<h3>${judul}</h3><table><thead><tr>${kepala.map((k) => `<th>${k}</th>`).join('')}</tr></thead><tbody>${baris.join('') || `<tr><td colspan="${kepala.length}">Tidak ada data.</td></tr>`}</tbody></table>`;
+  const tr = (sel: unknown[]) => `<tr>${sel.map((s) => `<td>${e(s)}</td>`).join('')}</tr>`;
+  const r = params.ringkasan;
+  const html = `<style>@page { size: A4 landscape; margin: 12mm } th,td { padding: 5px; font-size: 10px } thead { display: table-header-group } tr { break-inside: avoid }</style>
+    ${kepalaLaporan('LAPORAN PEMBELIAN PRODUK', `${e(params.siklus)} · ${e(params.dari)} s/d ${e(params.sampai)}`)}
+    <p>Filter · ${e(params.filter || 'Semua toko, produk, merek dan sumber dana')}</p>
+    <p>Barang ${rp(r.totalBarang)} · Ongkir ${rp(r.ongkir)} · Admin nota ${rp(r.admin)} · <strong>Total ${rp(r.total)}</strong></p>
+    <p>Nota dibatalkan dan koreksi stok tidak disertakan. Admin dihitung sekali per nota yang cocok dengan filter.</p>
+    ${tabel('Rekap per toko', ['Toko','Barang','Ongkir','Total tanpa admin'], r.perToko.map((x) => tr([x.nama, formatRupiah(x.totalBarang), formatRupiah(x.ongkir), formatRupiah(x.total)])))}
+    ${tabel('Rekap sumber dana', ['Sumber','Barang','Ongkir','Total tanpa admin'], r.perSumber.map((x) => tr([x.nama, formatRupiah(x.barang), formatRupiah(x.ongkir), formatRupiah(x.total)])))}
+    ${tabel('Rekap per produk', ['Produk','Merek','Barang','Ongkir','Total tanpa admin'], r.perProduk.map((x) => tr([x.nama, x.merek || 'Belum diisi', formatRupiah(x.totalBarang), formatRupiah(x.ongkir), formatRupiah(x.total)])))}
+    ${tabel('Perbandingan harga kemasan per toko', ['Produk','Merek','Toko','Kemasan','Jumlah','Terakhir','Termurah','Rata-rata'], r.perKemasan.map((x) => tr([x.produk, x.merek || '-', x.toko, `${x.jenis} ${x.isi} ${x.satuan}`, x.jumlah, formatRupiah(x.terakhir), formatRupiah(x.termurah), formatRupiah(x.rataRata)])))}
+    ${tabel('Rincian pembelian', ['Tanggal / nota','Toko','Produk / merek','Kemasan','Harga kemasan','Biaya dasar','Stok masuk','Barang','Ongkir','Sumber / pembayaran','Bukti'], params.rows.map((x) => tr([
+      `${x.tanggal} / ${x.nomor ?? '-'}`, x.toko, `${x.produk} / ${x.merek || '-'}`,
+      x.kemasan == null ? '-' : `${x.kemasan} ${x.jenisKemasan ?? 'kemasan'} × ${x.isi ?? '?'} ${x.satuanIsi ?? ''}`,
+      x.hargaKemasan == null ? '-' : formatRupiah(x.hargaKemasan), x.hargaDasar == null ? '-' : `${formatRupiah(x.hargaDasar)}/${x.satuan}`, `${x.jumlah} ${x.satuan}`,
+      formatRupiah(x.subtotal), formatRupiah(x.ongkir), `${x.sumber} · ${x.pembayaran}`, x.bukti || '-',
+    ])))}
+    <div class="ttd"><div class="ttd-box">Petugas,<div class="ttd-space"></div>( ............................ )</div><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>`;
+  bukaPrintHtml('Laporan Pembelian Produk', html, params.jendela);
 }
 
 export function cetakLaporanModal(params: {

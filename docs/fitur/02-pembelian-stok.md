@@ -34,6 +34,13 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Detail produk menampilkan riwayat toko dan harga, serta harga terakhir, termurah dan rata-rata untuk kemasan dengan isi dan satuan yang sama. Nota dibatalkan dikecualikan dari ringkasan harga.
 - Pembatalan nota menggunakan entri pembalik. Produk uji tanpa referensi transaksi dapat dihapus permanen melalui konfirmasi. Produk bertransaksi diarsipkan setelah saldo stok semua siklus nol agar riwayat tetap tersedia.
 
+## Laporan pembelian rinci
+
+- Merek opsional disimpan di master produk dan dapat diisi saat pendaftaran atau melalui detail produk. Nama produk tetap unik.
+- Laporan → Pembelian Produk Rinci → Buat PDF Pembelian menyediakan filter siklus, periode atau tanggal, toko, produk, merek dan sumber dana.
+- PDF berisi rekap toko, produk, sumber dana, perbandingan harga kemasan sebanding, rincian nota dan bukti. Nota dibatalkan dan koreksi stok dikecualikan.
+- Admin dihitung sekali per nota yang cocok dengan filter. Migrasi 0054 menambahkan merek produk.
+
 ## Aturan
 - Total = jumlah × harga satuan + ongkir.
 - Stok = jumlah masuk − jumlah habis (dari aplikasi dan pengeluaran stok).
