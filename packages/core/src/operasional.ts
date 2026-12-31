@@ -155,8 +155,8 @@ export interface ItemNotaPembelianHasil extends ItemNotaPembelianInput {
 /** Mengubah satuan pembelian menjadi satuan stok kanonik. */
 export function normalisasiSatuanStok(satuan: string): "gram" | "ml" | "pcs" {
   const s = satuan.trim().toLowerCase();
-  if (["gr", "g", "gram", "grams", "kg", "kilogram"].includes(s)) return "gram";
-  if (["ml", "mililiter", "milliliter", "liter", "l"].includes(s)) return "ml";
+  if (["mg", "miligram", "gr", "g", "gram", "grams", "dag", "dekagram", "dagram", "hg", "hektogram", "kg", "kilogram"].includes(s)) return "gram";
+  if (["ml", "mililiter", "milliliter", "cl", "sentiliter", "dl", "desiliter", "liter", "l"].includes(s)) return "ml";
   if (["pcs", "pc", "buah", "botol", "karung", "sachet", "kemasan"].includes(s)) return "pcs";
   throw new Error(`satuan stok tidak didukung: ${satuan}`);
 }
@@ -166,7 +166,11 @@ export function konversiIsiKeSatuanStok(isi: number, satuan: string): { isi: num
   if (!Number.isFinite(isi) || isi <= 0) throw new Error("isi kemasan harus lebih besar dari 0");
   const s = satuan.trim().toLowerCase();
   const dasar = normalisasiSatuanStok(s);
-  const faktor = s === "kg" || s === "kilogram" ? 1000 : s === "liter" || s === "l" ? 1000 : 1;
+  const faktor = ({
+    mg: 0.001, miligram: 0.001, dag: 10, dekagram: 10, dagram: 10,
+    hg: 100, hektogram: 100, kg: 1000, kilogram: 1000,
+    cl: 10, sentiliter: 10, dl: 100, desiliter: 100, liter: 1000, l: 1000,
+  } as Record<string, number>)[s] ?? 1;
   return { isi: Math.round(isi * faktor * 1000) / 1000, satuan: dasar };
 }
 

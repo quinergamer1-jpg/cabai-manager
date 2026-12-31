@@ -28,6 +28,11 @@ function beriPesan(judul: string, pesan: string) {
   }
 }
 
+function satuanDasarIsi(satuan: string | null | undefined) {
+  if (!satuan) return null;
+  try { return konversiIsiKeSatuanStok(1, satuan).satuan; } catch { return null; }
+}
+
 async function muatDaftarNama(tabel: "produk" | "toko") {
   const hasil: Array<{ id: string; nama: string; satuan_default?: string; deleted_at: string | null }> = [];
   const kolom = tabel === "produk" ? "id, nama, satuan_default, deleted_at" : "id, nama, deleted_at";
@@ -44,7 +49,8 @@ const PILIHAN_SATUAN = ["ml", "gram", "pcs"] as const;
 const PILIHAN_KEMASAN = ["pcs", "box", "botol", "bungkus", "sak", "jeriken", "rol", "pak"] as const;
 const KATEGORI_BARANG = [["pupuk", "Pupuk"], ["zpt", "ZPT"], ["pestisida", "Pestisida"], ["media_tanam", "Media tanam"], ["alat_pertanian", "Alat"], ["mulsa_terpal", "Mulsa/Terpal"], ["lainnya", "Lainnya"]] as const;
 const KELOMPOK_BARANG = [["persediaan", "Persediaan"], ["aset", "Aset/alat"], ["jasa", "Jasa"], ["lainnya", "Lainnya"]] as const;
-const BARIS_BARU = { nama: "", merek: "", jumlah: "", isi: "", harga: "", satuan: "ml", jenisKemasan: "pcs", kategori: "lainnya", kelompok: "persediaan" };
+const PILIHAN_SATUAN_ISI = ["ml", "cl", "dl", "liter", "mg", "gram", "dag", "hg", "kg", "pcs"] as const;
+const BARIS_BARU = { nama: "", merek: "", jumlah: "", isi: "", harga: "", satuan: "ml", satuanIsi: "ml", jenisKemasan: "pcs", kategori: "lainnya", kelompok: "persediaan" };
 
 type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang" | "pengelola" | "pribadi";
 type BagianBayar = { metode: "tunai" | "transfer"; akunId: string; nominal: string };
@@ -73,6 +79,8 @@ interface NotaItem {
   jumlahKemasan: number;
   jenisKemasan: string;
   isiPerKemasan: number;
+  isiAsli?: number;
+  satuanIsi?: string;
   hargaPerKemasan: number;
   tokoId: string | null;
   tokoBaruNama: string;
@@ -506,10 +514,10 @@ export function FormBeliModal({
     const rincian = baris.map((b) => ({
       ...b, nama: b.nama.trim().replace(/\s+/g, " "),
       jumlah: Number(b.jumlah.replace(",", ".")),
-      isi: Number(b.isi.replace(",", ".")),
+      isiAsli: Number(b.isi.replace(",", ".")),
       harga: Number(b.harga.replace(/\D/g, "")),
     }));
-    if (rincian.some((b) => !Number.isFinite(b.jumlah) || b.jumlah <= 0 || !Number.isFinite(b.isi) || b.isi <= 0 || !Number.isSafeInteger(b.harga))) {
+    if (rincian.some((b) => !Number.isFinite(b.jumlah) || b.jumlah <= 0 || !Number.isFinite(b.isiAsli) || b.isiAsli <= 0 || !Number.isSafeInteger(b.harga))) {
       setPesanProduk("Setiap barang memerlukan jumlah kemasan dan isi lebih dari 0.");
       beriPesan("Periksa rincian", "Jumlah kemasan dan isi harus lebih dari nol. Isi harga setiap produk.");
       return;
@@ -537,7 +545,9 @@ export function FormBeliModal({
       setNotaItems((prev) => [...prev, ...rincian.map((b) => ({
         produkId: ids.get(normal(b.nama))!, produkNama: b.nama, satuan: b.satuan,
         produkDraf: !existing.has(normal(b.nama)) ? { kategori: b.kategori, kelompok: b.kelompok, merek: b.merek.trim() } : undefined,
-        jumlahKemasan: b.jumlah, jenisKemasan: b.jenisKemasan, isiPerKemasan: b.isi, hargaPerKemasan: b.harga,
+        jumlahKemasan: b.jumlah, jenisKemasan: b.jenisKemasan,
+        isiPerKemasan: konversiIsiKeSatuanStok(b.isiAsli, b.satuanIsi).isi,
+        isiAsli: b.isiAsli, satuanIsi: b.satuanIsi, hargaPerKemasan: b.harga,
         tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(),
       }))]);
       setBarisProduk([{ ...BARIS_BARU }]);
@@ -900,8 +910,8 @@ export function FormBeliModal({
           subtotal_barang: h.subtotal,
           jumlah_kemasan: it.jumlahKemasan,
           jenis_kemasan: it.jenisKemasan,
-          isi_per_kemasan: it.isiPerKemasan,
-          satuan_isi: it.satuan,
+          isi_per_kemasan: it.isiAsli ?? it.isiPerKemasan,
+          satuan_isi: it.satuanIsi ?? it.satuan,
           harga_per_kemasan: it.hargaPerKemasan,
           harga_per_satuan_dasar: h.biayaPerIsi,
           total_isi: h.totalIsi,
@@ -1118,7 +1128,7 @@ export function FormBeliModal({
                   const isiPratinjau = Number(b.isi.replace(",", "."));
                   const hargaPratinjau = Number(b.harga.replace(/\D/g, ""));
                   const pratinjau = jumlahPratinjau > 0 && isiPratinjau > 0 && b.harga.trim() && Number.isFinite(hargaPratinjau)
-                    ? hitungNotaPembelianProporsional([{ jumlahKemasan: jumlahPratinjau, isiPerKemasan: isiPratinjau, hargaPerKemasan: hargaPratinjau }], 0).items[0] : null;
+                    ? hitungNotaPembelianProporsional([{ jumlahKemasan: jumlahPratinjau, isiPerKemasan: konversiIsiKeSatuanStok(isiPratinjau, b.satuanIsi).isi, hargaPerKemasan: hargaPratinjau }], 0).items[0] : null;
                   return (
                     <View key={i} style={styles.productCard}>
                       <Text style={styles.productTitle}>Barang {i + 1}</Text>
@@ -1127,6 +1137,7 @@ export function FormBeliModal({
                         const cocok = produkList.find((p) => normalisasiNamaProduk(p.nama) === normalisasiNamaProduk(v));
                         setBarisProduk((prev) => prev.map((r, j) => j === i ? {
                           ...r, nama: v, satuan: cocok?.satuan_default ?? r.satuan,
+                          satuanIsi: cocok && satuanDasarIsi(r.satuanIsi) !== cocok.satuan_default ? cocok.satuan_default : r.satuanIsi,
                         } : r));
                       }} />
                       {sama ? (
@@ -1143,9 +1154,9 @@ export function FormBeliModal({
                           {terakhir.harga_per_kemasan == null ? "Harga kemasan tidak tercatat" : formatRupiah(terakhir.harga_per_kemasan)}
                           {" / "}{terakhir.jenis_kemasan ?? "kemasan"} · {terakhir.isi_per_kemasan ?? "?"} {terakhir.satuan_isi ?? ""}
                         </Text>
-                        {terakhir.isi_per_kemasan && terakhir.satuan_isi === b.satuan && terakhir.harga_per_kemasan != null ? (
+                        {terakhir.isi_per_kemasan && satuanDasarIsi(terakhir.satuan_isi) === b.satuan && terakhir.harga_per_kemasan != null ? (
                           <TouchableOpacity style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => prev.map((r, j) => j === i ? {
-                            ...r, isi: String(terakhir.isi_per_kemasan), harga: formatInputRibuan(String(terakhir.harga_per_kemasan)),
+                            ...r, isi: String(terakhir.isi_per_kemasan), satuanIsi: terakhir.satuan_isi ?? r.satuanIsi, harga: formatInputRibuan(String(terakhir.harga_per_kemasan)),
                             jenisKemasan: terakhir.jenis_kemasan ?? r.jenisKemasan,
                           } : r))}>
                             <Text style={styles.outlineBtnText}>Pakai isi dan harga terakhir</Text>
@@ -1168,7 +1179,7 @@ export function FormBeliModal({
                           </TouchableOpacity>)}
                         </View>
                       </> : null}
-                      {saran.map((p) => <TouchableOpacity key={p.id} style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => prev.map((r, j) => j === i ? { ...r, nama: p.nama, satuan: p.satuan_default } : r))}>
+                      {saran.map((p) => <TouchableOpacity key={p.id} style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => prev.map((r, j) => j === i ? { ...r, nama: p.nama, satuan: p.satuan_default, satuanIsi: p.satuan_default } : r))}>
                         <Text style={styles.outlineBtnText}>Pakai {p.nama} · {p.satuan_default}</Text>
                       </TouchableOpacity>)}
                       <Text style={styles.fieldLabel}>Jenis kemasan</Text>
@@ -1177,12 +1188,13 @@ export function FormBeliModal({
                           <Text style={[styles.chipText, b.jenisKemasan === u && styles.chipTextActive]}>{u}</Text>
                         </TouchableOpacity>)}
                       </View>
-                      <Text style={styles.fieldLabel}>Satuan isi stok</Text>
+                      <Text style={styles.fieldLabel}>Satuan isi per kemasan</Text>
                       <View style={styles.chipRow}>
-                        {PILIHAN_SATUAN.map((u) => <TouchableOpacity key={u} style={[styles.chip, b.satuan === u && styles.chipActive]} onPress={() => ubah("satuan", u)}>
-                          <Text style={[styles.chipText, b.satuan === u && styles.chipTextActive]}>{u}</Text>
+                        {PILIHAN_SATUAN_ISI.filter((u) => !sama || satuanDasarIsi(u) === sama.satuan_default).map((u) => <TouchableOpacity key={u} style={[styles.chip, b.satuanIsi === u && styles.chipActive]} onPress={() => setBarisProduk((prev) => prev.map((r, j) => j === i ? { ...r, satuanIsi: u, satuan: satuanDasarIsi(u) ?? r.satuan } : r))}>
+                          <Text style={[styles.chipText, b.satuanIsi === u && styles.chipActive]}>{u}</Text>
                         </TouchableOpacity>)}
                       </View>
+                      <Text style={styles.hintText}>Stok dicatat dalam {b.satuan}. Isi kemasan otomatis dikonversi.</Text>
                       <Text style={styles.fieldLabel}>Jumlah dan isi</Text>
                       <View style={styles.fieldRow}>
                       <View style={styles.fieldColumn}>
@@ -1191,7 +1203,7 @@ export function FormBeliModal({
                       </View>
                       <View style={styles.fieldColumn}>
                       <Text style={styles.smallLabel}>Isi per kemasan</Text>
-                      <TextInput style={styles.input} placeholder={`Isi per kemasan (${b.satuan})`} keyboardType="numeric" value={b.isi} onChangeText={(v) => ubah("isi", v)} />
+                      <TextInput style={styles.input} placeholder={`Isi per kemasan (${b.satuanIsi})`} keyboardType="numeric" value={b.isi} onChangeText={(v) => ubah("isi", v)} />
                       </View>
                       </View>
                       <Text style={styles.fieldLabel}>Harga per kemasan (Rp)</Text>
