@@ -259,6 +259,7 @@ export function FormBeliModal({
     setNotaTokoBaruNama("");
     setShowTokoPengecualian(false);
     setMetode("tunai");
+    setAkunId("");
     Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
   }
 
@@ -1048,7 +1049,10 @@ export function FormBeliModal({
                 </TouchableOpacity>
             </View>
 
-            <Text style={styles.label}>4. Metode Pembayaran</Text>
+            <Text style={styles.label}>4. Metode Pembayaran Nota Ini</Text>
+            <Text style={styles.hintText}>
+              Pilih sumber dana untuk nota yang sedang diisi. Jika tokonya atau sumber dananya berbeda, simpan nota ini lalu isi nota berikutnya.
+            </Text>
             <View style={styles.chipRow}>
               {(rekeningList.length > 0
                 ? (["tunai", "transfer", "cadangan", "hutang", "pengelola", "pribadi"] as const)
