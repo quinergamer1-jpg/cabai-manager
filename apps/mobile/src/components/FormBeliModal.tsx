@@ -554,14 +554,13 @@ export function FormBeliModal({
 
           <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
             <Text style={[styles.hintText, { marginBottom: 8 }]}>
-              Isi berurutan: 1) pilih produk → 2) isi rincian & toko → ulangi untuk produk lain →
-              3) cek daftar nota & ongkir → 4) pilih pembayaran → 5) simpan.
+              Satu nota bisa berisi banyak produk. Untuk setiap produk: pilih/daftarkan produk → isi kemasan, harga, dan toko → tekan “Masukkan ke Daftar Nota”. Ulangi untuk produk berikutnya.
             </Text>
             <View style={styles.rowBetween}>
-              <Text style={styles.label}>1. Produk (pilih lama atau daftarkan baru)</Text>
+              <Text style={styles.label}>1. Tambah item ke nota</Text>
               <TouchableOpacity onPress={() => setShowProdukBaru((v) => !v)}>
                 <Text style={styles.linkText}>
-                  {showProdukBaru ? "Batal Tambah Baru" : "+ Daftarkan Produk Baru"}
+                  {showProdukBaru ? "Pilih Produk Lama" : "+ Daftarkan Produk Baru"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -570,12 +569,12 @@ export function FormBeliModal({
               style={[styles.input, { marginBottom: 6 }]}
               value={cariProduk}
               onChangeText={setCariProduk}
-              placeholder="Ketik nama produk untuk mencari (mis. amis)..."
+              placeholder="Cari produk yang sudah terdaftar..."
             />
             <Text style={[styles.hintText, { fontWeight: "700", marginBottom: 4 }]}>
               {cariProduk.trim()
-                ? `Hasil pencarian (${produkList.filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase())).length}) — ketuk untuk memilih:`
-                : "Semua produk — ketuk untuk memilih:"}
+                ? `Hasil pencarian (${produkList.filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase())).length})`
+                : "Produk lama — ketuk salah satu untuk memilih"}
             </Text>
             <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
               <View style={styles.chipRow}>
@@ -600,6 +599,8 @@ export function FormBeliModal({
 
             {showProdukBaru ? (
               <View style={styles.subBox}>
+                <Text style={[styles.label, { color: "#1B5E20" }]}>Daftarkan produk yang belum ada</Text>
+                <Text style={styles.hintText}>Setelah disimpan, produk otomatis dipilih untuk item nota ini. Anda masih bisa menambah produk lain setelah menekan “Masukkan ke Daftar Nota”.</Text>
                 <TextInput
                   style={styles.input}
                   value={namaBaru}
@@ -689,7 +690,7 @@ export function FormBeliModal({
                 )}
                 {produkBaruTerakhir ? (
                   <Text style={[styles.hintText, { color: "#2E7D32", fontWeight: "700" }]}>
-                    ✓ "{produkBaruTerakhir}" tersimpan ke master produk — untuk memasukkannya ke nota, lengkapi rincian di bawah DULU, baru isi produk berikutnya.
+                    ✓ "{produkBaruTerakhir}" tersimpan dan sudah dipilih untuk item nota ini.
                   </Text>
                 ) : null}
                 <TouchableOpacity
@@ -697,7 +698,7 @@ export function FormBeliModal({
                   onPress={simpanProdukBaru}
                   disabled={saving}
                 >
-                  <Text style={styles.primaryBtnText}>Simpan Produk Baru</Text>
+                  <Text style={styles.primaryBtnText}>Simpan & Pilih Produk</Text>
                 </TouchableOpacity>
               </View>
             ) : null}
@@ -707,7 +708,7 @@ export function FormBeliModal({
             {produkTerpilih && (
               <View style={styles.subBox}>
                 <Text style={styles.label}>
-                  2. Toko & Rincian: {produkTerpilih.nama} ({produkTerpilih.satuan_default})
+                  2. Rincian item: {produkTerpilih.nama} ({produkTerpilih.satuan_default})
                 </Text>
                 <TextInput
                   style={styles.input}
@@ -731,9 +732,9 @@ export function FormBeliModal({
                   keyboardType="numeric"
                 />
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                  <Text style={styles.label}>Dibeli di toko mana? (opsional)</Text>
+                  <Text style={styles.label}>3. Dibeli di toko mana?</Text>
                   <TouchableOpacity onPress={() => setShowKelolaToko((v) => !v)}>
-                    <Text style={styles.linkText}>+ Kelola Toko</Text>
+                    <Text style={styles.linkText}>+ Tambah/Kelola Toko</Text>
                   </TouchableOpacity>
                 </View>
                 {showKelolaToko ? (
