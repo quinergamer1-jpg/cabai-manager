@@ -87,7 +87,7 @@ export function FormBeliModal({
 
   // Form tambah produk baru (opsional)
   const [showProdukBaru, setShowProdukBaru] = useState(false);
-  const [showBanyakProduk, setShowBanyakProduk] = useState(false);
+  const [showBanyakProduk, setShowBanyakProduk] = useState(true);
   const [barisProduk, setBarisProduk] = useState([{ nama: "", jumlah: "", isi: "", harga: "", satuan: "ml", jenisKemasan: "pcs" }]);
   const [namaBaru, setNamaBaru] = useState("");
   const [satuanBaru, setSatuanBaru] = useState<string>("ml");
@@ -123,6 +123,7 @@ export function FormBeliModal({
   const [sendingFoto, setSendingFoto] = useState(false);
 
   const [saving, setSaving] = useState(false);
+  const [langkah, setLangkah] = useState(0);
   const [perluPemeriksaan, setPerluPemeriksaan] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [nomorNotaPreview, setNomorNotaPreview] = useState<number | null>(null);
@@ -310,6 +311,7 @@ export function FormBeliModal({
     setBagianBayar([{ metode: "tunai", akunId: "", nominal: "" }, { metode: "transfer", akunId: "", nominal: "" }]);
     setBuktiRef("");
     Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
+    return true;
   }
 
   const previewBiayaPerIsi = useMemo(() => {
@@ -802,6 +804,7 @@ export function FormBeliModal({
       }
 
       setShowConfirm(false);
+      setLangkah(0);
       setNotaItems([]);
       setNotaDrafts([]);
       setNotaTokoId("");
@@ -843,14 +846,22 @@ export function FormBeliModal({
               <Text style={styles.title}>Catat Nota Pembelian</Text>
               {hst !== null ? <Text style={styles.hstBadge}>{formatHst(hst)}</Text> : null}
             </View>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <TouchableOpacity style={styles.closeBtn} onPress={() => { setLangkah(0); onClose(); }}>
               <Text style={styles.closeBtnText}>× Tutup</Text>
             </TouchableOpacity>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} style={styles.scroll}>
+          <View style={[styles.chipRow, { marginBottom: 10 }]}>
+            {["Toko", "Produk", "Pembayaran"].map((nama, i) => (
+              <View key={nama} style={[styles.chip, langkah === i && styles.chipActive]}>
+                <Text style={[styles.chipText, langkah === i && styles.chipTextActive]}>{i + 1}. {nama}</Text>
+              </View>
+            ))}
+          </View>
+          <ScrollView key={langkah} showsVerticalScrollIndicator style={styles.scroll} keyboardShouldPersistTaps="handled">
+            {langkah === 0 ? <>
             <Text style={[styles.hintText, { marginBottom: 8 }]}>
-              Pilih toko sekali untuk nota ini. Cari produk, isi kemasan dan harga, lalu masukkan ke nota. Ulangi untuk produk berikutnya.
+              Pilih toko untuk nota ini atau daftarkan toko baru.
             </Text>
             <View style={{ backgroundColor: "#E0F2FE", borderColor: "#0369A1", borderWidth: 2, borderRadius: 10, padding: 12, marginBottom: 10 }}>
               <Text style={[styles.label, { color: "#0C4A6E", fontSize: 16, fontWeight: "700" }]}>Toko tempat membeli</Text>
@@ -879,11 +890,13 @@ export function FormBeliModal({
                 </View>
               ) : null}
             </View>
+            </> : null}
+            {langkah === 1 ? <>
             <TouchableOpacity
               style={[styles.outlineBtn, { marginVertical: 8 }]}
               onPress={() => { setShowBanyakProduk((v) => !v); setShowProdukBaru(false); }}
             >
-              <Text style={styles.outlineBtnText}>{showBanyakProduk ? "Tutup input banyak produk" : "+ Masukkan banyak produk sekaligus"}</Text>
+              <Text style={styles.outlineBtnText}>{showBanyakProduk ? "Cari produk satu per satu" : "Input banyak produk sekaligus"}</Text>
             </TouchableOpacity>
             {showBanyakProduk ? (
               <View style={styles.subBox}>
@@ -1336,12 +1349,17 @@ export function FormBeliModal({
               </Text>
               <Text style={[styles.totalText, { color: "#1B5E20", marginTop: 4 }]}>Total Semua Nota: {formatRupiah(totalSemuaNota)}</Text>
               <Text style={styles.hintText}>Total ongkir semua nota: {formatRupiah(semuaNota.reduce((a, n) => a + n.ongkir, 0))}</Text>
-                <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={tambahNotaBerikutnya}>
-                  <Text style={styles.outlineBtnText}>+ Simpan Nota Ini, Tambah Nota Berikutnya</Text>
-                </TouchableOpacity>
             </View>
 
-            <Text style={styles.label}>4. Metode Pembayaran Nota Ini</Text>
+            </> : null}
+            {langkah === 2 ? <>
+            <View style={styles.subBox}>
+              <Text style={styles.label}>Ringkasan nota aktif</Text>
+              <Text style={styles.totalText}>{notaItems.length} produk · {formatRupiah(hasilNota.grandTotal)}</Text>
+              <Text style={styles.hintText}>Toko: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Tanpa toko"}</Text>
+              {notaItems.map((it, i) => <Text key={i} style={styles.confirmItem}>{it.produkNama} · {it.jumlahKemasan} {it.jenisKemasan}</Text>)}
+            </View>
+            <Text style={styles.label}>Metode Pembayaran Nota Ini</Text>
             <Text style={styles.hintText}>
               Pilih sumber dana untuk nota yang sedang diisi. Jika tokonya atau sumber dananya berbeda, simpan nota ini lalu isi nota berikutnya.
             </Text>
@@ -1484,18 +1502,26 @@ export function FormBeliModal({
               onChangeText={setBuktiRef}
               placeholder="Atau isi ID pesan / https://t.me/... manual"
             />
+            <TouchableOpacity style={[styles.outlineBtn, { marginTop: 12 }]} onPress={() => { if (tambahNotaBerikutnya()) setLangkah(0); }}>
+              <Text style={styles.outlineBtnText}>Siapkan nota berikutnya</Text>
+            </TouchableOpacity>
+            </> : null}
           </ScrollView>
 
           <View style={styles.footerRow}>
-            <TouchableOpacity style={[styles.footerBtn, styles.cancelBtn]} onPress={onClose}>
-              <Text style={styles.cancelText}>Batal</Text>
+            <TouchableOpacity style={[styles.footerBtn, styles.cancelBtn]} onPress={() => langkah > 0 ? setLangkah(langkah - 1) : onClose()}>
+              <Text style={styles.cancelText}>{langkah > 0 ? "Kembali" : "Batal"}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={[styles.footerBtn, styles.primaryBtn]}
-              onPress={cekSebelumSimpan}
+              onPress={() => {
+                if (langkah === 1 && !notaItems.length) { Alert.alert("Produk belum masuk", "Masukkan minimal satu produk ke nota."); return; }
+                if (langkah < 2) setLangkah(langkah + 1);
+                else void cekSebelumSimpan();
+              }}
               disabled={saving || perluPemeriksaan}
             >
-              <Text style={styles.primaryBtnText}>{perluPemeriksaan ? "Perlu pemeriksaan" : saving ? "Menyimpan..." : "Periksa Sebelum Simpan"}</Text>
+              <Text style={styles.primaryBtnText}>{perluPemeriksaan ? "Perlu pemeriksaan" : saving ? "Menyimpan..." : langkah === 0 ? "Lanjut ke produk" : langkah === 1 ? "Lanjut ke pembayaran" : "Periksa sebelum simpan"}</Text>
             </TouchableOpacity>
           </View>
         </View>
