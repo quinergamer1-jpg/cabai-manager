@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { fetchAkunDana, type AkunDana } from "../lib/akun";
+import { hitungSemuaSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
@@ -46,7 +46,7 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
   const [persetujuanRef, setPersetujuanRef] = useState("");
   const [talanganMetode, setTalanganMetode] = useState<"tunai" | "transfer">("tunai");
   const [talanganAkunId, setTalanganAkunId] = useState<string | null>(null);
-  const [akunList, setAkunList] = useState<AkunDana[]>([]);
+  const [akunList, setAkunList] = useState<SaldoAkun[]>([]);
 
   // Modal Penghentian Panen
   const [showHenti, setShowHenti] = useState(false);
@@ -74,7 +74,7 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
       }
       setSiklusId(aktifId);
       try {
-        setAkunList(await fetchAkunDana(true));
+        setAkunList(await hitungSemuaSaldoAkun());
       } catch {
         setAkunList([]);
       }
@@ -118,6 +118,7 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
       Alert.alert("Wajib", "Persetujuan tertulis investor (ID pesan Telegram) wajib diisi.");
       return;
     }
+    const akunId = talanganAkunId ?? akunList.find((a) => a.jenis === (talanganMetode === "transfer" ? "bank" : "kas"))?.id ?? akunList[0]?.id ?? null;
 
     konfirmasiSimpan(
       "Catat Talangan Baru",
@@ -135,7 +136,7 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
         persetujuan_ref: persetujuanRef.trim(),
         status: "belum_lunas",
         metode: talanganMetode,
-        akun_id: talanganAkunId ?? akunList.find((a) => a.jenis === (talanganMetode === "transfer" ? "bank" : "kas"))?.id ?? akunList[0]?.id ?? null,
+        akun_id: akunId,
       });
       if (error) throw error;
       setJumlahStr("");
