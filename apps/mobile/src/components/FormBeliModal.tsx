@@ -8,6 +8,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { bagiPembayaran, hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok, normalisasiNamaProduk } from "@cabai/core";
@@ -76,6 +77,7 @@ export function FormBeliModal({
   onClose,
   onSaved,
 }: FormBeliModalProps) {
+  const { height: tinggiLayar } = useWindowDimensions();
   // Toko per item nota (produk bisa dibeli di toko berbeda)
   const [itemTokoId, setItemTokoId] = useState<string>("");
   const [itemTokoBaruMode, setItemTokoBaruMode] = useState(false);
@@ -123,6 +125,8 @@ export function FormBeliModal({
   const [ongkirStr, setOngkirStr] = useState("");
   const [adminStr, setAdminStr] = useState("");
   const [metode, setMetode] = useState<MetodeBeli>("tunai");
+  const [sudahPilihPembayaran, setSudahPilihPembayaran] = useState(false);
+  const [pesanPembayaran, setPesanPembayaran] = useState("");
   const [akunId, setAkunId] = useState<string>("");
   const [bayarGabungan, setBayarGabungan] = useState(false);
   const [bagianBayar, setBagianBayar] = useState<BagianBayar[]>([
@@ -314,6 +318,10 @@ export function FormBeliModal({
   }
 
   function tambahNotaBerikutnya() {
+    if (!sudahPilihPembayaran) {
+      setPesanPembayaran("Pilih metode pembayaran sebelum menambahkan nota berikutnya.");
+      return;
+    }
     if (notaItems.length === 0) {
       Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
@@ -343,6 +351,8 @@ export function FormBeliModal({
     setNotaTokoBaruNama("");
     setShowTokoPengecualian(false);
     setMetode("tunai");
+    setSudahPilihPembayaran(false);
+    setPesanPembayaran("");
     setAkunId("");
     setBayarGabungan(false);
     setBagianBayar([{ metode: "tunai", akunId: "", nominal: "" }, { metode: "transfer", akunId: "", nominal: "" }]);
@@ -363,6 +373,8 @@ export function FormBeliModal({
     setOngkirStr(n.ongkir ? formatInputRibuan(String(n.ongkir)) : "");
     setAdminStr(n.admin ? formatInputRibuan(String(n.admin)) : "");
     setMetode(n.metode);
+    setSudahPilihPembayaran(true);
+    setPesanPembayaran("");
     setAkunId(n.akunId);
     setBuktiRef(n.buktiRef);
     setBayarGabungan(!!n.bagianBayar);
@@ -572,6 +584,11 @@ export function FormBeliModal({
   }
 
   async function cekSebelumSimpan() {
+    if (notaItems.length && !sudahPilihPembayaran) {
+      setLangkah(2);
+      setPesanPembayaran("Pilih metode pembayaran untuk nota ini terlebih dahulu.");
+      return;
+    }
     if (semuaNota.length === 0) {
       Alert.alert("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
       return;
@@ -959,7 +976,7 @@ export function FormBeliModal({
               </TouchableOpacity>
             ))}
           </View>
-          <ScrollView key={langkah} showsVerticalScrollIndicator style={styles.scroll} keyboardShouldPersistTaps="handled">
+          <ScrollView key={langkah} showsVerticalScrollIndicator style={[styles.scroll, { maxHeight: Math.max(120, tinggiLayar * 0.92 - 155) }]} keyboardShouldPersistTaps="handled">
             {langkah === 0 ? <>
             {notaDrafts.length ? <View style={styles.productCard}>
               <Text style={styles.stepTitle}>Nota sementara</Text>
@@ -1510,11 +1527,9 @@ export function FormBeliModal({
             </> : null}
             {langkah === 2 ? <>
             <View style={styles.subBox}>
-              <Text style={styles.stepTitle}>Pembayaran nota {notaDrafts.length + 1}</Text>
-              <Text style={styles.fieldLabel}>Ringkasan barang</Text>
+              <Text style={styles.stepTitle}>Biaya & pembayaran nota {notaDrafts.length + 1}</Text>
               <Text style={styles.totalText}>{notaItems.length} produk · {formatRupiah(hasilNota.grandTotal)}</Text>
               <Text style={styles.hintText}>Toko: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Tanpa toko"}</Text>
-              {notaItems.map((it, i) => <Text key={i} style={styles.confirmItem}>{it.produkNama} · {it.jumlahKemasan} {it.jenisKemasan}</Text>)}
             </View>
             <View style={styles.productCard}>
               <Text style={styles.productTitle}>Biaya nota {notaDrafts.length + 1}</Text>
@@ -1527,9 +1542,10 @@ export function FormBeliModal({
             </View>
             <Text style={styles.label}>Metode Pembayaran Nota Ini</Text>
             <Text style={styles.hintText}>
-              Pilih sumber dana untuk nota yang sedang diisi. Jika tokonya atau sumber dananya berbeda, simpan nota ini lalu isi nota berikutnya.
+              Pilih metode pembayaran untuk nota ini sebelum membuka konfirmasi. Jika berbeda, simpan sementara lalu isi nota berikutnya.
             </Text>
-            <TouchableOpacity style={[styles.outlineBtn, { marginVertical: 8 }]} onPress={() => setBayarGabungan((v) => !v)}>
+            {!!pesanPembayaran && <Text style={{ color: "#B91C1C", fontWeight: "700" }}>{pesanPembayaran}</Text>}
+            <TouchableOpacity style={[styles.outlineBtn, { marginVertical: 8 }]} onPress={() => { setBayarGabungan((v) => !v); setSudahPilihPembayaran(!bayarGabungan); setPesanPembayaran(""); }}>
               <Text style={styles.outlineBtnText}>{bayarGabungan ? "Gunakan satu metode" : "Gabungkan pembayaran tunai dan transfer"}</Text>
             </TouchableOpacity>
             {bayarGabungan ? (
@@ -1570,16 +1586,16 @@ export function FormBeliModal({
               ).map((m) => (
                 <TouchableOpacity
                   key={m}
-                  style={[styles.chip, metode === m && styles.chipActive]}
-                  onPress={() => { setMetode(m); setAkunId(""); }}
+                  style={[styles.chip, sudahPilihPembayaran && metode === m && styles.chipActive]}
+                  onPress={() => { setMetode(m); setAkunId(""); setSudahPilihPembayaran(true); setPesanPembayaran(""); }}
                 >
-                  <Text style={[styles.chipText, metode === m && styles.chipTextActive]}>
+                  <Text style={[styles.chipText, sudahPilihPembayaran && metode === m && styles.chipTextActive]}>
                     {m === "hutang" ? "Hutang" : m === "pengelola" ? "Dana Pengelola" : m === "pribadi" ? "Dana Pribadi" : m.toUpperCase()}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
-            {metode === "tunai" && kasList.length > 1 && (
+            {sudahPilihPembayaran && metode === "tunai" && kasList.length > 1 && (
               <View style={[styles.chipRow, { marginTop: 6 }]}>
                 <Text style={[styles.hintText, { width: "100%" }]}>Pilih akun kas:</Text>
                 {kasList.map((ak) => (
@@ -1595,7 +1611,7 @@ export function FormBeliModal({
                 ))}
               </View>
             )}
-            {metode === "transfer" && (
+            {sudahPilihPembayaran && metode === "transfer" && (
               <View style={[styles.chipRow, { marginTop: 6 }]}>
                 {rekeningList.map((ak) => (
                   <TouchableOpacity
@@ -1610,19 +1626,19 @@ export function FormBeliModal({
                 ))}
               </View>
             )}
-            {metode === "tunai" && akunList.length > 0 ? (
+            {sudahPilihPembayaran && metode === "tunai" && akunList.length > 0 ? (
               <Text style={[styles.hintText, { marginTop: 6 }]}>
                 Saldo kas: {formatRupiah(saldoKas)}
                 {totalSemuaNota > saldoKas ? " — MELEBIHI SALDO!" : ""}
               </Text>
             ) : null}
-            {(metode === "pengelola" || metode === "pribadi") && (
+            {sudahPilihPembayaran && (metode === "pengelola" || metode === "pribadi") && (
               <Text style={[styles.hintText, { marginTop: 6, color: "#6D4C41" }]}> 
                 Tidak perlu mengisi saldo akun. Nominal otomatis mengikuti total nota dan tidak mengurangi saldo kas/rekening investor.
                 {metode === "pengelola" ? " Catat sebagai kontribusi pengelola." : " Catat sebagai dana pribadi."}
               </Text>
             )}
-            {metode === "cadangan" ? (
+            {sudahPilihPembayaran && metode === "cadangan" ? (
               <Text
                 style={[
                   styles.hintText,
@@ -1633,12 +1649,18 @@ export function FormBeliModal({
                 {saldoCadangan !== null && totalSemuaNota > saldoCadangan ? " — MELEBIHI SALDO!" : ""}
               </Text>
             ) : null}
-            {metode === "hutang" ? (
+            {sudahPilihPembayaran && metode === "hutang" ? (
               <Text style={[styles.hintText, { marginTop: 6 }]}>
                 Dicatat sebagai hutang — supplier tetap tertaut ke toko tiap item.
               </Text>
             ) : null}
             </>}
+
+            <View style={styles.subBox}>
+              <Text style={styles.fieldLabel}>Ringkasan barang</Text>
+              {notaItems.map((it, i) => <Text key={i} style={styles.confirmItem}>{it.produkNama} · {it.jumlahKemasan} {it.jenisKemasan}</Text>)}
+              <Text style={styles.totalText}>Total termasuk admin: {formatRupiah(hasilNota.grandTotal + adminNum)}</Text>
+            </View>
 
             <Text style={styles.fieldLabel}>Foto nota {notaDrafts.length + 1} (opsional)</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1696,15 +1718,14 @@ export function FormBeliModal({
               }}
               disabled={saving || perluPemeriksaan}
             >
-              <Text style={styles.primaryBtnText}>{perluPemeriksaan ? "Perlu pemeriksaan" : saving ? "Menyimpan..." : langkah === 0 ? "Lanjut ke produk" : langkah === 1 ? "Lanjut ke pembayaran" : "Lihat konfirmasi nota"}</Text>
+              <Text style={styles.primaryBtnText}>{perluPemeriksaan ? "Perlu pemeriksaan" : saving ? "Menyimpan..." : langkah === 0 ? "Lanjut ke produk" : langkah === 1 ? "Lanjut ke pembayaran" : "Periksa pembayaran"}</Text>
             </TouchableOpacity>
           </View>
         </View>
       </View>
 
-      {/* Double Check Nota */}
-      <Modal visible={showConfirm} animationType="fade" transparent>
-        <View style={styles.backdrop}>
+      {/* Konfirmasi tetap berada dalam overlay pembelian yang sama. */}
+      {showConfirm ? <View style={styles.confirmBackdrop}>
           <View style={styles.card}>
             <Text style={styles.title}>Periksa {semuaNota.length} nota pembelian</Text>
             <Text style={styles.stepHelp}>Periksa toko, barang, jumlah, biaya dan akun. Nota dan stok dicatat setelah Anda menekan Simpan akhir.</Text>
@@ -1753,13 +1774,19 @@ export function FormBeliModal({
               </TouchableOpacity>
             </View>
           </View>
-        </View>
-      </Modal>
+      </View> : null}
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  confirmBackdrop: {
+    position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    padding: 12,
+    zIndex: 10,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.5)",
@@ -1767,6 +1794,7 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   card: {
+    flexShrink: 1,
     backgroundColor: "#F8FAF9",
     borderRadius: 20,
     padding: 18,
@@ -1816,7 +1844,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#F3F4F6",
   },
   closeBtnText: { fontSize: 13, fontWeight: "700", color: "#374151" },
-  scroll: { maxHeight: 520 },
+  scroll: { flexShrink: 1, minHeight: 0 },
   rowBetween: {
     flexDirection: "row",
     justifyContent: "space-between",
