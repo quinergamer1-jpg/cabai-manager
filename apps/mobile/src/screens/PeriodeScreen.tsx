@@ -213,7 +213,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       setSumberPetik(Object.fromEntries((petikData ?? []).filter(belumRekap).map((r) => [r.id, Number(r.omzet)])));
       setSumberBiaya(Object.fromEntries(biayaLayakRekap.map((r) => [r.id, Number(r.total)])));
       const { data: inv, error: errInv } = await supabase.from("investor").select("id")
-        .eq("siklus_id", aktif.id).is("deleted_at", null);
+        .eq("siklus_id", aktif.id);
       if (errInv) throw errInv;
       const ids = (inv ?? []).map((i) => i.id);
       const setoran = ids.length ? await supabase.from("setoran").select("jumlah").in("investor_id", ids) : { data: [], error: null };
@@ -292,16 +292,28 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       async () => {
         setSaving(true);
         try {
-          const { data: invs, error: errInv } = await supabase.from("investor").select("id,nama")
-            .eq("siklus_id", siklus.id).is("deleted_at", null).order("id");
+      const { data: invs, error: errInv } = await supabase.from("investor").select("id,nama")
+            .eq("siklus_id", siklus.id).order("id");
           if (errInv) throw errInv;
           const ids = (invs ?? []).map(i => i.id);
-          const hasil = ids.length ? await supabase.from("setoran").select("investor_id,jumlah").in("investor_id", ids)
-            : { data: [], error: null };
-          if (hasil.error) throw hasil.error;
+      const [hasil, nonTunai] = await Promise.all([
+        ids.length ? supabase.from("setoran").select("investor_id,jumlah").in("investor_id", ids) : Promise.resolve({ data: [], error: null }),
+        supabase.from("kontribusi_non_tunai").select("investor_id,nilai").eq("siklus_id", siklus.id),
+      ]);
+      if (hasil.error) throw hasil.error;
+      if (nonTunai.error) throw nonTunai.error;
           const setoran: Record<string, number> = {};
           for (const s of hasil.data ?? []) setoran[s.investor_id] = (setoran[s.investor_id] ?? 0) + Number(s.jumlah);
+      const asetInvestor: Record<string, number> = {};
+      let asetPengelola = 0;
+      for (const c of nonTunai.data ?? []) {
+        if (c.investor_id) asetInvestor[c.investor_id] = (asetInvestor[c.investor_id] ?? 0) + Number(c.nilai);
+        else asetPengelola += Number(c.nilai);
+      }
+      const kontribusiPihak = (invs ?? []).map(i => (setoran[i.id] ?? 0) + (asetInvestor[i.id] ?? 0));
           const bobot = [Number(siklus.aset_nilai), ...(invs ?? []).map(i => setoran[i.id] ?? 0)];
+      bobot[0] = asetPengelola;
+      for (let n = 0; n < kontribusiPihak.length; n++) bobot[n + 1] = kontribusiPihak[n];
           if (bobot.reduce((a,b) => a+b, 0) !== modalAktual) throw new Error("Modal berubah. Muat ulang data.");
           const hak = bagiRupiahProporsional(modal, bobot);
           const alokasi = hitungAlokasiLaba(laba, bobot);
@@ -1062,7 +1074,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
                   • <Text style={{ fontWeight: "700" }}>Cara Input:</Text> Tekan "Buat Rekap Periode", pilih tanggal selesai periode, lalu periksa hasil hitungan otomatis sebelum disimpan/dikunci.
                 </Text>
                 <Text style={styles.muted}>
-                  • <Text style={{ fontWeight: "700" }}>Output Jelas:</Text> Sistem otomatis membagi hasil ke: (1) Isi ulang dana cadangan hingga batas, (2) Pengembalian modal investor, dan (3) Laba bersih 40% Pengelola : 60% Investor.
+                  • <Text style={{ fontWeight: "700" }}>Output Jelas:</Text> Sistem otomatis membagi hasil ke: (1) Isi ulang dana cadangan hingga batas, (2) Pengembalian modal sesuai kontribusi yang diakui, dan (3) Laba bersih 40% kelompok pemilik modal : 60% Pengelola.
                 </Text>
               </View>
             ) : (

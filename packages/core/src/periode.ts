@@ -117,6 +117,9 @@ export function hitungAlokasiStokAkhir(
 export function simulasiSiklus(input: InputSimulasiSiklus): HasilSimulasiSiklus {
   const {
     kebutuhanModal,
+    asetNilai,
+    totalSetoranDiterima = kebutuhanModal - asetNilai,
+    asetPihak = 0,
     pctCadanganBps,
     batasCadangan,
     setoranInvestor,
@@ -127,8 +130,16 @@ export function simulasiSiklus(input: InputSimulasiSiklus): HasilSimulasiSiklus 
   } = input;
 
   assertIntegerRupiah(kebutuhanModal, "kebutuhanModal");
+  assertIntegerRupiah(asetNilai, "asetNilai");
+  assertIntegerRupiah(totalSetoranDiterima, "totalSetoranDiterima");
+  assertIntegerRupiah(asetPihak, "asetPihak");
   assertIntegerRupiah(batasCadangan, "batasCadangan");
   assertIntegerRupiah(setoranInvestor, "setoranInvestor");
+  const modalAktual = asetNilai + totalSetoranDiterima;
+  const kontribusiPihak = setoranInvestor + asetPihak;
+  if (asetNilai < 0 || totalSetoranDiterima < 0 || asetPihak < 0 || kontribusiPihak > modalAktual) {
+    throw new Error("Kontribusi simulasi tidak boleh negatif atau melebihi modal aktual.");
+  }
 
   const keluarPerPetikan = new Map<number, number>();
   for (const k of keluarCadangan) {
@@ -156,7 +167,7 @@ export function simulasiSiklus(input: InputSimulasiSiklus): HasilSimulasiSiklus 
     const { keluar, saldoSesudah } = hitungKeluarCadangan(dimintaKeluar, saldoCadangan);
     saldoCadangan = saldoSesudah;
 
-    const sisaModalSebelum = Math.max(0, kebutuhanModal - akumulasi);
+    const sisaModalSebelum = Math.max(0, modalAktual - akumulasi);
     const cicilan = kas - masuk;
 
     const pengembalian = p.ditunda ? 0 : Math.min(cicilan, sisaModalSebelum);
@@ -178,7 +189,7 @@ export function simulasiSiklus(input: InputSimulasiSiklus): HasilSimulasiSiklus 
   }
 
   // Akhir siklus (docs/aturan-bisnis.md E)
-  const sisaModalSetelahPetikan = Math.max(0, kebutuhanModal - akumulasi);
+  const sisaModalSetelahPetikan = Math.max(0, modalAktual - akumulasi);
   const cadanganUntukModal = Math.min(saldoCadangan, sisaModalSetelahPetikan);
   const cadanganSisa = saldoCadangan - cadanganUntukModal;
   const sisaModalAkhir = sisaModalSetelahPetikan - cadanganUntukModal;
@@ -189,9 +200,9 @@ export function simulasiSiklus(input: InputSimulasiSiklus): HasilSimulasiSiklus 
 
   const totalModalKembali = akumulasi + cadanganUntukModal;
   const modalAndaKembali =
-    kebutuhanModal > 0 ? Math.round((totalModalKembali * setoranInvestor) / kebutuhanModal) : 0;
+    modalAktual > 0 ? Math.round((totalModalKembali * kontribusiPihak) / modalAktual) : 0;
   const porsiBps =
-    kebutuhanModal > 0 ? Math.round((setoranInvestor * BASIS_PERSEN) / kebutuhanModal) : 0;
+    modalAktual > 0 ? Math.round((kontribusiPihak * BASIS_PERSEN) / modalAktual) : 0;
 
   return {
     rows,

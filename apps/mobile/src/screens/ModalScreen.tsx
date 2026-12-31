@@ -95,6 +95,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
   const [siklus, setSiklus] = useState<SiklusRow | null>(null);
   const [investors, setInvestors] = useState<InvestorRow[]>([]);
   const [setoran, setSetoran] = useState<SetoranRow[]>([]);
+  const [asetPerInvestor, setAsetPerInvestor] = useState<Record<string, number>>({});
   const [pembayaranInvestor, setPembayaranInvestor] = useState<
     { investor_id: string; jenis: string; jumlah: number }[]
   >([]);
@@ -176,6 +177,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       if (!aktif) {
         setInvestors([]);
         setSetoran([]);
+        setAsetPerInvestor({});
         setPembayaranInvestor([]);
         return;
       }
@@ -190,27 +192,24 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       if (errInv) throw errInv;
       setInvestors(invList ?? []);
 
-      if ((invList ?? []).length > 0) {
-        const ids = (invList ?? []).map((i) => i.id);
-        const { data: setList, error: errSet } = await supabase
-          .from("setoran")
-          .select("id, investor_id, tahap, tanggal, jumlah, cara_bayar, bukti_ref")
-          .in("investor_id", ids)
-          .order("tanggal", { ascending: true });
-
-        if (errSet) throw errSet;
-        setSetoran(setList ?? []);
-        const { data: bayarList } = await supabase
-          .from("pembayaran_investor")
-          .select("investor_id, jenis, jumlah")
-          .in("investor_id", ids)
-          .eq("siklus_id", aktif.id)
-          .is("deleted_at", null);
-        setPembayaranInvestor(bayarList ?? []);
-      } else {
-        setSetoran([]);
-        setPembayaranInvestor([]);
+      const [{ data: setList, error: errSet }, { data: asetRows, error: errAset }, { data: bayarList, error: errBayar }] = await Promise.all([
+        supabase.from("setoran")
+          .select("id, investor_id, tahap, tanggal, jumlah, cara_bayar, bukti_ref, investor!inner(siklus_id)")
+          .eq("investor.siklus_id", aktif.id).order("tanggal", { ascending: true }),
+        supabase.from("kontribusi_non_tunai").select("investor_id,nilai").eq("siklus_id", aktif.id),
+        supabase.from("pembayaran_investor").select("investor_id, jenis, jumlah")
+          .eq("siklus_id", aktif.id).is("deleted_at", null),
+      ]);
+      if (errSet) throw errSet;
+      if (errAset) throw errAset;
+      if (errBayar) throw errBayar;
+      setSetoran((setList ?? []) as SetoranRow[]);
+      const asetMap: Record<string, number> = {};
+      for (const r of asetRows ?? []) if (r.investor_id) {
+        asetMap[r.investor_id] = (asetMap[r.investor_id] ?? 0) + Number(r.nilai ?? 0);
       }
+      setAsetPerInvestor(asetMap);
+      setPembayaranInvestor(bayarList ?? []);
 
       // Estimasi proyeksi berjalan: omzet − (pengeluaran + upah belum + utang
       // belum + biaya produk terpakai FIFO). Logika sama dengan Laporan → Proyeksi.
@@ -765,11 +764,8 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               return;
             }
             setSelectedInvestorId(investors[0].id);
-            setAkunId(
-              akunList.find((a) => a.jenis === (caraBayar === "transfer" ? "bank" : "kas"))?.id ??
-                akunList[0]?.id ??
-                null
-            );
+            const cocok = akunList.filter((a) => a.aktif && (caraBayar === "transfer" ? a.jenis !== "kas" : a.jenis === "kas"));
+            setAkunId(cocok.length === 1 ? cocok[0].id : null);
             setShowSetoranModal(true);
           }}
         >
@@ -778,6 +774,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       </View>
 
       <Text style={styles.sectionTitle}>Daftar Investor ({investors.length})</Text>
+      <Text style={styles.muted}>Porsi berjalan = kontribusi tunai + aset yang diakui atas nama pihak ÷ modal aktual tercatat. Progres terhadap target tunai ditampilkan terpisah; porsi dapat berubah saat ada kontribusi baru.</Text>
       {investors.length > 0 ? (
         <TouchableOpacity
           style={styles.secondaryBtn}
@@ -787,15 +784,16 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               const totalInv = setoran
                 .filter((s) => s.investor_id === inv.id)
                 .reduce((acc, s) => acc + Number(s.jumlah), 0);
+              const asetKontribusi = asetPerInvestor[inv.id] ?? 0;
               const porsi = hitungPorsiPihak({
                 kebutuhanModal: siklus.kebutuhan_modal,
                 asetNilai: siklus.aset_nilai,
                 totalSetoranDiterima,
-                setoranPihak: totalInv,
+                kontribusiDiakuiPihak: totalInv + asetKontribusi,
                 tanggal: hariIni,
                 tanggalBatasSetoran: siklus.batas_status_dana,
               });
-              return { nama: inv.nama, setoran: totalInv, porsiBps: porsi.porsiBps };
+              return { nama: inv.nama, setoran: totalInv, asetKontribusi, porsiBps: porsi.porsiBps };
             });
             cetakBeritaAcaraPorsi({
               siklusNama: siklus.nama,
@@ -819,11 +817,12 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           const totalInv = setoran
             .filter((s) => s.investor_id === inv.id)
             .reduce((acc, s) => acc + Number(s.jumlah), 0);
+          const asetKontribusi = asetPerInvestor[inv.id] ?? 0;
           const porsi = hitungPorsiPihak({
             kebutuhanModal: siklus.kebutuhan_modal,
             asetNilai: siklus.aset_nilai,
             totalSetoranDiterima,
-            setoranPihak: totalInv,
+            kontribusiDiakuiPihak: totalInv + asetKontribusi,
             tanggal: hariIni,
             tanggalBatasSetoran: siklus.batas_status_dana,
           });
@@ -838,6 +837,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
             >
               <Text style={styles.value}>{inv.nama}</Text>
               <Text style={styles.muted}>Setoran diterima: {formatRupiah(totalInv)}</Text>
+              {asetKontribusi !== 0 ? <Text style={styles.muted}>Aset yang diakui atas nama investor: {formatRupiah(asetKontribusi)}</Text> : null}
               <Text style={styles.muted}>
                 Porsi: {formatPersenBps(porsi.porsiBps)} ({porsi.sementara ? "sementara" : "final"})
               </Text>
@@ -1006,8 +1006,8 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                   style={[styles.chip, caraBayar === cb && styles.chipActive]}
                   onPress={() => {
                     setCaraBayar(cb);
-                    const cocok = akunList.find((a) => a.jenis === (cb === "transfer" ? "bank" : "kas"));
-                    if (cocok) setAkunId(cocok.id);
+                    const cocok = akunList.filter((a) => a.aktif && (cb === "transfer" ? a.jenis !== "kas" : a.jenis === "kas"));
+                    setAkunId(cocok.length === 1 ? cocok[0].id : null);
                   }}
                 >
                   <Text style={[styles.chipText, caraBayar === cb && styles.chipTextActive]}>
@@ -1020,8 +1020,9 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
             {akunList.length > 0 ? (
               <>
                 <Text style={styles.label}>Masuk ke Akun</Text>
+                <Text style={styles.muted}>Pilih akun yang benar. Jika ada beberapa akun kas atau rekening, aplikasi tidak memilihkan secara otomatis.</Text>
                 <View style={styles.chipRow}>
-                  {akunList.map((a) => (
+                  {akunList.filter((a) => a.aktif && (caraBayar === "transfer" ? a.jenis !== "kas" : a.jenis === "kas")).map((a) => (
                     <TouchableOpacity
                       key={a.id}
                       style={[styles.chip, akunId === a.id && styles.chipActive]}

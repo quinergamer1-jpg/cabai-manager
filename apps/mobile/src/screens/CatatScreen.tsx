@@ -1327,8 +1327,7 @@ export default function CatatScreen({
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const { error } = await supabase.from("petikan").insert(
-        gradeValid.map((r, idx) => ({
+      const petikanRows = gradeValid.map((r, idx) => ({
           id: petikanIds[idx],
           siklus_id: siklusId,
           petak_id: petikPetakId,
@@ -1338,51 +1337,13 @@ export default function CatatScreen({
           harga_per_kg: r.hargaPerKg,
           pembeli: petikPembeli.trim() || null,
           created_by: penggunaId,
-        })),
-      );
-      if (error) throw error;
-
-      if (omzet - totalTerima > 0) {
-        const jatuhTempo = petikJatuhTempoHari
-          ? new Date(Date.now() + petikJatuhTempoHari * 86400000).toISOString().slice(0, 10)
-          : null;
-        const { error: errPiu } = await supabase.from("penjualan_piutang").insert({
-          id: makeUuid(),
-          siklus_id: siklusId,
-          petikan_id: petikanId,
-          pembeli: petikPembeli.trim() || "Pembeli",
-          jumlah: omzet - totalTerima,
-          jatuh_tempo: jatuhTempo,
-          status: "belum",
-        });
-        if (errPiu) throw errPiu;
-      }
-      if (!petikPiutang && totalTerima > 0) {
-        // Penjualan tunai: catat uang masuk ke kas (non-fatal bila tabel belum ada)
-        const { error: errKas } = await supabase.from("kas_masuk").insert(penerimaan.filter((p) => p.jumlah > 0).map((p) => ({
-          id: makeUuid(),
-          siklus_id: siklusId,
-          tanggal: petikTanggal,
-          sumber: "penjualan_tunai",
-          referensi_id: petikanId,
-          jumlah: p.jumlah,
-          metode: p.metode,
-          akun_id: p.akunId,
-          keterangan: `Penjualan tunai ${petikKg} kg`,
-          created_by: penggunaId,
-        })));
-        if (errKas) throw errKas;
-      }
-
-      if (adminPanen > 0) {
-        const { error: errAdmin } = await supabase.from("pengeluaran").insert({
-          id: makeUuid(), siklus_id: siklusId, tanggal: petikTanggal, kategori: "lain",
-          barang_jasa: "Biaya admin penerimaan panen", total: adminPanen,
-          sumber_dana: "kas", akun_id: petikAdminAkun, status_anggaran: "dalam_pagu",
-          created_by: penggunaId,
-        });
-        if (errAdmin) throw errAdmin;
-      }
+        }));
+      const jatuhTempo = petikJatuhTempoHari
+        ? new Date(Date.now() + petikJatuhTempoHari * 86400000).toISOString().slice(0, 10)
+        : null;
+      const penerimaanRows = petikPiutang ? [] : penerimaan.filter((p) => p.jumlah > 0).map((p) => ({
+        id: makeUuid(), jumlah: p.jumlah, metode: p.metode, akun_id: p.akunId,
+      }));
       const biayaPanenItems = [
         { nama: "Biaya Petik", nilai: Number(petikBiayaPetik.replace(/\D/g, "") || "0"), kat: "tenaga_kerja" },
         { nama: "Biaya Sortir", nilai: Number(petikBiayaSortir.replace(/\D/g, "") || "0"), kat: "tenaga_kerja" },
@@ -1394,12 +1355,14 @@ export default function CatatScreen({
         { nama: "BBM", nilai: Number(petikBiayaBbm.replace(/\D/g, "") || "0"), kat: "lain" },
       ].filter((b) => b.nilai > 0);
 
+      let rows: Record<string, unknown>[] = [];
       if (biayaPanenItems.length > 0 && petikBiayaStatusBayar === "sudah") {
         const tanggal = petikTanggal;
         const alokasi = bagianBiaya.length ? bagiPembayaran(biayaPanenItems.map(b => b.nilai), bagianBiaya.map(b => b.jumlah)) : [];
-        const rows: Record<string, unknown>[] = biayaPanenItems.flatMap((item, index): Record<string, unknown>[] => {
+        rows = biayaPanenItems.flatMap((item, index): Record<string, unknown>[] => {
           const row = {
             id: makeUuid(), siklus_id: siklusId, tanggal, kategori: item.kat,
+            petikan_id: petikanId,
             barang_jasa: item.nama + " (Panen " + petikKg + " kg)",
             kegiatan: "Petik/Panen — " + (petakList.find((p) => p.id === petikPetakId)?.nama ?? "Semua Petak") + " (" + petikKg + " kg)",
             total: item.nilai, sumber_dana: petikSumberDana, status_anggaran: "dalam_pagu",
@@ -1409,36 +1372,27 @@ export default function CatatScreen({
             ? [{ ...row, id: makeUuid(), total: alokasi[index][i], akun_id: part.akunId, metode: part.sumber === "cadangan" ? null : part.metode, sumber_dana: part.sumber === "cadangan" ? "cadangan" : "kas" }]
             : []) : [row];
         });
-        const { error: errBiaya } = bagianBiaya.length || petikSumberDana === "cadangan"
-          ? await supabase.rpc("simpan_pengeluaran_akun", { p_baris: rows })
-          : await supabase.from("pengeluaran").insert(rows);
-        if (errBiaya) throw errBiaya;
       }
-      const totalBiayaPanen = biayaPanenItems.reduce((sum, item) => sum + item.nilai, 0);
       const biayaPanenUntukHutang =
         petikPekerjaIds.length > 0
           ? biayaPanenItems.filter((item) => item.nama !== "Biaya Petik")
           : biayaPanenItems;
       const totalHutangBiayaPanen = biayaPanenUntukHutang.reduce((sum, item) => sum + item.nilai, 0);
-      if (totalHutangBiayaPanen > 0 && petikBiayaStatusBayar === "belum") {
-        await catatUtang({
-          penggunaId,
+      const hutangRows = totalHutangBiayaPanen > 0 && petikBiayaStatusBayar === "belum" ? {
+          id: makeUuid(),
           jenis: "jasa",
           pihak: petikBiayaPihak,
-          barangJasa: `Biaya panen ${kg} kg: ${biayaPanenUntukHutang.map((item) => item.nama).join(", ")}`,
+          barang_jasa: `Biaya panen ${kg} kg: ${biayaPanenUntukHutang.map((item) => item.nama).join(", ")}`,
           jumlah: totalHutangBiayaPanen,
           keterangan: `Biaya petikan ${petikNomor.trim() || petikanList.length + 1}`,
-          referensiTabel: "petikan",
-          referensiId: petikanId,
-        });
-      }
-
+        } : null;
+      let absRows: Record<string, unknown>[] = [];
       if (petikPekerjaIds.length > 0) {
         const tanggal = petikTanggal;
         const bPetik = Number(petikBiayaPetik.replace(/\D/g, "") || "0");
         const upahPerOrg = bPetik > 0 ? Math.round(bPetik / petikPekerjaIds.length) : 27500;
         const kgPerOrg = Math.round((kg / petikPekerjaIds.length) * 100) / 100;
-        const absRows = petikPekerjaIds.map((pid) => ({
+        absRows = petikPekerjaIds.map((pid) => ({
           id: makeUuid(),
           siklus_id: siklusId,
           pekerja_id: pid,
@@ -1453,9 +1407,17 @@ export default function CatatScreen({
           status_bayar: petikUpahStatus === "sudah" ? "lunas" : "belum",
           created_by: penggunaId,
         }));
-        const { error: errAbs } = await supabase.from("absensi").insert(absRows);
-        if (errAbs) throw errAbs;
       }
+      const { error } = await supabase.rpc("simpan_petikan_terpadu", {
+        p_petikan: petikanRows,
+        p_penerimaan: penerimaanRows,
+        p_jatuh_tempo: jatuhTempo,
+        p_admin: { id: makeUuid(), jumlah: adminPanen, akun_id: petikAdminAkun },
+        p_biaya: rows,
+        p_hutang: hutangRows,
+        p_absensi: absRows,
+      });
+      if (error) throw error;
 
       setPetikKg("");
       setPetikTerimaParts([]);

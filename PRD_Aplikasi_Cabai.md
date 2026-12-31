@@ -103,9 +103,10 @@ Prinsip UI:
 - Porsi tiap pihak
 
 **Aturan porsi (MoU 15 ayat 3)**
-- Sebelum 7 Februari 2027: porsi dihitung dari kebutuhan modal dan ditandai **sementara**.
-- Setelah 7 Februari 2027: porsi dihitung dari uang yang benar-benar diterima. Janji setor yang belum dibayar tidak punya porsi.
-- Porsi = setoran diterima ÷ modal proyek (aset + setoran diterima).
+- Porsi selalu dihitung dari kontribusi yang benar-benar diakui ÷ modal aktual tercatat (setoran tunai semua pihak + aset non-tunai yang diakui).
+- Sebelum tanggal batas, porsi ditandai **berjalan/sementara** karena setoran berikutnya dapat mengubah proporsi. Progres pendanaan terhadap target kebutuhan tunai ditampilkan sebagai angka terpisah.
+- Jika proyek berjalan dengan dana terkumpul 80% dari target, porsi para pihak dinormalisasi terhadap modal aktual tersebut. Pengembalian modal dan bagian 40% laba dibagi pro-rata menurut kontribusi aktual; laba tetap hanya dibagikan setelah seluruh modal yang diakui kembali penuh.
+- Janji setor yang belum dibayar tidak punya porsi.
 
 **Setoran**
 - Field: investor, tahap (1, 2, 3), tanggal, jumlah, cara bayar (tunai atau transfer), bukti (kuitansi atau transfer).
@@ -191,6 +192,8 @@ Satu periode dicatat sebagai satu rekap. Urutan perhitungan per periode:
 6. **Sisa modal** = modal proyek − akumulasi pengembalian.
 7. Setelah modal kembali penuh, sisa kas menjadi laba bersih untuk dibagi (lihat 4.10).
 
+Hak pada rekap periode bukan bukti pembayaran. Pengelola dapat membayar pengembalian modal dan bagian laba setiap sekitar 14 hari atau setelah panen, sesuai ketersediaan kas dan keputusan pengelola. Laba hanya dapat dibayar setelah seluruh modal yang diakui kembali 100% serta kewajiban jatuh tempo diselesaikan. Setiap pembayaran harus dicatat sebagai transaksi uang keluar dari akun sumber atau dana pemeliharaan; kuitansi investor dan bukti pembayaran pengelola dibuat dari transaksi riil.
+
 Setiap periode mencatat: modal awal, pembayaran, akumulasi, dan sisa modal masing-masing pihak (MoU 6 ayat 6).
 
 **Dasar porsi**: lihat 4.1. Sebelum 7 Februari 2027, porsi sementara. Setelah itu, porsi final.
@@ -205,6 +208,8 @@ Setiap periode mencatat: modal awal, pembayaran, akumulasi, dan sisa modal masin
 
 **Penghentian panen (MoU 8)**
 - Aplikasi menghitung nilai hasil per petikan (omzet) dan membandingkannya dengan biaya panen dan perawatan.
+- Biaya panen langsung ditautkan ke catatan petikan. Biaya produk dihitung dari pemakaian aktual FIFO; pembelian tetap menjadi persediaan dan arus uang, bukan biaya pemakaian kedua.
+- Biaya umum antarpetikan dialokasikan ke jendela sejak petikan sebelumnya. Bila biaya stok tidak diketahui, tampilkan status pantau dan jangan menyimpulkan hasil bersih.
 - Jika 2 petik berturut-turut hasilnya di bawah biaya, aplikasi menampilkan status "perlu keputusan penghentian" dan pilihan: hentikan pemupukan dan semprot.
 - Keputusan tetap di pengelola dan dicatat.
 - Buah tersisa tetap dipetik selama nilainya di atas biaya petik dan antar (MoU 8 ayat 2). Setelah itu, siklus ditutup.
@@ -231,10 +236,10 @@ Setiap periode mencatat: modal awal, pembayaran, akumulasi, dan sisa modal masin
 2. Sisa pupuk dan obat: tentukan dibeli Pengelola atau dipakai siklus berikutnya (4.5).
 3. Hitung kas akhir dan saldo dana pemeliharaan.
 4. **Sisa dana pemeliharaan dipakai dulu untuk pengembalian modal** (Prop Bab 9). Setelah itu, sisa modal dicek.
-5. Bila modal kembali penuh, sisa kas menjadi laba bersih.
-6. **Laba bersih dibagi 40% untuk pemilik modal sesuai porsi dan 60% untuk Pengelola** (MoU 6 ayat 4).
-7. Aset non-tunai ikut dalam 40% sesuai porsinya.
-8. Tampilkan ringkasan dan minta konfirmasi. Setelah dikunci, data siklus tidak bisa diubah. Koreksi dicatat sebagai entri baru.
+5. Bila modal kembali penuh dan kewajiban sudah diselesaikan, sisa kas menjadi laba bersih.
+6. **Laba bersih dapat dibayar berkala setiap sekitar 14 hari atau setelah panen, sesuai keputusan Pengelola, dengan 40% untuk kelompok pemilik modal sesuai porsi dan 60% untuk Pengelola** (MoU 6 ayat 4, 11–12).
+7. Aset non-tunai yang disepakati atas nama investor menambah kontribusi dan porsi investor itu dalam 40%; aset atas nama Pengelola dihitung sebagai bobot Pengelola dalam kelompok 40%. Setiap rincian aset hanya dihitung sekali.
+8. Tampilkan hak, pembayaran riil, sisa hak, sumber akun, cadangan, dan kuitansi per penerima. Pada penutupan, rekonsiliasikan seluruh periode dan pembayaran. Setelah dikunci, data siklus tidak bisa diubah. Koreksi dicatat sebagai entri pembalik.
 
 **Laporan akhir (MoU 11 ayat 1)**: omzet, biaya, kas, kewajiban, stok, modal kembali, dan pembagian. Dibuat sebagai PDF.
 
@@ -528,8 +533,8 @@ cadangan_keluar     = min(jumlah_pengeluaran, saldo_cadangan)
 pengembalian_modal  = min(kas_tersedia − cadangan_masuk, sisa_modal)     [dikurangi penundaan]
 laba_periode        = (kas_tersedia − cadangan_masuk) − pengembalian_modal
 
-porsi_pihak        = setoran_pihak ÷ modal_proyek
-                     (sebelum 7 Feb 2027: setoran ÷ kebutuhan_modal, ditandai sementara)
+porsi_pihak        = kontribusi_diakui_pihak ÷ modal_aktual_tercatat
+                     (sebelum tanggal batas: ditandai sementara; progres target ditampilkan terpisah)
 modal_individu     = pengembalian_modal × porsi_pihak
 
 akhir_siklus:
@@ -663,7 +668,7 @@ Estimasi realistis: 2–3 minggu untuk MVP lengkap.
 | No | Topik | Keputusan | Rujukan |
 |---|---|---|---|
 | 1 | Periode | Satu rekap = satu periode, sekitar 14 hari atau saat kas surplus | MoU 6 ayat 1 |
-| 2 | Dasar porsi | Sementara dari kebutuhan modal sebelum 7 Feb 2027, final dari uang diterima sesudahnya | MoU 15 ayat 3 |
+| 2 | Dasar porsi | Kontribusi aktual ÷ modal aktual tercatat pada semua tanggal; sebelum tanggal batas ditandai sementara. Target pendanaan dihitung terpisah. | MoU 4 ayat 4, MoU 15 ayat 3; keputusan pengelola |
 | 3 | Sisa pupuk, obat, dan aset | Estimasi disusutkan 20% (hitung 80%), atau jual ke Pengelola harga negosiasi; nilai masuk kas akhir → tutup modal → sisa jadi laba 60/40 | Kesepakatan baru (revisi MoU/proposal) |
 | 4 | Talangan | Wajib persetujuan tertulis investor | MoU 14 |
 | 5 | Penghentian panen | Peringatan otomatis, keputusan di Pengelola | MoU 8 |
@@ -683,7 +688,7 @@ Estimasi realistis: 2–3 minggu untuk MVP lengkap.
 ## 17. Catatan koreksi dari versi sebelumnya
 
 - Rujukan gagal panen dan talangan di versi sebelumnya salah. Yang benar: MoU 7, 8, dan 14.
-- Porsi tidak lagi memakai total target sebagai dasar final. Setelah 7 Februari 2027, dasarnya uang yang diterima (MoU 15 ayat 3).
+- Porsi memakai modal aktual tercatat; total target hanya menjadi ukuran progres pendanaan (MoU 4 ayat 4, MoU 15 ayat 3).
 - Sisa dana pemeliharaan saat tutup siklus dipakai dulu untuk modal, bukan langsung dibagi.
 - Opsi "100% ke investor" dihapus. Tidak ada di proposal maupun MoU.
 

@@ -8,10 +8,12 @@ Sumber: MoU Perjanjian Bagi Hasil dan Proposal Cabai. Setiap rumus diberi rujuka
 |---|---|---|
 | Kebutuhan dana tunai | kebutuhan_modal − aset_nilai | MoU 3 |
 | Modal proyek | aset_nilai + total setoran diterima | MoU 15 ayat 3 |
-| Porsi pihak | setoran_pihak ÷ modal_dasar | MoU 15 ayat 3 |
+| Porsi pihak | kontribusi_diakui_pihak ÷ total_modal_aktual_tercatat | MoU 4 ayat 4, MoU 15 ayat 3 |
 
-- `modal_dasar` = kebutuhan_modal sebelum 7 Feb 2027 (porsi sementara).
-- `modal_dasar` = modal proyek sesudah 7 Feb 2027 (porsi final).
+- Total modal aktual = aset non-tunai yang diakui + setoran tunai yang sudah diterima.
+- Porsi berjalan memakai kontribusi pihak ÷ total modal aktual pada semua tanggal. Sebelum tanggal batas, labelnya sementara karena setoran berikutnya dapat mengubah proporsi; progres pendanaan terhadap target ditampilkan terpisah.
+- Kontribusi pihak = setoran tunai pihak + aset non-tunai yang disetujui dan dicatat atas nama pihak tersebut. Aset tanpa investor pemilik tercatat masuk atas nama Pengelola.
+- Aset yang dicatat atas nama investor menambah porsi investor itu di kelompok 40%; aset tidak dihitung lagi sebagai kontribusi Pengelola.
 - Janji setor yang belum dibayar tidak memberi porsi (MoU 15 ayat 3).
 - Setoran tidak boleh melebihi kebutuhan dana tunai.
 
@@ -55,7 +57,7 @@ pembayaran_pihak  = pengembalian × porsi_pihak
 3. Pembagian laba (MoU 6 ayat 4):
    - Pengelola = 60% × laba_bersih
    - Pemilik modal = 40% × laba_bersih, dibagi sesuai porsi
-   - Aset non-tunai ikut dalam 40% sesuai porsinya
+   - Aset non-tunai ikut dalam 40% sesuai pemilik kontribusinya; aset investor menambah porsi investor tersebut, aset Pengelola masuk sebagai bobot Pengelola pada kelompok pemilik modal
 4. Sisa pupuk, obat, dan aset (kesepakatan baru, revisi MoU/proposal): estimasi nilai disusutkan 20% — dihitung 80% dari estimasi (`hitungNilaiStokAkhir`). Alternatif: dijual ke Pengelola dengan harga negosiasi (boleh dipotong lebih rendah). Nilai masuk kas akhir → dipakai menutup sisa modal dulu (`hitungAlokasiStokAkhir`) → sisanya menjadi laba dan hanya terbagi 60/40 bila modal sudah kembali penuh. Bila disepakati tertulis, stok dapat dipakai di siklus berikutnya.
 
 ## F. Penghentian panen (MoU 8)

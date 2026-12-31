@@ -8,6 +8,7 @@
 //   - chat_id diisi  -> kirim ke sana (boleh nonaktif, mis. DM pengelola)
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { hitungPorsiPihak } from "../../../packages/core/src/modal.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -60,14 +61,14 @@ Deno.serve(async (req: Request) => {
     const { data: allInv } = await supabase
       .from("investor")
       .select("id")
-      .eq("siklus_id", inv.siklus_id)
-      .is("deleted_at", null);
+      .eq("siklus_id", inv.siklus_id);
     const invIds = (allInv ?? []).map((i) => i.id);
 
-    const [{ data: sets }, { data: per }, { data: pbagi }, { data: porsiRow }] = await Promise.all([
+    const [{ data: sets }, { data: asetRows }, { data: per }, { data: pbagi }, { data: porsiRow }, { data: penutupanRow }] = await Promise.all([
       invIds.length
         ? supabase.from("setoran").select("investor_id, jumlah").in("investor_id", invIds)
         : Promise.resolve({ data: [] }),
+      supabase.from("kontribusi_non_tunai").select("investor_id,nilai").eq("siklus_id", inv.siklus_id),
       supabase
         .from("periode")
         .select("pengembalian_modal, sisa_modal, laba_periode")
@@ -84,26 +85,44 @@ Deno.serve(async (req: Request) => {
         .select("modal_terbayar, laba_terbayar")
         .eq("investor_id", inv.id)
         .maybeSingle(),
+      supabase
+        .from("penutupan")
+        .select("sisa_modal_sebelum, sisa_modal_akhir")
+        .eq("siklus_id", inv.siklus_id)
+        .maybeSingle(),
     ]);
+    const { data: hakPeriode } = await supabase
+      .from("periode_bagian")
+      .select("bagian_laba")
+      .eq("investor_id", inv.id);
 
     const setoranSendiri = (sets ?? [])
       .filter((s) => s.investor_id === inv.id)
       .reduce((a, s) => a + Number(s.jumlah), 0);
     const totalSetoran = (sets ?? []).reduce((a, s) => a + Number(s.jumlah), 0);
+    const asetSendiri = (asetRows ?? []).filter((r) => r.investor_id === inv.id)
+      .reduce((a, r) => a + Number(r.nilai ?? 0), 0);
 
     const hariIni = new Date().toISOString().slice(0, 10);
-    const sementara = hariIni < (siklus.batas_status_dana ?? "2027-02-07");
     const modalProyek = Number(siklus.aset_nilai ?? 0) + totalSetoran;
-    const modalDasar = sementara ? Number(siklus.kebutuhan_modal ?? 0) : modalProyek;
-    const porsiBps = modalDasar > 0 ? Math.round((setoranSendiri * 10000) / modalDasar) : 0;
+    const porsiHasil = hitungPorsiPihak({
+      kebutuhanModal: Number(siklus.kebutuhan_modal ?? 0), asetNilai: Number(siklus.aset_nilai ?? 0),
+      totalSetoranDiterima: totalSetoran, kontribusiDiakuiPihak: setoranSendiri + asetSendiri,
+      tanggal: hariIni, tanggalBatasSetoran: siklus.batas_status_dana ?? undefined,
+    });
+    const porsiBps = porsiHasil.porsiBps;
+    const sementara = porsiHasil.sementara;
 
-    const modalKembali = (per ?? []).reduce((a, r) => a + Number(r.pengembalian_modal), 0);
-    const sisaModal = per?.[0] ? Number(per[0].sisa_modal) : Number(siklus.kebutuhan_modal);
-    const pctModalKembali = Number(siklus.kebutuhan_modal) > 0
-      ? Math.min(100, Math.round((modalKembali / Number(siklus.kebutuhan_modal)) * 100))
+    const modalKembali = penutupanRow
+      ? Math.max(0, Number(penutupanRow.sisa_modal_sebelum ?? 0) - Number(penutupanRow.sisa_modal_akhir ?? 0))
+      : (per ?? []).reduce((a, r) => a + Number(r.pengembalian_modal), 0);
+    const sisaModal = penutupanRow
+      ? Number(penutupanRow.sisa_modal_akhir ?? 0)
+      : per?.[0] ? Number(per[0].sisa_modal) : modalProyek;
+    const pctModalKembali = modalProyek > 0
+      ? Math.min(100, Math.round((modalKembali / modalProyek) * 100))
       : 0;
-    const totalLaba = (per ?? []).reduce((a, r) => a + Number(r.laba_periode ?? 0), 0);
-    const estimasiLaba = Math.round((totalLaba * 4000 * porsiBps) / 10000 / 10000);
+    const estimasiLaba = (hakPeriode ?? []).reduce((a, r) => a + Number(r.bagian_laba ?? 0), 0);
 
     const modalKembaliAnda =
       (pbagi ?? [])
@@ -118,13 +137,13 @@ Deno.serve(async (req: Request) => {
 
     // Target setoran tunai = kebutuhan modal - aset (sesuai aturan bisnis)
     const targetSetoran = Math.max(0, Number(siklus.kebutuhan_modal) - Number(siklus.aset_nilai));
-    const sisaTagih = Math.max(0, targetSetoran - setoranSendiri);
+    const sisaTagih = Math.max(0, targetSetoran - totalSetoran);
 
     const barisStatus: string[] = [];
     if (sisaTagih > 0) {
-      barisStatus.push(`⚠️ *Setoran masih kurang ${formatRp(sisaTagih)}* (target tunai ${formatRp(targetSetoran)}, terkumpul ${formatRp(setoranSendiri)})`);
+      barisStatus.push(`⚠️ *Target tunai proyek masih kurang ${formatRp(sisaTagih)}* (target ${formatRp(targetSetoran)}, terkumpul ${formatRp(totalSetoran)})`);
     } else {
-      barisStatus.push(`✅ *Setoran tunai sudah terpenuhi* (${formatRp(setoranSendiri)})`);
+      barisStatus.push(`✅ *Target tunai proyek terpenuhi* (${formatRp(totalSetoran)})`);
     }
     if (sisaModal <= 0) {
       barisStatus.push(`🎉 *Modal sudah kembali 100%* — sekarang fase pembagian laba`);
@@ -142,6 +161,7 @@ Deno.serve(async (req: Request) => {
     const pesan = [
       `👤 *Update Investor — ${inv.nama}*`,
       `🌶 ${siklus.nama}${siklus.tanggal_mulai ? ` · mulai ${String(siklus.tanggal_mulai).slice(0, 10)}` : ""}`,
+      `Kontribusi Anda: tunai ${formatRp(setoranSendiri)} + aset ${formatRp(asetSendiri)} = ${formatRp(setoranSendiri + asetSendiri)}. Modal proyek tercatat ${formatRp(modalProyek)}.`,
       ``,
       ...barisStatus,
       ``,

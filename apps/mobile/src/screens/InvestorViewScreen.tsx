@@ -35,7 +35,12 @@ interface InvestorData {
   };
   posisi: {
     setoran_sendiri: number;
+    aset_kontribusi_sendiri?: number;
+    modal_diakui_sendiri?: number;
+    kontribusi_non_tunai_sendiri?: { tanggal: string; kategori: string; uraian: string; nilai: number; bukti_ref: string | null }[];
     total_setoran_proyek: number;
+    total_modal_aktual?: number;
+    progres_target_tunai_bps?: number;
     porsi_bps: number;
     sementara: boolean;
     saldo_cadangan: number;
@@ -360,6 +365,9 @@ function cetakLaporanInvestor(
 <h2>Ringkasan Keuangan</h2>
 <table><tbody>
 ${baris("Total setoran modal investor", formatRupiah(penutupan.total_modal))}
+${baris("Setoran tunai Anda", formatRupiah(data.posisi.setoran_sendiri))}
+${baris("Aset kontribusi atas nama Anda", formatRupiah(data.posisi.aset_kontribusi_sendiri ?? 0))}
+${baris("Total modal diakui untuk porsi", formatRupiah(data.posisi.modal_diakui_sendiri ?? data.posisi.setoran_sendiri))}
 ${baris("Total pembelian (pupuk/obat/dll)", formatRupiah(penutupan.total_beli))}
 ${baris("Total pengeluaran operasional", formatRupiah(penutupan.total_keluar))}
 ${baris(`Total panen (${penutupan.total_kg} kg)`, formatRupiah(penutupan.total_omzet))}
@@ -372,7 +380,7 @@ ${baris("Sisa modal akhir", formatRupiah(penutupan.sisa_modal_akhir))}
 ${baris("Akumulasi laba periode", formatRupiah(penutupan.total_laba_periode))}
 ${baris("Laba bersih akhir", formatRupiah(penutupan.laba_bersih))}
 </tbody></table>
-<h2>Pembagian Hasil (MoU: investor 40% · pengelola 60%)</h2>
+<h2>Pembagian Hasil (MoU: kelompok pemilik modal 40% · pengelola 60%)</h2>
 <table><tbody>
 ${baris("Bagian investor / pemilik modal (40%)", formatRupiah(penutupan.hak_investor_total))}
 ${baris("Bagian pengelola (60%)", formatRupiah(penutupan.hak_pengelola_total))}
@@ -382,6 +390,8 @@ ${baris("Bagian laba yang sudah dibagikan ke investor ini", formatRupiah(penutup
 </tbody></table>
 <h2>Setoran Modal Investor Ini</h2>
 <table><thead><tr><th>Tahap / Tanggal</th><th>Jumlah</th></tr></thead><tbody>${setoranRows || "<tr><td colspan='2'>Belum ada setoran</td></tr>"}</tbody></table>
+<h2>Aset Kontribusi atas Nama Investor Ini</h2>
+<table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Nilai</th><th>Bukti</th></tr></thead><tbody>${(data.posisi.kontribusi_non_tunai_sendiri ?? []).map((a) => `<tr><td>${a.tanggal}</td><td>${a.kategori} · ${a.uraian}</td><td style="text-align:right">${formatRupiah(a.nilai)}</td><td>${a.bukti_ref ?? "-"}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada aset non-tunai</td></tr>"}</tbody></table>
 <p class="note">Dokumen ini digenerate otomatis dari data siklus. ${ditutup ? "Angka bersifat final sesuai siklus yang sudah ditutup." : "Status siklus masih berjalan — angka adalah proyeksi dan dapat berubah."}</p>
 <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div><div class="ttd-box">Investor,<div class="ttd-space"></div>( ${data.investor.nama} )</div></div>
 </body></html>`;
@@ -501,14 +511,24 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           </Text>
         </View>
         <Text style={styles.muted}>
-          💰 Setoran Anda: {formatRupiah(data.posisi.setoran_sendiri)}
+          💰 Tunai disetor: {formatRupiah(data.posisi.setoran_sendiri)}
         </Text>
+        {(data.posisi.aset_kontribusi_sendiri ?? 0) > 0 ? <Text style={styles.muted}>
+          🧱 Aset kontribusi atas nama Anda: {formatRupiah(data.posisi.aset_kontribusi_sendiri ?? 0)} · modal diakui {formatRupiah(data.posisi.modal_diakui_sendiri ?? data.posisi.setoran_sendiri)}
+        </Text> : null}
+        {(data.posisi.kontribusi_non_tunai_sendiri ?? []).map((a, i) => <Text key={`${a.tanggal}-${i}`} style={[styles.muted, { marginLeft: 10 }]}>• {a.tanggal} · {a.uraian}: {formatRupiah(a.nilai)}</Text>)}
       </View>
 
       <View style={styles.card}>
         <Text style={styles.label}>Posisi Proyek</Text>
         <Text style={styles.muted}>
           💵 Total setoran semua investor: {formatRupiah(data.posisi.total_setoran_proyek)}
+        </Text>
+        <Text style={styles.muted}>
+          📊 Modal aktual tercatat (setoran + aset): {formatRupiah(data.posisi.total_modal_aktual ?? data.posisi.total_setoran_proyek)}
+        </Text>
+        <Text style={styles.muted}>
+          🎯 Progres target dana tunai: {((data.posisi.progres_target_tunai_bps ?? 0) / 100).toFixed(2)}%
         </Text>
         <Text style={styles.muted}>
           💳 Saldo dana pemeliharaan: {formatRupiah(data.posisi.saldo_cadangan)}
@@ -545,7 +565,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               {formatRupiah(data.posisi.estimasi_laba_anda ?? 0)}
             </Text>
             <Text style={[styles.muted, { fontSize: 12 }]}>
-              *Estimasi — perhitungan final dilakukan saat siklus ditutup sesuai MoU.
+                *Estimasi berjalan. Hak tiap rekap mengikuti pembagian periode; laporan akhir siklus merekonsiliasi seluruh hak dan pembayaran.
             </Text>
           </>
         ) : null}
@@ -598,7 +618,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           ) : null}
           <Text style={styles.muted}>
             Laba bersih: <Text style={{ fontWeight: "700" }}>{formatRupiah(data.penutupan.laba_bersih)}</Text>{" "}
-            → Investor 40%: {formatRupiah(data.penutupan.hak_investor_total)} · Pengelola 60%:{" "}
+            → Kelompok pemilik modal 40%: {formatRupiah(data.penutupan.hak_investor_total)} · Pengelola 60%:{" "}
             {formatRupiah(data.penutupan.hak_pengelola_total)}
           </Text>
           <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>

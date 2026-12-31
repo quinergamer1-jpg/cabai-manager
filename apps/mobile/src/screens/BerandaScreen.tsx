@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
+import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungBiayaPerKejadianPetik, cekDuaPetikanDiBawahBiaya } from "@cabai/core";
 import { formatHst, formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
@@ -29,6 +29,7 @@ interface RingkasanBeranda {
   targetKg: number | null;
   targetOmzet: number | null;
   proyeksi: (ProyeksiBerjalan & { roiPersen: number }) | null;
+  peringatanBiayaPetikan: ReturnType<typeof cekDuaPetikanDiBawahBiaya> | null;
 }
 
 export default function BerandaScreen({
@@ -83,7 +84,7 @@ export default function BerandaScreen({
         return;
       }
 
-      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }, { data: appList }, { data: jadSiklus }] =
+      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }, { data: appList }, { data: jadSiklus }, { data: expenseRows }, { data: buyRows }, { data: absRows }, { data: utangRows }] =
         await Promise.all([
           supabase.from("investor").select("id").eq("siklus_id", s.id).is("deleted_at", null),
           supabase
@@ -98,22 +99,26 @@ export default function BerandaScreen({
             .eq("siklus_id", s.id),
           supabase
             .from("petikan")
-            .select("tanggal, kg, omzet")
+            .select("id, tanggal, kg, omzet, created_at")
             .eq("siklus_id", s.id)
             .order("tanggal", { ascending: false })
-            .limit(7),
+            .limit(3000),
           supabase.from("petak").select("id").eq("siklus_id", s.id),
           supabase
             .from("aplikasi")
-            .select("jenis, tanggal")
+            .select("jenis, tanggal, produk_id, jumlah_habis, created_at")
             .eq("siklus_id", s.id)
             .order("tanggal", { ascending: false })
-            .limit(30),
+            .limit(2000),
           supabase
             .from("siklus")
             .select("jadwal_kocor_hari, jadwal_pupuk_susulan_hari, jadwal_semprot_nutrisi_hari, jadwal_semprot_darurat_hari, jadwal_penyiraman_hari")
             .eq("id", s.id)
             .limit(1),
+          supabase.from("pengeluaran").select("id, tanggal, total, petikan_id").eq("siklus_id", s.id).limit(3000),
+          supabase.from("pembelian").select("produk_id, tanggal, jumlah, total").eq("siklus_id", s.id).limit(3000),
+          supabase.from("absensi").select("id, tanggal, upah, terbayar, status_bayar, petikan_id").eq("siklus_id", s.id).eq("status_bayar", "belum").limit(3000),
+          supabase.from("utang").select("id, tanggal, jumlah, terbayar, referensi_tabel, referensi_id, jenis").eq("siklus_id", s.id).is("deleted_at", null).limit(3000),
         ]);
 
       let terkumpul = 0;
@@ -132,6 +137,7 @@ export default function BerandaScreen({
       );
 
       const grafikPetikan = (petList ?? [])
+        .slice(0, 7)
         .map((p) => ({
           tanggal: p.tanggal,
           kg: Number(p.kg),
@@ -208,6 +214,25 @@ export default function BerandaScreen({
         targetOmzet: s.target_omzet != null ? Number(s.target_omzet) : null,
         proyeksi: proj
           ? { ...proj, roiPersen: modalProyek > 0 ? Math.round((proj.labaEstimasi / modalProyek) * 1000) / 10 : 0 }
+          : null,
+        peringatanBiayaPetikan: (petList ?? []).length >= 2
+          ? cekDuaPetikanDiBawahBiaya(hitungBiayaPerKejadianPetik({
+              petikan: (petList ?? []).map((p: any) => ({ id: p.id, tanggal: p.tanggal,
+                omzet: Number(p.omzet ?? 0), biayaPanen: 0, biayaPerawatanTerpakai: 0, created_at: p.created_at })),
+              pengeluaran: (expenseRows ?? []).map((r: any) => ({ id: r.id, tanggal: r.tanggal,
+                total: Number(r.total ?? 0), petikan_id: r.petikan_id })),
+              upahBelum: [
+                ...(absRows ?? []).filter((r: any) => r.petikan_id).map((r: any) => ({ id: r.id, tanggal: r.tanggal,
+                  total: Math.max(0, Number(r.upah ?? 0) - Number(r.terbayar ?? 0)), petikan_id: r.petikan_id })),
+                ...(utangRows ?? []).filter((r: any) => r.jenis !== "pembelian").map((r: any) => ({ id: r.id,
+                  tanggal: r.tanggal, total: Math.max(0, Number(r.jumlah ?? 0)),
+                  petikan_id: r.referensi_tabel === "petikan" ? r.referensi_id : null })),
+              ],
+              pembelian: (buyRows ?? []).map((r: any) => ({ produk_id: r.produk_id, tanggal: r.tanggal,
+                jumlah: Number(r.jumlah ?? 0), total: Number(r.total ?? 0) })),
+              aplikasi: (appList ?? []).map((r: any) => ({ produk_id: r.produk_id, tanggal: r.tanggal,
+                jumlah_habis: Number(r.jumlah_habis ?? 0), created_at: r.created_at })),
+            }))
           : null,
       });
     } finally {
@@ -345,6 +370,19 @@ export default function BerandaScreen({
             Estimasi laba {formatRupiah(data.proyeksi.labaEstimasi)} · ROI {data.proyeksi.roiPersen}%
           </Text>
         </TouchableOpacity>
+      ) : null}
+      {data.peringatanBiayaPetikan ? (
+        <View style={[styles.card,
+          data.peringatanBiayaPetikan.status === "perlu_keputusan" ? styles.cardError :
+            data.peringatanBiayaPetikan.status === "pantau" ? styles.cardWarning : null,
+        ]}>
+          <Text style={[styles.label, { fontWeight: "700" }]}>Kondisi hasil dan biaya petikan</Text>
+          <Text style={styles.muted}>{data.peringatanBiayaPetikan.pesan}</Text>
+          <Text style={styles.muted}>
+            Dua petikan terakhir: omzet {formatRupiah(data.peringatanBiayaPetikan.totalOmzet)} · biaya tercatat/estimasi {formatRupiah(data.peringatanBiayaPetikan.totalBiaya)}
+          </Text>
+          <Text style={styles.muted}>Biaya produk terpakai memakai estimasi FIFO; stok tanpa harga dapat membuat hasil belum lengkap.</Text>
+        </View>
       ) : null}
       <TouchableOpacity
         style={[styles.card, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}

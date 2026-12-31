@@ -24,7 +24,14 @@ Menghitung pengembalian modal per periode dan bagi hasil, sesuai MoU Pasal 6.
 - Kunci periode: setelah dikunci, perubahan ditolak.
 
 ## Aturan tambahan
-- Laba periode tidak dibagi sebelum siklus ditutup.
+- Hak pengembalian modal dan hak laba dicatat saat rekap periode, tetapi tidak otomatis berarti uang sudah dibayar.
+- Pengelola dapat membayar hak modal dan laba setiap rekap sekitar 14 hari atau setelah panen, sesuai ketersediaan kas dan keputusan pengelola (MoU 6 ayat 10–12).
+- Laba hanya boleh dibayar setelah seluruh modal yang diakui kembali 100% dan kewajiban usaha yang jatuh tempo diselesaikan.
+- Urutan uang: biaya panen/distribusi → kewajiban jatuh tempo (upah, utang, talangan) → cadangan → pengembalian modal → laba bersih.
+- Bagian laba bersih: 40% untuk kelompok pemilik modal sesuai kontribusi aktual (setoran tunai + aset non-tunai yang disetujui atas nama pihak), 60% hak laba Pengelola.
+- Kontribusi aset Pengelola tetap dicatat sebagai bobot aset di kelompok 40%; aset yang disepakati sebagai kontribusi investor ditambahkan ke bobot investor tersebut dan tidak dibuat sebagai hak aset Pengelola.
+- Setiap pembayaran nyata wajib membuat mutasi keluar pada akun/cadangan sumbernya. Hak periode saja tidak boleh mengurangi saldo atau dianggap sebagai kuitansi.
+- Pembayaran setiap penerima dicatat terpisah; laporan periode menampilkan hak, sudah dibayar, sisa hak, akun sumber, dan bukti/kuitansi.
 - Setiap periode mencatat sisa modal per pihak (MoU 6 ayat 6).
 - Porsi yang dipakai adalah porsi aktif pada tanggal rekap.
 
@@ -33,3 +40,4 @@ Menghitung pengembalian modal per periode dan bagi hasil, sesuai MoU Pasal 6.
 - [ ] Laba tidak muncul sebelum sisa modal = 0.
 - [ ] Penundaan mewajibkan alasan dan bukti.
 - [ ] Periode terkunci tidak bisa diubah.
+- [ ] Pembayaran investor, aset non-tunai pengelola, dan bagian pengelola 60% memiliki hak, pembayaran riil, saldo sumber, dan kuitansi/laporan yang tidak tercampur.

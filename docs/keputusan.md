@@ -5,7 +5,7 @@ Format: tanggal · topik · keputusan · rujukan.
 | No | Topik | Keputusan | Rujukan |
 |---|---|---|---|
 | 1 | Periode | Satu rekap = satu periode, sekitar 14 hari atau saat kas surplus | MoU 6 ayat 1 |
-| 2 | Dasar porsi | Sementara dari kebutuhan modal sebelum 7 Feb 2027, final dari uang diterima sesudahnya | MoU 15 ayat 3 |
+| 2 | Dasar porsi | Kontribusi pihak ÷ modal aktual tercatat (setoran tunai + aset non-tunai yang diakui). Sebelum tanggal batas ditandai sementara karena bisa berubah; progres target pendanaan terpisah. | MoU 4 ayat 4, MoU 15 ayat 3; keputusan pengelola |
 | 3 | Sisa pupuk, obat, dan aset | Estimasi nilai disusutkan 20% (dihitung 80%), atau dijual ke Pengelola dengan harga negosiasi (boleh dipotong lagi). Nilai masuk kas akhir → menutup modal dulu → sisa dibagi 60/40. Atau dipakai siklus berikutnya bila disepakati tertulis. | Kesepakatan baru — revisi MoU/proposal |
 | 4 | Talangan | Wajib persetujuan tertulis investor | MoU 14 ayat 1 |
 | 5 | Penghentian panen | Peringatan otomatis, keputusan di pengelola | MoU 8 |
@@ -26,10 +26,11 @@ Format: tanggal · topik · keputusan · rujukan.
 | 20 | Dana pemeliharaan saat cadangan dipakai | Diisi lagi sampai batas, sesuai pemakaian | Keputusan pengelola |
 | 21 | Status dana di bawah 75% (MoU 4 ayat 1b) | Aplikasi hanya menampilkan status. Keputusan manual dengan bukti tertulis. Jalur 75% (MoU 4 ayat 1a) otomatis. | Keputusan pengelola |
 | 22 | Tanggal selesai siklus | Estimasi saja, tidak dikunci. Bisa diubah dengan alasan (misalnya cuaca). Tanggal tanam dan panen aktual dicatat. | Proposal Bab 5 |
-| 23 | Hak vs pembayaran investor | `periode_bagian.pembayaran`/`bagian_laba` = HAK per periode. Pembayaran RIEL dicatat di `pembayaran_investor` (modal/laba, sumber kas/cadangan) dan memicu kuitansi otomatis. Setelah tutup siklus, pembayaran lewat `penutupan_porsi.*_terbayar`. | Keputusan pengelola |
-| 24 | Laba berjalan | Laba boleh dibayar berkala selama siklus (tidak harus menunggu tutup), asalkan modal sudah kembali 100% dan porsi investor dihitung dari setoran. MoU belum disepakati — perlu diselaraskan saat MoU direvisi. | Keputusan pengelola |
-| 25 | Sumber pembayaran investor | Kas/rekening (akun_dana + kas_keluar) atau cadangan (cadangan_mutasi keluar). Keduanya wajib mencatat mutasi agar saldo sinkron. | Keputusan pengelola |
+| 23 | Hak vs pembayaran nyata | `periode_bagian.pembayaran`/`bagian_laba` adalah HAK per periode. Pembayaran nyata dicatat terpisah; investor memakai `pembayaran_investor` dan kuitansi otomatis. Porsi aset non-tunai pengelola dan bagian 60% pengelola punya ledger pembayaran tersendiri. Penutupan merekonsiliasi pembayaran sebelum dan sesudah tutup. | MoU 6 ayat 10–17; keputusan pengelola |
+| 24 | Waktu pembayaran laba | Pengelola memilih membayar pada rekap sekitar 14 hari atau setelah panen, dari kas yang tersedia. Laba hanya dibayar setelah seluruh modal yang diakui kembali 100% dan kewajiban jatuh tempo diselesaikan. | MoU 6 ayat 11–13; keputusan pengelola |
+| 25 | Sumber pembayaran | Kas/rekening dari akun terpilih atau dana pemeliharaan yang ditempatkan pada akun terpilih. Setiap pembayaran membuat mutasi keluar pada sumber tersebut dan bukti penerima. | MoU 6 ayat 14, 17; keputusan pengelola |
 | 26 | Ambang status dana | Default 75% untuk siklus baru; dapat dikoreksi per siklus berdasarkan kesepakatan tertulis kerja sama terkait. Disimpan dalam basis 10.000. | Keputusan pengelola |
 | 27 | Jadwal pengingat panen | Interval bawaan 5 hari, dapat diatur per siklus. Dihitung dari petikan terakhir; tidak ada pengingat sebelum petikan pertama. Badge di Catat muncul saat interval tercapai dan menunjukkan hari keterlambatan. | Keputusan pengelola, 26 Des 2026 |
 | 28 | Dana antarsiklus | Dana satu siklus tidak boleh digunakan otomatis untuk siklus lain. Talangan wajib mengikuti persetujuan tertulis sesuai MoU 14. | Pilihan 1 dari pengelola |
 | 29 | Cadangan setelah alokasi modal | Pengaturan per siklus. Bawaan nominal maksimal Rp1.000.000 per periode, tetap dibatasi ruang saldo. Dapat memilih persentase yang sama dengan sebelum alokasi modal. | Keputusan pengelola |
+| 30 | Pemilik aset non-tunai | Tiap rincian aset dapat dicatat atas nama Pengelola atau investor sesuai persetujuan tertulis dan nilai yang disepakati. Aset atas nama investor menambah kontribusi investor pada kelompok 40%; aset tidak dihitung kembali sebagai aset Pengelola. | Keputusan pengelola |

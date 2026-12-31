@@ -10,7 +10,7 @@ export interface InputModalPorsi {
   kebutuhanModal: number;
   asetNilai: number;
   totalSetoranDiterima: number;
-  setoranPihak: number;
+  kontribusiDiakuiPihak: number;
   /** Tanggal evaluasi format YYYY-MM-DD */
   tanggal: string;
   /** Default: 2027-02-07 (MoU Pasal 4 ayat 1 & Pasal 15 ayat 3) */
@@ -65,6 +65,10 @@ export interface BarisPeriode {
 export interface InputSimulasiSiklus {
   kebutuhanModal: number;
   asetNilai: number;
+  /** Setoran tunai total yang benar-benar diterima; default target tunai tercapai penuh. */
+  totalSetoranDiterima?: number;
+  /** Kontribusi aset non-tunai milik pihak yang sedang disimulasikan. */
+  asetPihak?: number;
   pctCadanganBps: number;
   batasCadangan: number;
   setoranInvestor: number;

@@ -15,15 +15,15 @@ import {
   DEFAULT_PEMBAGIAN_PENGELOLA_BPS,
   hitungAlokasiStokAkhir,
   hitungNilaiStokAkhir,
-  hitungKeluarCadangan,
   hitungSisaHakModal,
   hitungAlokasiLaba,
   bagiRupiahProporsional,
+  hitungPorsiPihak,
 } from "@cabai/core";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { cetakLaporanTutupSiklus } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, getPenggunaId, makeUuid } from "../lib/utils";
+import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 import { TtdMultiModal, renderBlokTtdHtml } from "../components/TtdMultiModal";
 import { muatLokasiCadangan } from "../lib/cadangan";
 
@@ -41,16 +41,18 @@ interface RingkasanTutup {
   totalKeluar: number;
   totalOmzet: number;
   asetNilai: number;
+  asetPengelola: number;
   batasStatusDana: string;
   totalModalKembaliPeriode: number;
   rincianBeli: Array<{ tanggal: string; supplier: string | null; total: number }>;
   rincianKeluar: Array<{ tanggal: string; kategori: string; barang_jasa: string; total: number }>;
   rincianPetik: Array<{ tanggal: string; kg: number; omzet: number }>;
   rincianSetoran: Array<{ tanggal: string; investor: string; jumlah: number }>;
+  rincianAsetKontribusi: Array<{ tanggal: string; pemilik: string; uraian: string; jumlah: number }>;
   rincianUpah: Array<{ nama: string; upah: number; terbayar: number; sisa: number }>;
   piutangList: Array<{ pembeli: string; jumlah: number; jatuh_tempo: string | null }>;
   talanganList: Array<{ pemberi: string; jumlah: number; tujuan: string }>;
-  investorList: Array<{ id: string; nama: string; setoran: number }>;
+  investorList: Array<{ id: string; nama: string; setoran: number; asetKontribusi: number; kontribusiDiakui: number }>;
 }
 
 export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
@@ -63,10 +65,10 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
   const [keputusanPiutang, setKeputusanPiutang] = useState<"selesaikan" | "tetap_piutang">("selesaikan");
   const [keputusanUpah, setKeputusanUpah] = useState<"bayar_kas" | "tetap_utang">("bayar_kas");
   const [keputusanTalangan, setKeputusanTalangan] = useState<"lunasi" | "tetap_utang">("lunasi");
-  const [modePembagian, setModePembagian] = useState<"tiap_panen" | "akhir_siklus">("akhir_siklus");
   const [ttdInvestor, setTtdInvestor] = useState<null | {
     nama: string;
     setoran: number;
+    asetKontribusi: number;
     porsiPct: number;
     hakLaba: number;
   }>(null);
@@ -100,7 +102,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         return;
       }
 
-      const [{ data: piu }, { data: pekerjas }, { data: cad }, { data: per }, { data: beli }, { data: keluar }, { data: petik }, { data: setoran }, { data: inv }, { data: tal }] = await Promise.all([
+      const [{ data: piu }, { data: pekerjas }, { data: cad }, { data: per }, { data: beli }, { data: keluar }, { data: petik }, { data: setoran }, { data: inv }, { data: tal }, { data: kontribusi }] = await Promise.all([
         supabase
           .from("penjualan_piutang")
           .select("pembeli, jumlah, jatuh_tempo, petikan!inner(siklus_id)")
@@ -128,6 +130,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           .select("pemberi, jumlah, tujuan")
           .eq("siklus_id", s.id)
           .eq("status", "belum_lunas"),
+        supabase.from("kontribusi_non_tunai").select("tanggal,investor_id,uraian,nilai").eq("siklus_id", s.id).order("tanggal"),
       ]);
 
       let absBelum = 0;
@@ -142,6 +145,12 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       }
 
       const invNama = new Map((inv ?? []).map((i) => [i.id, i.nama]));
+      const asetPerInvestor = new Map<string, number>();
+      let asetPengelola = 0;
+      for (const c of kontribusi ?? []) {
+        if (c.investor_id) asetPerInvestor.set(c.investor_id, (asetPerInvestor.get(c.investor_id) ?? 0) + Number(c.nilai));
+        else asetPengelola += Number(c.nilai);
+      }
       const upahPerPekerja = new Map<string, { upah: number; terbayar: number }>();
       for (const a of absRows) {
         const cur = upahPerPekerja.get(a.pekerja_id) ?? { upah: 0, terbayar: 0 };
@@ -173,6 +182,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         totalKeluar: (keluar ?? []).reduce((a, r) => a + Number(r.total), 0),
         totalOmzet: (petik ?? []).reduce((a, r) => a + Number(r.omzet ?? 0), 0),
         asetNilai: Number(s.aset_nilai ?? 0),
+        asetPengelola,
         batasStatusDana: s.batas_status_dana,
         totalModalKembaliPeriode,
         rincianBeli: (beli ?? []).map((b) => ({ tanggal: b.tanggal, supplier: b.supplier, total: Number(b.total) })),
@@ -182,6 +192,12 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           tanggal: st.tanggal,
           investor: invNama.get(st.investor_id) ?? "Investor",
           jumlah: Number(st.jumlah),
+        })),
+        rincianAsetKontribusi: (kontribusi ?? []).map((c) => ({
+          tanggal: c.tanggal,
+          pemilik: c.investor_id ? invNama.get(c.investor_id) ?? "Investor" : "Pengelola",
+          uraian: c.uraian,
+          jumlah: Number(c.nilai),
         })),
         rincianUpah,
         piutangList: (piu ?? []).map((p) => ({
@@ -200,6 +216,10 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           setoran: (setoran ?? [])
             .filter((st) => st.investor_id === i.id)
             .reduce((a, st) => a + Number(st.jumlah), 0),
+          asetKontribusi: asetPerInvestor.get(i.id) ?? 0,
+          kontribusiDiakui: (setoran ?? [])
+            .filter((st) => st.investor_id === i.id)
+            .reduce((a, st) => a + Number(st.jumlah), 0) + (asetPerInvestor.get(i.id) ?? 0),
         })),
       });
     } catch (e) {
@@ -250,16 +270,8 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       const totalSetoran = data.investorList.reduce((a, i) => a + i.setoran, 0);
       const totalKg = data.rincianPetik.reduce((a, p) => a + p.kg, 0);
 
-      // Bersihkan penutupan lama bila ada (retry setelah gagal di tengah)
-      await supabase.from("penutupan").delete().eq("siklus_id", data.siklusId);
-
-      // Simpan rekap penutupan DULU — kalau gagal (mis. migrasi belum jalan),
-      // siklus belum dikunci sehingga bisa diulang.
-      const { data: pen, error: errPen } = await supabase
-        .from("penutupan")
-        .insert({
+      const penutupanPayload = {
           siklus_id: data.siklusId,
-          oleh: penggunaId,
           total_modal: totalSetoran,
           total_beli: data.totalBeli,
           total_keluar: data.totalKeluar,
@@ -282,32 +294,21 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           keputusan_piutang: keputusanPiutang,
           keputusan_upah: keputusanUpah,
           keputusan_talangan: keputusanTalangan,
-        })
-        .select("id")
-        .single();
-      if (errPen) throw errPen;
+          stok_harga_jual: keputusanStok === "jual_pengelola" && hargaJual > 0 ? hargaJual : null,
+      };
 
       // Porsi per investor (sama dengan logika link investor)
       const hariIni = new Date().toISOString().slice(0, 10);
-      const sementara = hariIni < data.batasStatusDana;
-      const modalDasar = sementara
-        ? data.kebutuhanModal
-        : data.asetNilai + totalSetoran;
       const modalKembaliTotal =
         data.totalModalKembaliPeriode + cadanganUntukModal + alokasiStok.untukModal;
-      const bobotAktual = [data.asetNilai, ...data.investorList.map(i => i.setoran)];
+      const bobotAktual = [data.asetPengelola, ...data.investorList.map(i => i.kontribusiDiakui)];
       const alokasiLaba = hitungAlokasiLaba(labaBersih, bobotAktual);
       const alokasiModal = bagiRupiahProporsional(modalKembaliTotal, bobotAktual);
-      if (data.asetNilai > 0) {
-        const { error: errAset } = await supabase.from("penutupan_aset_pengelola").insert({
-          penutupan_id: pen!.id,
-          siklus_id: data.siklusId,
-          modal_non_tunai: data.asetNilai,
+      const asetPayload = data.asetPengelola > 0 ? {
+          modal_non_tunai: data.asetPengelola,
           hak_modal: alokasiModal[0] ?? 0,
           bagian_laba: alokasiLaba.pemilik[0] ?? 0,
-        });
-        if (errAset) throw errAset;
-      }
+      } : null;
       const invIds = data.investorList.map((i) => i.id);
       // "Sudah diterima" = pembayaran RIEL (pembayaran_investor), bukan hak periode_bagian
       const { data: pbagi } = invIds.length
@@ -319,19 +320,23 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
         : { data: [] };
       const porsiRows = data.investorList.map((inv, indeks) => {
         const setoran = inv.setoran;
-        const porsiBps =
-          modalDasar > 0 ? Math.round((setoran * 10000) / modalDasar) : 0;
+        const kontribusiNonTunai = inv.asetKontribusi;
+        const porsiBps = hitungPorsiPihak({
+          kebutuhanModal: data.kebutuhanModal,
+          asetNilai: data.asetNilai,
+          totalSetoranDiterima: totalSetoran,
+          kontribusiDiakuiPihak: inv.kontribusiDiakui,
+          tanggal: hariIni,
+          tanggalBatasSetoran: data.batasStatusDana,
+        }).porsiBps;
         const labaPorsi = alokasiLaba.pemilik[indeks + 1];
-        // Penyebut sama dengan rekap (modalAktual = aset + total setoran) agar
-        // porsi aset tidak ikut terbagi ke investor.
-        const modalDenom = Number(data.asetNilai ?? 0) + totalSetoran;
         const modalPorsi = alokasiModal[indeks + 1];
         const sudah = (pbagi ?? []).filter((r) => r.investor_id === inv.id);
         return {
-          penutupan_id: pen!.id,
           investor_id: inv.id,
           investor_nama: inv.nama,
           setoran,
+          kontribusi_non_tunai: kontribusiNonTunai,
           porsi_bps: porsiBps,
           hak_anda: modalPorsi + labaPorsi,
           hak_modal: modalPorsi,
@@ -344,69 +349,22 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
             .reduce((a, r) => a + Number(r.jumlah ?? 0), 0),
         };
       });
-      if (porsiRows.length > 0) {
-        const { error: errPorsi } = await supabase.from("penutupan_porsi").insert(porsiRows);
-        if (errPorsi) throw errPorsi;
-      }
-
       // Cadangan resmi ditutup: seluruh saldo keluar dan dialokasikan ke modal & laba.
-      // Idempotent — lewati bila mutasi penutupan sudah pernah tercatat.
-      if (data.saldoCadangan > 0) {
-        const { data: mutCad } = await supabase
-          .from("cadangan_mutasi")
-          .select("id")
-          .eq("siklus_id", data.siklusId)
-          .like("keterangan", "Penutupan siklus%");
-        if (!(mutCad ?? []).length) {
-          let sisa = data.saldoCadangan;
-          const baris = Object.entries(ringkasan.perAkun).filter(([, n]) => n > 0).map(([akunId, jumlah]) => {
-            sisa = hitungKeluarCadangan(jumlah, sisa).saldoSesudah;
-            return {
-              id: makeUuid(), siklus_id: data.siklusId, akun_id: akunId,
-              tanggal: new Date().toISOString().slice(0, 10), jenis: "keluar",
-              jumlah, saldo_sesudah: sisa,
-              keterangan: "Penutupan siklus — cadangan dialokasikan ke modal & laba",
-              created_by: penggunaId,
-            };
-          });
-          const { error: errCad } = await supabase.from("cadangan_mutasi").insert(baris);
-          if (errCad) throw errCad;
-        }
-      }
-
-      const { error } = await supabase
-        .from("siklus")
-        .update({
-          status: "ditutup",
-          ditutup_at: new Date().toISOString(),
-          ditutup_oleh: penggunaId,
-          stok_akhir_keputusan: keputusanStok,
-          stok_akhir_estimasi: estimasiStok > 0 ? estimasiStok : null,
-          stok_akhir_nilai: nilaiStok > 0 ? nilaiStok : null,
-          stok_akhir_harga_jual:
-            keputusanStok === "jual_pengelola" && hargaJual > 0 ? hargaJual : null,
-        })
-        .eq("id", data.siklusId);
+      const barisCadangan = Object.entries(ringkasan.perAkun).filter(([, n]) => n > 0).map(([akunId, jumlah]) => ({
+        id: makeUuid(), siklus_id: data.siklusId, akun_id: akunId,
+        tanggal: new Date().toISOString().slice(0, 10), jumlah,
+        // Mutasi dicatat per akun, jadi saldo akhir setiap akun menjadi nol.
+        saldo_sesudah: 0,
+      }));
+      const { error } = await supabase.rpc("tutup_siklus_terpadu", {
+        p_siklus: data.siklusId,
+        p_penutupan: penutupanPayload,
+        p_porsi: porsiRows,
+        p_aset: asetPayload,
+        p_cadangan: barisCadangan,
+        p_pengguna: penggunaId,
+      });
       if (error) throw error;
-      try {
-        await supabase.from("audit_log").insert({
-          tabel: "siklus",
-          record_id: data.siklusId,
-          aksi: "tutup",
-          sesudah: {
-            stok_keputusan: keputusanStok,
-            stok_estimasi: estimasiStok,
-            stok_nilai: nilaiStok,
-            stok_harga_jual: hargaJual,
-            piutang_keputusan: keputusanPiutang,
-            upah_keputusan: keputusanUpah,
-            talangan_keputusan: keputusanTalangan,
-          },
-          oleh: penggunaId,
-        });
-      } catch {
-        // Audit tidak boleh menggagalkan penutupan.
-      }
       Alert.alert("Berhasil", "Siklus telah ditutup dan dikunci.");
       onBack();
     } catch (e) {
@@ -492,6 +450,10 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
     (labaBersih * DEFAULT_PEMBAGIAN_PENGELOLA_BPS) / BASIS_PERSEN,
   );
   const bagianPemilik40 = Math.round((labaBersih * DEFAULT_PEMBAGIAN_PEMILIK_BPS) / BASIS_PERSEN);
+  const alokasiLabaPihak = hitungAlokasiLaba(
+    labaBersih,
+    [data.asetPengelola, ...data.investorList.map((i) => i.kontribusiDiakui)],
+  );
 
   return (
     <View style={styles.stack}>
@@ -723,45 +685,31 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           <Text style={styles.value}>5. Laba Bersih & Pembagian (MoU 6 ayat 4)</Text>
           <Text style={styles.muted}>
             Laba bersih hanya ada bila modal sudah kembali penuh. Sesuai MoU: 40% untuk
-            investor/pemilik modal, 60% untuk Pengelola.
+            kelompok pemilik modal (setoran tunai dan aset yang diakui), 60% untuk Pengelola.
           </Text>
           <Text style={styles.muted}>Laba bersih dibagi: {formatRupiah(labaBersih)}</Text>
-          <Text style={styles.muted}>Bagian Investor (40%): {formatRupiah(bagianPemilik40)}</Text>
+          <Text style={styles.muted}>Kelompok pemilik modal (40%): {formatRupiah(bagianPemilik40)}</Text>
           <Text style={styles.muted}>Bagian Pengelola (60%): {formatRupiah(bagianPengelola60)}</Text>
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
-            {(
-              [
-                { key: "akhir_siklus", label: "Akumulasi Akhir Siklus" },
-                { key: "tiap_panen", label: "Bagi Tiap Panen" },
-              ] as const
-            ).map((m) => (
-              <TouchableOpacity
-                key={m.key}
-                style={[styles.chip, modePembagian === m.key && styles.chipActive, { flex: 1, alignItems: "center" }]}
-                onPress={() => setModePembagian(m.key)}
-              >
-                <Text style={[styles.chipText, modePembagian === m.key && styles.chipTextActive]}>
-                  {m.label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          <Text style={styles.muted}>
+            Pembayaran laba berkala dicatat melalui Rekap Periode. Penutupan siklus merangkum hak dan pembayaran yang sudah terjadi.
+          </Text>
           {data.investorList.length > 0 && (
             <View style={{ marginTop: 10, gap: 6 }}>
               <Text style={styles.label}>Rincian & Kuitansi per Investor</Text>
               {data.investorList.map((inv) => {
                 const totalSetoranInv = data.investorList.reduce((a, b) => a + b.setoran, 0);
-                // Porsi sama dengan hitungPorsiPihak: sementara -> kebutuhan_modal,
-                // final -> aset + total setoran.
                 const sementara =
                   new Date().toISOString().slice(0, 10) < data.batasStatusDana;
-                const modalDasar = sementara
-                  ? data.kebutuhanModal
-                  : data.asetNilai + totalSetoranInv;
-                const porsiBps =
-                  modalDasar > 0 ? Math.round((inv.setoran * 10000) / modalDasar) : 0;
+                const porsiBps = hitungPorsiPihak({
+                  kebutuhanModal: data.kebutuhanModal,
+                  asetNilai: data.asetNilai,
+                  totalSetoranDiterima: totalSetoranInv,
+                  kontribusiDiakuiPihak: inv.kontribusiDiakui,
+                  tanggal: todayIso(),
+                  tanggalBatasSetoran: data.batasStatusDana,
+                }).porsiBps;
                 const porsiPct = porsiBps / 100;
-                const hakLaba = Math.round((bagianPemilik40 * porsiBps) / 10000);
+                const hakLaba = alokasiLabaPihak.pemilik[data.investorList.indexOf(inv) + 1] ?? 0;
                 return (
                   <View
                     key={inv.id}
@@ -777,7 +725,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
                       {inv.nama} ({porsiPct}%)
                     </Text>
                     <Text style={styles.muted}>
-                      Modal disetor: {formatRupiah(inv.setoran)} · Hak laba (40%): {formatRupiah(hakLaba)}
+                      Tunai: {formatRupiah(inv.setoran)} · Aset kontribusi: {formatRupiah(inv.asetKontribusi)} · Hak laba dari kelompok 40%: {formatRupiah(hakLaba)}
                     </Text>
                     <TouchableOpacity
                       style={[styles.cancelBtn, { marginTop: 6, minHeight: 36 }]}
@@ -785,6 +733,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
                         setTtdInvestor({
                           nama: inv.nama,
                           setoran: inv.setoran,
+                          asetKontribusi: inv.asetKontribusi,
                           porsiPct,
                           hakLaba,
                         })
@@ -819,6 +768,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
                 rincianKeluar: data.rincianKeluar,
                 rincianPetik: data.rincianPetik,
                 rincianSetoran: data.rincianSetoran,
+                rincianAsetKontribusi: data.rincianAsetKontribusi,
                 rincianUpah: data.rincianUpah,
                 recordId: data.siklusId,
               })
@@ -933,9 +883,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
             ? [
                 `Siklus: ${data.siklusNama}`,
                 `Investor: ${ttdInvestor.nama} (${ttdInvestor.porsiPct}%)`,
-                `Modal Disetor: ${formatRupiah(ttdInvestor.setoran)}`,
+                `Setoran tunai: ${formatRupiah(ttdInvestor.setoran)}`,
+                `Aset kontribusi investor: ${formatRupiah(ttdInvestor.asetKontribusi)}`,
                 `Hak Laba (40%): ${formatRupiah(ttdInvestor.hakLaba)}`,
-                `Mode Pembagian: ${modePembagian === "tiap_panen" ? "Bagi Tiap Panen" : "Akumulasi Akhir Siklus"}`,
               ]
             : []
         }
@@ -953,9 +903,9 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
                   `<h2>KUITANSI PENGEMBALIAN MODAL & BAGI HASIL</h2>` +
                   `<p><b>Siklus:</b> ${data.siklusNama}</p>` +
                   `<p><b>Investor:</b> ${ttdInvestor.nama} (${ttdInvestor.porsiPct}%)</p>` +
-                  `<p><b>Modal Disetor:</b> ${formatRupiah(ttdInvestor.setoran)}</p>` +
-                  `<p><b>Hak Laba Bersih (40%):</b> ${formatRupiah(ttdInvestor.hakLaba)}</p>` +
-                  `<p><b>Mode Pembagian:</b> ${modePembagian === "tiap_panen" ? "Bagi Tiap Panen" : "Akumulasi Akhir Siklus"}</p>` +
+                  `<p><b>Setoran tunai:</b> ${formatRupiah(ttdInvestor.setoran)}</p>` +
+                  `<p><b>Aset kontribusi investor:</b> ${formatRupiah(ttdInvestor.asetKontribusi)}</p>` +
+                  `<p><b>Hak laba dari kelompok pemilik modal (40%):</b> ${formatRupiah(ttdInvestor.hakLaba)}</p>` +
                   renderBlokTtdHtml(hasilTtd) +
                   `<script>window.print();</script></body></html>`,
               );

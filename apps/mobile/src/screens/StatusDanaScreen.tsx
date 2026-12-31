@@ -99,8 +99,7 @@ export default function StatusDanaScreen({
       const { data: invs } = await supabase
         .from("investor")
         .select("id")
-        .eq("siklus_id", aktif.id)
-        .is("deleted_at", null);
+        .eq("siklus_id", aktif.id);
       const ids = (invs ?? []).map((i) => i.id);
       let terkumpul = 0;
       if (ids.length > 0) {
@@ -270,6 +269,7 @@ export default function StatusDanaScreen({
           <View style={styles.col}>
             <Text style={styles.label}>Terkumpul</Text>
             <Text style={styles.value}>{formatRupiah(totalTerkumpul)}</Text>
+            <Text style={styles.muted}>{kebutuhanTunai > 0 ? `${Math.min(100, (totalTerkumpul / kebutuhanTunai) * 100).toFixed(1)}% dari kebutuhan tunai` : "Target tunai sudah terpenuhi"}</Text>
           </View>
         </View>
       </View>

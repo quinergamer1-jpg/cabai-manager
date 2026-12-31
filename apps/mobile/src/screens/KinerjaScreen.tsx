@@ -29,6 +29,8 @@ interface InvestorRow {
 interface InvestorStat {
   inv: InvestorRow;
   setoran: number;
+  asetKontribusi: number;
+  modalDiakui: number;
   porsiBps: number;
   sementara: boolean;
   hakModal: number;      // akumulasi hak pengembalian modal (periode_bagian.pembayaran)
@@ -54,6 +56,17 @@ interface PembayaranItem {
   investor_id: string;
   jenis: "modal" | "laba";
   jumlah: number;
+}
+
+interface PihakBayarTarget {
+  pihak: "pengelola" | "aset_pengelola";
+  jenis: "modal" | "laba";
+  periodeId: string;
+  periodeNomor: number;
+  nama: string;
+  hak: number;
+  terbayar: number;
+  sisa: number;
 }
 
 const LABEL_JENIS_BAYAR: Record<string, string> = { modal: "Pengembalian Modal", laba: "Bagian Laba" };
@@ -87,6 +100,9 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
   const [bayarMetode, setBayarMetode] = useState<"tunai" | "transfer">("tunai");
   const [bayarAkunId, setBayarAkunId] = useState<string | null>(null);
   const [bagianBayar, setBagianBayar] = useState<BagianAkunInput[]>([]);
+  const [pihakBayarTarget, setPihakBayarTarget] = useState<PihakBayarTarget | null>(null);
+  const [hakPihakPeriode, setHakPihakPeriode] = useState<PihakBayarTarget[]>([]);
+  const [riwayatPihakBayar, setRiwayatPihakBayar] = useState<any[]>([]);
   const [saving, setSaving] = useState(false);
   const [kuitansiBayar, setKuitansiBayar] = useState<Record<string, any>>({});
   const [pengelolaNama, setPengelolaNama] = useState("");
@@ -116,14 +132,23 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       const { data: invRows } = await supabase
         .from("investor")
         .select("id, nama, status")
-        .eq("siklus_id", sik.id)
-        .is("deleted_at", null);
+        .eq("siklus_id", sik.id);
       const invs = (invRows ?? []) as InvestorRow[];
       const invIds = invs.map((i) => i.id);
 
       const safe = async (p: PromiseLike<{ data: any[] | null; error: any }>) => {
         const r = await p;
         return r.error ? [] : r.data ?? [];
+      };
+      const semuaBaris = async (buatQuery: (dari: number, sampai: number) => any) => {
+        const semua: any[] = [];
+        for (let dari = 0; ; dari += 1000) {
+          const { data, error } = await buatQuery(dari, dari + 999);
+          if (error) throw error;
+          const baris = data ?? [];
+          semua.push(...baris);
+          if (baris.length < 1000) return semua;
+        }
       };
 
       const [
@@ -139,6 +164,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
         bayarRiwayat,
         akunSaldo,
         kuitRows,
+        kontribusiRows,
       ] = await Promise.all([
         invIds.length
           ? safe(supabase.from("setoran").select("investor_id, jumlah, tanggal, tahap, cara_bayar").in("investor_id", invIds))
@@ -151,16 +177,41 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
         invIds.length
           ? safe(supabase.from("penutupan_porsi").select("investor_id, hak_modal, hak_laba, modal_kembali, bagian_laba, modal_terbayar, laba_terbayar").in("investor_id", invIds))
           : Promise.resolve([]),
-        safe(supabase.from("periode").select("nomor, sisa_modal, pengembalian_modal, laba_periode").eq("siklus_id", sik.id).order("nomor", { ascending: false })),
+        safe(supabase.from("periode").select("id, nomor, tanggal, sisa_modal, pengembalian_modal, laba_periode").eq("siklus_id", sik.id).order("nomor", { ascending: false })),
         safe(supabase.from("cadangan_mutasi").select("saldo_sesudah").eq("siklus_id", sik.id).order("created_at", { ascending: false }).limit(1)),
         safe(supabase.from("penjualan_piutang").select("jumlah, jatuh_tempo").eq("siklus_id", sik.id).eq("status", "belum")),
         safe(supabase.from("utang").select("jumlah, tanggal").eq("siklus_id", sik.id).eq("status", "belum_lunas").is("deleted_at", null)),
-        safe(supabase.from("pembayaran_investor").select("id, investor_id, jenis, jumlah, sumber, metode, tanggal, keterangan, investor:investor_id(nama)").eq("siklus_id", sik.id).is("deleted_at", null).order("tanggal", { ascending: false }).limit(30)),
+        semuaBaris((dari, sampai) => supabase.from("pembayaran_investor").select("id, investor_id, jenis, jumlah, sumber, metode, akun_id, tanggal, keterangan, investor:investor_id(nama)").eq("siklus_id", sik.id).is("deleted_at", null).order("tanggal", { ascending: false }).range(dari, sampai)),
         hitungSemuaSaldoAkun(),
         safe(supabase.from("kuitansi").select("id, referensi_id, ttd_at, ttd_pengelola_oleh, ttd_pengelola_at").eq("siklus_id", sik.id).eq("sumber", "periode").is("deleted_at", null)),
+        safe(supabase.from("kontribusi_non_tunai").select("investor_id, nilai").eq("siklus_id", sik.id)),
       ]);
 
       const penutupan = Array.isArray(penRow) ? penRow[0] : penRow;
+      const periodIds = (perRows as any[]).map((r) => r.id).filter(Boolean);
+      const [pihakRows, pembayaranPihakRows] = await Promise.all([
+        periodIds.length
+          ? safe(supabase.from("periode_bagian").select("periode_id, pihak, pembayaran, bagian_laba").in("periode_id", periodIds).in("pihak", ["pengelola", "Aset Pengelola"]))
+          : Promise.resolve([]),
+        semuaBaris((dari, sampai) => supabase.from("pembayaran_pengelola").select("id, periode_id, pihak, jenis, jumlah, sumber, metode, akun_id, tanggal").eq("siklus_id", sik.id).order("tanggal", { ascending: false }).range(dari, sampai)),
+      ]);
+      setRiwayatPihakBayar(pembayaranPihakRows as any[]);
+      const hakPihak: PihakBayarTarget[] = [];
+      for (const pr of perRows as any[]) {
+        for (const pihak of ["pengelola", "aset_pengelola"] as const) {
+          for (const jenis of (pihak === "pengelola" ? ["laba"] : ["modal", "laba"]) as ("modal" | "laba")[]) {
+            const namaDb = pihak === "pengelola" ? "pengelola" : "Aset Pengelola";
+            const hak = (pihakRows as any[]).filter((r) => r.periode_id === pr.id && r.pihak === namaDb)
+              .reduce((sum, r) => sum + Number(jenis === "modal" ? r.pembayaran ?? 0 : r.bagian_laba ?? 0), 0);
+            const terbayar = (pembayaranPihakRows as any[]).filter((r) => r.periode_id === pr.id && r.pihak === pihak && r.jenis === jenis)
+              .reduce((sum, r) => sum + Number(r.jumlah ?? 0), 0);
+            const sisa = Math.max(0, hak - terbayar);
+            if (hak > 0) hakPihak.push({ pihak, jenis, periodeId: pr.id, periodeNomor: Number(pr.nomor),
+              nama: pihak === "pengelola" ? "Pengelola (60%)" : "Aset Pengelola (kelompok 40%)", hak, terbayar, sisa });
+          }
+        }
+      }
+      setHakPihakPeriode(hakPihak);
       setPenutupanAda(!!penutupan);
       setRingkasanPenutupan(
         penutupan
@@ -176,6 +227,10 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       const perInvSetoran = new Map<string, number>();
       for (const s of setRows as any[]) {
         perInvSetoran.set(s.investor_id, (perInvSetoran.get(s.investor_id) ?? 0) + Number(s.jumlah ?? 0));
+      }
+      const perInvAset = new Map<string, number>();
+      for (const c of kontribusiRows as any[]) if (c.investor_id) {
+        perInvAset.set(c.investor_id, (perInvAset.get(c.investor_id) ?? 0) + Number(c.nilai ?? 0));
       }
       const perInvHak = new Map<string, { modal: number; laba: number }>();
       for (const r of pbRows as any[]) {
@@ -193,8 +248,12 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       const perInvPorsi = new Map<string, any>();
       for (const p of porsiRows as any[]) perInvPorsi.set(p.investor_id, p);
 
-      const sisaModal = hitungSisaHakModal(Number(sik.aset_nilai ?? 0) + totalSetoran,
-        (perRows as any[]).reduce((a, r) => a + Number(r.pengembalian_modal ?? 0), 0));
+      // Penutupan menyimpan saldo akhir yang sudah memperhitungkan cadangan
+      // dan nilai stok yang dialokasikan untuk pengembalian modal.
+      const sisaModal = penutupan
+        ? Number(penutupan.sisa_modal_akhir ?? 0)
+        : hitungSisaHakModal(Number(sik.aset_nilai ?? 0) + totalSetoran,
+            (perRows as any[]).reduce((a, r) => a + Number(r.pengembalian_modal ?? 0), 0));
       setSisaModalProyek(sisaModal);
       setTotalLabaPeriode((perRows as any[]).reduce((a, r) => a + Number(r.laba_periode ?? 0), 0));
       setSaldoCadangan(Number((cadRows as any[])?.[0]?.saldo_sesudah ?? 0));
@@ -223,11 +282,13 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       const modalSelesai = sisaModal <= 0;
       const statsBaru: InvestorStat[] = invs.map((inv) => {
         const setoran = perInvSetoran.get(inv.id) ?? 0;
+        const asetKontribusi = perInvAset.get(inv.id) ?? 0;
+        const modalDiakui = setoran + asetKontribusi;
         const porsi = hitungPorsiPihak({
           kebutuhanModal: Number(sik.kebutuhan_modal ?? 0),
           asetNilai: Number(sik.aset_nilai ?? 0),
           totalSetoranDiterima: totalSetoran,
-          setoranPihak: setoran,
+          kontribusiDiakuiPihak: modalDiakui,
           tanggal: hariIni,
           tanggalBatasSetoran: sik.batas_status_dana ?? undefined,
         });
@@ -250,7 +311,9 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
         // Penyebut sama dengan rekap: aset + total setoran (bukan setoran saja),
         // agar sisa modal yang ditampilkan proporsional benar.
         const modalDenom = Number(sik.aset_nilai ?? 0) + totalSetoran;
-        const sisaModalInv = modalDenom > 0 ? Math.round((sisaModal * setoran) / modalDenom) : 0;
+        const sisaModalInv = porsiRow
+          ? Math.max(0, Number(porsiRow.hak_modal ?? 0) - Number(porsiRow.modal_kembali ?? 0))
+          : modalDenom > 0 ? Math.round((sisaModal * modalDiakui) / modalDenom) : 0;
         const sisaKew = Math.max(0, hak.modal - bayar.modal);
         const denomModal = terimaModal + sisaModalInv;
         const progres = denomModal > 0 ? Math.min(100, Math.round((terimaModal / denomModal) * 100)) : modalSelesai ? 100 : 0;
@@ -262,6 +325,8 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
         return {
           inv,
           setoran,
+          asetKontribusi,
+          modalDiakui,
           porsiBps: porsi.porsiBps,
           sementara: porsi.sementara,
           hakModal: hak.modal,
@@ -303,6 +368,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
     : Math.round((totalLabaPeriode * 6000) / 10000);
 
   function bukaBayar(st: InvestorStat, jenis: "modal" | "laba") {
+    setPihakBayarTarget(null);
     setBagianBayar([]);
     setBayarInv(st);
     setBayarJenis(jenis);
@@ -310,11 +376,21 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
     setBayarJumlahStr(sisa > 0 ? formatInputRibuan(String(sisa)) : "");
     setBayarSumber("kas");
     setBayarMetode("tunai");
-    setBayarAkunId(
-      akunList.find((a) => a.jenis === "kas" && a.aktif !== false)?.id ??
-        akunList.find((a) => a.aktif !== false)?.id ??
-        null,
-    );
+    const akunTunai = akunList.filter((a) => a.jenis === "kas" && a.aktif !== false);
+    setBayarAkunId(akunTunai.length === 1 ? akunTunai[0].id : null);
+    setShowBayar(true);
+  }
+
+  function bukaBayarPihak(target: PihakBayarTarget) {
+    setBayarInv(null);
+    setPihakBayarTarget(target);
+    setBayarJenis(target.jenis);
+    setBayarJumlahStr(formatInputRibuan(String(target.sisa)));
+    setBayarSumber("kas");
+    setBayarMetode("tunai");
+    setBagianBayar([]);
+    const akunTunai = akunList.filter((a) => a.jenis === "kas" && a.aktif !== false);
+    setBayarAkunId(akunTunai.length === 1 ? akunTunai[0].id : null);
     setShowBayar(true);
   }
 
@@ -382,7 +458,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       .filter((r) => r.investor_id === st.inv.id)
       .map(
         (r) =>
-          `<tr><td>${r.tanggal}</td><td>${LABEL_JENIS_BAYAR[r.jenis] ?? r.jenis}${r.sumber === "cadangan" ? " (cadangan)" : ""}</td><td style="text-align:right">${formatRupiah(Number(r.jumlah))}</td></tr>`,
+          `<tr><td>${r.tanggal}</td><td>${LABEL_JENIS_BAYAR[r.jenis] ?? r.jenis}</td><td>${r.sumber === "cadangan" ? `Dana pemeliharaan · ${akunList.find((a) => a.id === r.akun_id)?.nama ?? "akun"}` : `${akunList.find((a) => a.id === r.akun_id)?.nama ?? "akun"} · ${r.metode}`}</td><td style="text-align:right">${formatRupiah(Number(r.jumlah))}</td><td>${kuitansiBayar[r.id]?.ttd_at ? "Kuitansi ditandatangani" : kuitansiBayar[r.id] ? "Kuitansi terbit" : "-"}</td></tr>`,
       )
       .join("");
     const baris = (t: string, v: string) =>
@@ -390,7 +466,9 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
     const isi = `
 <h2>Investor: <b>${st.inv.nama}</b> · Siklus: <b>${siklus?.nama ?? "-"}</b> · Porsi: <b>${formatPersenBps(st.porsiBps)}${st.sementara ? " (sementara)" : ""}</b></h2>
 <table><tbody>
-${baris("Total setoran modal", formatRupiah(st.setoran))}
+${baris("Setoran tunai", formatRupiah(st.setoran))}
+${baris("Aset kontribusi investor", formatRupiah(st.asetKontribusi))}
+${baris("Total modal diakui untuk porsi", formatRupiah(st.modalDiakui))}
 ${baris("Modal sudah diterima", formatRupiah(st.bayarModal))}
 ${baris("Estimasi sisa modal porsi Anda", formatRupiah(st.sisaModalProyek))}
 ${baris("Progres modal (estimasi)", `${st.progresModalPct}%`)}
@@ -401,7 +479,7 @@ ${baris("Sisa hak laba belum dibayar", formatRupiah(st.sisaKewajibanLaba))}
 <h2>Uang Masuk — Setoran Modal</h2>
 <table><thead><tr><th>Tanggal</th><th>Keterangan</th><th>Jumlah</th></tr></thead><tbody>${setor || "<tr><td colspan='3'>Belum ada</td></tr>"}</tbody></table>
 <h2>Uang Keluar — Pembayaran ke Investor</h2>
-<table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Jumlah</th></tr></thead><tbody>${bayar || "<tr><td colspan='3'>Belum ada</td></tr>"}</tbody></table>`;
+<table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Sumber akun</th><th>Jumlah</th><th>Kuitansi</th></tr></thead><tbody>${bayar || "<tr><td colspan='5'>Belum ada</td></tr>"}</tbody></table>`;
     cetakHtml(`Laporan Investor ${st.inv.nama}`, isi);
   }
 
@@ -409,9 +487,20 @@ ${baris("Sisa hak laba belum dibayar", formatRupiah(st.sisaKewajibanLaba))}
     const rows = stats
       .map(
         (st) =>
-          `<tr><td>${st.inv.nama}</td><td style="text-align:right">${formatPersenBps(st.porsiBps)}</td><td style="text-align:right">${formatRupiah(st.setoran)}</td><td style="text-align:right">${formatRupiah(st.bayarModal)}</td><td style="text-align:right">${formatRupiah(st.sisaModalProyek)}</td><td style="text-align:right">${formatRupiah(st.bayarLaba)}</td><td>${st.statusLabel}</td></tr>`,
+          `<tr><td>${st.inv.nama}</td><td style="text-align:right">${formatPersenBps(st.porsiBps)}</td><td style="text-align:right">${formatRupiah(st.setoran)}</td><td style="text-align:right">${formatRupiah(st.asetKontribusi)}</td><td style="text-align:right">${formatRupiah(st.bayarModal)}</td><td style="text-align:right">${formatRupiah(st.sisaModalProyek)}</td><td style="text-align:right">${formatRupiah(st.bayarLaba)}</td><td>${st.statusLabel}</td></tr>`,
       )
       .join("");
+    const pembayaranPihak = riwayatPihakBayar.map((r) => {
+      const nama = r.pihak === "pengelola" ? "Pengelola 60%" : "Aset Pengelola (kelompok 40%)";
+      const sumber = r.sumber === "cadangan" ? "Dana pemeliharaan" : `${akunList.find((a) => a.id === r.akun_id)?.nama ?? "Akun"} (${r.metode})`;
+      return `<tr><td>${r.tanggal}</td><td>${nama} · ${LABEL_JENIS_BAYAR[r.jenis] ?? r.jenis}</td><td>${sumber}</td><td style="text-align:right">${formatRupiah(Number(r.jumlah))}</td></tr>`;
+    }).join("");
+    const pembayaranInvestor = riwayatBayar.map((r) => {
+      const nama = Array.isArray(r.investor) ? r.investor[0]?.nama : r.investor?.nama;
+      const sumber = r.sumber === "cadangan" ? `Dana pemeliharaan · ${akunList.find((a) => a.id === r.akun_id)?.nama ?? "Akun"}` : `${akunList.find((a) => a.id === r.akun_id)?.nama ?? "Akun"} · ${r.metode}`;
+      const kuitansi = kuitansiBayar[r.id];
+      return `<tr><td>${r.tanggal}</td><td>${nama ?? "Investor"} · ${LABEL_JENIS_BAYAR[r.jenis] ?? r.jenis}</td><td>${sumber}</td><td style="text-align:right">${formatRupiah(Number(r.jumlah))}</td><td>${kuitansi?.ttd_at ? "Ditandatangani" : kuitansi ? "Terbit" : "-"}</td></tr>`;
+    }).join("");
     const isi = `
 <table><tbody>
 ${(function () {
@@ -423,21 +512,45 @@ ${(function () {
     b("Laba akumulasi periode", formatRupiah(totalLabaPeriode)) +
     (ringkasanPenutupan
       ? b("Laba bersih akhir siklus", formatRupiah(ringkasanPenutupan.labaBersih)) +
-        b("Hak seluruh investor (40%)", formatRupiah(ringkasanPenutupan.hakInvestorTotal)) +
+        b("Hak kelompok pemilik modal (40%)", formatRupiah(ringkasanPenutupan.hakInvestorTotal)) +
         b("Hak pengelola (60%)", formatRupiah(ringkasanPenutupan.hakPengelolaTotal))
       : "")
   );
 })()}
 </tbody></table>
 <h2>Posisi per Investor</h2>
-<table><thead><tr><th>Investor</th><th>Porsi</th><th>Setoran</th><th>Modal diterima</th><th>Sisa modal (est.)</th><th>Laba dibayar</th><th>Status</th></tr></thead><tbody>${rows || "<tr><td colspan='7'>Belum ada investor</td></tr>"}</tbody></table>`;
+<table><thead><tr><th>Investor</th><th>Porsi</th><th>Setoran tunai</th><th>Aset kontribusi</th><th>Modal diterima</th><th>Sisa modal (est.)</th><th>Laba dibayar</th><th>Status</th></tr></thead><tbody>${rows || "<tr><td colspan='8'>Belum ada investor</td></tr>"}</tbody></table>
+<h2>Pembayaran Pengelola dan Aset Pengelola</h2>
+<table><thead><tr><th>Tanggal</th><th>Penerima/jenis</th><th>Sumber</th><th>Jumlah</th></tr></thead><tbody>${pembayaranPihak || "<tr><td colspan='4'>Belum ada pembayaran pengelola</td></tr>"}</tbody></table>
+<h2>Riwayat Pembayaran Investor</h2>
+<table><thead><tr><th>Tanggal</th><th>Penerima/jenis</th><th>Sumber</th><th>Jumlah</th><th>Kuitansi</th></tr></thead><tbody>${pembayaranInvestor || "<tr><td colspan='5'>Belum ada pembayaran investor</td></tr>"}</tbody></table>`;
     cetakHtml(`Laporan Kinerja & Bagi Hasil — ${siklus?.nama ?? ""}`, isi);
   }
 
+  function cetakKuitansiPengelola(r: any) {
+    const pihak = r.pihak === "pengelola" ? "Pengelola (bagian laba 60%)" : "Pengelola (pengembalian/bagian aset kelompok 40%)";
+    const akun = akunList.find((a) => a.id === r.akun_id)?.nama ?? "-";
+    const periode = hakPihakPeriode.find((p) => p.periodeId === r.periode_id)?.periodeNomor;
+    const isi = `<table><tbody>
+      <tr><td>Penerima</td><td>${pihak}</td></tr>
+      <tr><td>Jenis</td><td>${LABEL_JENIS_BAYAR[r.jenis] ?? r.jenis}</td></tr>
+      <tr><td>Tanggal</td><td>${r.tanggal}</td></tr>
+      <tr><td>Referensi periode</td><td>${periode ? `Periode #${periode}` : "Penutupan siklus"}</td></tr>
+      <tr><td>Sumber dana</td><td>${r.sumber === "cadangan" ? "Dana pemeliharaan" : `${akun} · ${r.metode}`}</td></tr>
+      <tr><td>Jumlah</td><td><b>${formatRupiah(Number(r.jumlah))}</b></td></tr>
+      <tr><td>ID transaksi</td><td>${r.id}</td></tr>
+    </tbody></table><p>Catatan: pembayaran adalah pelaksanaan hak yang sudah direkap, bukan hak baru.</p>`;
+    cetakHtml(`Kuitansi Pembayaran ${pihak}`, isi);
+  }
+
   async function simpanBayar() {
-    if (!siklus || !bayarInv) return;
+    if (!siklus || (!bayarInv && !pihakBayarTarget)) return;
+    const inv = bayarInv;
+    const target = pihakBayarTarget;
     const jumlah = Number(bayarJumlahStr.replace(/\D/g, "") || "0");
-    const sisa = bayarJenis === "modal" ? bayarInv.sisaKewajiban : bayarInv.sisaKewajibanLaba;
+    const sisa = inv
+      ? (bayarJenis === "modal" ? inv.sisaKewajiban : inv.sisaKewajibanLaba)
+      : target?.sisa ?? 0;
     if (jumlah <= 0) {
       Alert.alert("Validasi", "Jumlah pembayaran harus lebih dari 0.");
       return;
@@ -456,17 +569,20 @@ ${(function () {
       Alert.alert("Validasi", "Pilih akun sumber dana terlebih dahulu.");
       return;
     }
-    if (bayarSumber === "cadangan" && jumlah > saldoCadangan) {
+    const bagianCadangan = bagian.filter((b) => b.sumber === "cadangan");
+    if (bagianCadangan.reduce((a, b) => a + b.jumlah, 0) > saldoCadangan) {
       Alert.alert("Validasi", `Saldo cadangan tidak cukup (${formatRupiah(saldoCadangan)}).`);
       return;
     }
-    if (bayarSumber === "cadangan" && bayarAkunId) {
+    if (bagianCadangan.length) {
       try {
         const { ringkasan } = await muatLokasiCadangan(siklus.id);
-        if (!ringkasan.lengkap || (ringkasan.perAkun[bayarAkunId] ?? 0) < jumlah
-          || (akunList.find((a) => a.id === bayarAkunId)?.saldo ?? 0) < jumlah) {
-          Alert.alert("Periksa cadangan", "Lengkapi lokasi cadangan dan pilih akun dengan saldo cadangan yang cukup.");
-          return;
+        for (const part of bagianCadangan) {
+          if (!part.akunId || !ringkasan.lengkap || (ringkasan.perAkun[part.akunId] ?? 0) < part.jumlah
+            || (akunList.find((a) => a.id === part.akunId)?.saldo ?? 0) < part.jumlah) {
+            Alert.alert("Periksa cadangan", "Lengkapi lokasi cadangan dan pilih akun dengan saldo cadangan yang cukup.");
+            return;
+          }
         }
       } catch (e) {
         Alert.alert("Gagal memeriksa lokasi", getErrMsg(e, "Muat ulang lokasi cadangan."));
@@ -474,38 +590,46 @@ ${(function () {
       }
     }
 
-    const invNama = bayarInv.inv.nama;
-    const labelJenis = LABEL_JENIS_BAYAR[bayarJenis];
-    const ket = `Pembayaran ${labelJenis.toLowerCase()} ${invNama}`;
+    const invNama = inv?.inv.nama ?? target?.nama ?? "Penerima";
+    const labelJenis = LABEL_JENIS_BAYAR[target?.jenis ?? bayarJenis];
+    const ringkasSumber = bagian.map((b) =>
+      `${formatRupiah(b.jumlah)} · ${b.sumber === "cadangan" ? "cadangan" : `${akunList.find((a) => a.id === b.akunId)?.nama ?? "akun"} (${b.metode})`}`,
+    ).join("\n");
     konfirmasiSimpan(
-      "Catat Pembayaran Investor",
+      target ? "Catat Pembayaran Pengelola" : "Catat Pembayaran Investor",
       `${invNama}\n• ${labelJenis}: ${formatRupiah(jumlah)}\n` +
-        `Sumber: ${bayarSumber === "cadangan" ? "Cadangan" : `${akunList.find((a) => a.id === bayarAkunId)?.nama ?? "-"} (${bayarMetode === "tunai" ? "Tunai" : "Transfer"})`}\n` +
-        `Kuitansi akan terbit otomatis.`,
+        `Sumber:\n${ringkasSumber}\n` +
+        (target ? "Bukti pembayaran akan tersimpan pada laporan pengelola." : "Kuitansi investor akan terbit otomatis."),
       async () => {
         setSaving(true);
         try {
           const penggunaId = await getPenggunaId();
           const tgl = todayIso();
-          const { data: id, error } = await supabase.rpc("bayar_investor_terpadu", {
-            p_siklus: siklus.id, p_investor: bayarInv.inv.id, p_jenis: bayarJenis,
-            p_tanggal: tgl, p_pengguna: penggunaId,
-            p_bagian: bagian.map(b => ({ jumlah: b.jumlah, sumber: b.sumber, akun_id: b.akunId,
-              metode: b.sumber === "cadangan" ? "cadangan" : b.metode })),
-          });
-          if (error) throw error;
+          const bagianDb = bagian.map(b => ({ jumlah: b.jumlah, sumber: b.sumber, akun_id: b.akunId,
+            metode: b.sumber === "cadangan" ? "cadangan" : b.metode }));
+          let kuitansiId: string | null = null;
+          if (target) {
+            const { error } = await supabase.rpc("bayar_pihak_pengelola_terpadu", {
+              p_siklus: siklus.id, p_pihak: target.pihak, p_jenis: target.jenis,
+              p_tanggal: tgl, p_bagian: bagianDb, p_periode: target.periodeId,
+              p_penutupan: null, p_pengguna: penggunaId,
+            });
+            if (error) throw error;
+          } else if (inv) {
+            const { data: id, error } = await supabase.rpc("bayar_investor_terpadu", {
+              p_siklus: siklus.id, p_investor: inv.inv.id, p_jenis: bayarJenis,
+              p_tanggal: tgl, p_pengguna: penggunaId, p_bagian: bagianDb,
+            });
+            if (error) throw error;
+            kuitansiId = id as string;
+          }
           setShowBayar(false);
-          Alert.alert(
-            "Pembayaran Tercatat",
-            `Kuitansi terbit otomatis. Investor bisa TTD lewat tautan laporan.`,
-            [
-              { text: "Nanti", style: "cancel" },
-              {
-                text: "TTD sebagai Pengelola",
-                onPress: () => void ttdPengelolaKuitansi(id as string),
-              },
-            ],
-          );
+          setPihakBayarTarget(null);
+          if (kuitansiId) Alert.alert("Pembayaran Tercatat", "Kuitansi investor terbit otomatis dan dapat ditandatangani melalui tautan laporan.", [
+            { text: "Nanti", style: "cancel" },
+            { text: "TTD sebagai Pengelola", onPress: () => void ttdPengelolaKuitansi(kuitansiId!) },
+          ]);
+          else Alert.alert("Pembayaran Tercatat", "Mutasi akun dan bukti pembayaran pengelola sudah tersimpan.");
           await muatData();
         } catch (e) {
           Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pembayaran."));
@@ -575,6 +699,37 @@ ${(function () {
         )}
       </View>
 
+      <View style={styles.card}>
+        <Text style={styles.label}>Hak dan pembayaran pengelola</Text>
+        <Text style={styles.muted}>
+          Pengelola 60% dicatat sebagai laba. Aset non-tunai pengelola dicatat terpisah dalam kelompok pemilik modal 40%.
+          Hak bukan bukti uang sudah dibayar.
+        </Text>
+        {hakPihakPeriode.length === 0 ? <Text style={styles.muted}>Belum ada hak periode yang menunggu atau tercatat.</Text> : null}
+        {hakPihakPeriode.map((r) => (
+          <View key={`${r.periodeId}-${r.pihak}-${r.jenis}`} style={styles.rowItem}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.muted, { fontWeight: "700" }]}>{r.nama} · Periode #{r.periodeNomor} · {LABEL_JENIS_BAYAR[r.jenis]}</Text>
+              <Text style={styles.muted}>Hak {formatRupiah(r.hak)} · dibayar {formatRupiah(r.terbayar)} · sisa {formatRupiah(r.sisa)}</Text>
+            </View>
+            {r.sisa > 0 ? <TouchableOpacity style={styles.bayarBtn} onPress={() => bukaBayarPihak(r)}>
+              <Text style={styles.bayarBtnText}>Bayar</Text>
+            </TouchableOpacity> : null}
+          </View>
+        ))}
+        {riwayatPihakBayar.map((r) => (
+          <View key={r.id} style={[styles.rowItem, { alignItems: "center" }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.muted}>{r.tanggal} · {r.pihak === "pengelola" ? "Pengelola 60%" : "Aset Pengelola 40%"} · {LABEL_JENIS_BAYAR[r.jenis]}</Text>
+              <Text style={styles.muted}>{r.sumber === "cadangan" ? "Dana pemeliharaan" : `${akunList.find((a) => a.id === r.akun_id)?.nama ?? "Akun"} · ${r.metode}`} · {formatRupiah(Number(r.jumlah))}</Text>
+            </View>
+            <TouchableOpacity style={styles.chip} onPress={() => cetakKuitansiPengelola(r)}>
+              <Text style={styles.chipText}>Kuitansi</Text>
+            </TouchableOpacity>
+          </View>
+        ))}
+      </View>
+
       {/* Lampu peringatan */}
       {piutangTerlambat > 0 || utangTua > 0 || saldoCadangan < 500_000 ? (
         <View style={[styles.card, { borderColor: "#F9A825" }]}>
@@ -589,7 +744,7 @@ ${(function () {
       <View style={styles.card}>
         <Text style={styles.label}>Kewajiban per Investor ({stats.length})</Text>
         <Text style={[styles.muted, { fontSize: 12 }]}>
-          Modal kembali dibagi pro-rata setoran. Laba 40% investor / 60% pengelola, hanya setelah modal kembali penuh (MoU).
+          Modal kembali dibagi pro-rata kontribusi yang diakui (tunai + aset pihak tersebut). Laba 40% kelompok pemilik modal / 60% pengelola, hanya setelah modal kembali penuh (MoU).
         </Text>
         {stats.length === 0 ? (
           <Text style={styles.muted}>Belum ada investor.</Text>
@@ -600,7 +755,7 @@ ${(function () {
                 <Text style={styles.invNama}>{st.inv.nama}</Text>
                 <Text style={styles.statusChip}>{st.statusLabel} · {formatPersenBps(st.porsiBps)}</Text>
               </View>
-              <Text style={styles.muted}>Setoran: {formatRupiah(st.setoran)}{st.sementara ? " (porsi sementara)" : ""}</Text>
+              <Text style={styles.muted}>Tunai {formatRupiah(st.setoran)} · aset kontribusi {formatRupiah(st.asetKontribusi)} · modal diakui {formatRupiah(st.modalDiakui)}{st.sementara ? " (porsi sementara)" : ""}</Text>
               <Text style={styles.muted}>
                 Modal: terima {formatRupiah(st.bayarModal)} · sisa ±{formatRupiah(st.sisaModalProyek)} · progres {st.progresModalPct}%
               </Text>
@@ -704,9 +859,10 @@ ${(function () {
       <Modal visible={showBayar} transparent animationType="fade" onRequestClose={() => setShowBayar(false)}>
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
-            <Text style={styles.label}>Catat Pembayaran — {bayarInv?.inv.nama}</Text>
+            <Text style={styles.label}>Catat Pembayaran — {bayarInv?.inv.nama ?? pihakBayarTarget?.nama}</Text>
             <Text style={styles.muted}>{LABEL_JENIS_BAYAR[bayarJenis]}</Text>
 
+            {!pihakBayarTarget ? <>
             <Text style={styles.fieldLabel}>Jenis pembayaran</Text>
             <View style={{ flexDirection: "row", gap: 8 }}>
               {(["modal", "laba"] as const).map((j) => {
@@ -726,6 +882,7 @@ ${(function () {
                 );
               })}
             </View>
+            </> : <Text style={styles.fieldLabel}>Periode #{pihakBayarTarget.periodeNomor} · {pihakBayarTarget.jenis === "modal" ? "pengembalian modal aset" : "bagi hasil"}</Text>}
 
             <Text style={styles.fieldLabel}>Jumlah (Rp)</Text>
             <TextInput
@@ -771,8 +928,9 @@ ${(function () {
             {bayarSumber === "kas" ? (
               <>
                 <Text style={styles.fieldLabel}>Akun</Text>
+                <Text style={styles.fieldLabel}>Pilih rekening yang sesuai metode. Jika ada beberapa kas tunai, pilih kas milik orang yang benar-benar membayar.</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  {akunList.filter((a) => a.aktif !== false).map((a) => (
+                  {akunList.filter((a) => a.aktif !== false && (bayarMetode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas")).map((a) => (
                     <TouchableOpacity
                       key={a.id}
                       style={[styles.chip, bayarAkunId === a.id && styles.chipActive]}
@@ -790,7 +948,11 @@ ${(function () {
                     <TouchableOpacity
                       key={m}
                       style={[styles.chip, bayarMetode === m && styles.chipActive]}
-                      onPress={() => setBayarMetode(m)}
+                      onPress={() => {
+                        setBayarMetode(m);
+                        const cocok = akunList.filter((a) => a.aktif !== false && (m === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"));
+                        setBayarAkunId(cocok.length === 1 ? cocok[0].id : null);
+                      }}
                     >
                       <Text style={[styles.chipText, bayarMetode === m && styles.chipTextActive]}>
                         {m === "tunai" ? "Tunai" : "Transfer"}
@@ -807,7 +969,7 @@ ${(function () {
                 <Text style={styles.bayarBtnText}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[styles.bayarBtn, { flex: 1 }, saving && { opacity: 0.6 }]} disabled={saving} onPress={simpanBayar}>
-                <Text style={styles.bayarBtnText}>{saving ? "Menyimpan..." : "Simpan & Terbitkan Kuitansi"}</Text>
+                <Text style={styles.bayarBtnText}>{saving ? "Menyimpan..." : pihakBayarTarget ? "Simpan Pembayaran" : "Simpan & Terbitkan Kuitansi"}</Text>
               </TouchableOpacity>
             </View>
           </View>

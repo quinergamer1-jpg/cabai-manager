@@ -67,28 +67,29 @@ export function validasiSetoran(
 }
 
 /**
- * Porsi pihak (MoU Pasal 15 ayat 3):
- * - Sebelum 7 Feb 2027: modal_dasar = kebutuhan_modal (sementara).
- * - Pada/sesudah 7 Feb 2027: modal_dasar = modal_proyek (final).
+ * Porsi berjalan memakai kontribusi yang benar-benar tercatat dibanding total
+ * modal aktual (setoran tunai + aset non-tunai). Sebelum tanggal batas, hasil
+ * masih sementara karena kontribusi dapat bertambah; progres pendanaan terhadap
+ * target modal dihitung terpisah.
  */
 export function hitungPorsiPihak(input: InputModalPorsi): HasilPorsi {
   const {
     kebutuhanModal,
     asetNilai,
     totalSetoranDiterima,
-    setoranPihak,
+    kontribusiDiakuiPihak,
     tanggal,
     tanggalBatasSetoran = DEFAULT_TANGGAL_BATAS_SETORAN,
   } = input;
 
-  assertIntegerRupiah(setoranPihak, "setoranPihak");
+  assertIntegerRupiah(kontribusiDiakuiPihak, "kontribusiDiakuiPihak");
   const kebutuhanTunai = hitungKebutuhanTunai(kebutuhanModal, asetNilai);
   const modalProyek = hitungModalProyek(asetNilai, totalSetoranDiterima);
 
   const sementara = tanggal < tanggalBatasSetoran;
-  const modalDasar = sementara ? kebutuhanModal : modalProyek;
+  const modalDasar = modalProyek;
 
-  if (modalDasar <= 0 || setoranPihak <= 0) {
+  if (modalDasar <= 0 || kontribusiDiakuiPihak <= 0) {
     return {
       kebutuhanTunai,
       modalProyek,
@@ -99,7 +100,7 @@ export function hitungPorsiPihak(input: InputModalPorsi): HasilPorsi {
     };
   }
 
-  const porsiBps = Math.round((setoranPihak * BASIS_PERSEN) / modalDasar);
+  const porsiBps = Math.round((kontribusiDiakuiPihak * BASIS_PERSEN) / modalDasar);
   return {
     kebutuhanTunai,
     modalProyek,

@@ -5,20 +5,22 @@ Mencatat kebutuhan modal, aset, janji setor, setoran tiap investor, dan porsi.
 
 ## Data
 - `siklus`: kebutuhan_modal, aset_nilai, batas status dana, batas penetapan.
+- `kontribusi_non_tunai.investor_id`: pemilik bobot kontribusi; kosong berarti Pengelola, terisi berarti investor tersebut. Harus disetujui pihak terkait dan dicatat dengan nilai serta bukti/uraian.
 - `investor`: nama, status, token read-only (hash), catatan.
 - `janji_setor`: tahap, jumlah janji, tanggal jatuh tempo.
 - `setoran`: investor, tahap, tanggal, jumlah, cara bayar, kuitansi_no, bukti_ref.
 
 ## Layar
 - Modal: kebutuhan modal (default 12.559.000), aset (default 2.259.000), kebutuhan tunai (otomatis), daftar investor, porsi.
+- Setiap aset non-tunai dapat dicatat atas nama Pengelola atau investor. Porsi investor memakai setoran tunai ditambah aset atas namanya, tanpa menghitung aset itu dua kali.
 - Detail investor: janji setor per tahap, setoran diterima, sisa janji, status.
 - Form setoran: investor, tahap, tanggal, jumlah, cara bayar, bukti.
 
 ## Aturan
 - Kebutuhan tunai = kebutuhan modal − aset.
 - Setoran ditolak bila total setoran melebihi kebutuhan tunai.
-- Porsi sementara (sebelum 7 Feb 2027) = setoran ÷ kebutuhan modal.
-- Porsi final (sesudah 7 Feb 2027) = setoran ÷ modal proyek (aset + setoran diterima).
+- Porsi berjalan = kontribusi diakui pihak (setoran tunai + aset non-tunai atas nama pihak) ÷ modal aktual tercatat (total setoran tunai + seluruh aset non-tunai).
+- Sebelum tanggal batas, porsi diberi label sementara karena dapat berubah jika setoran/aset baru dicatat. Progres target pendanaan tetap dihitung terpisah dari kebutuhan tunai.
 - Status investor: aktif, ahli_waris (fase kedua), tidak_melunasi (setelah 7 Feb 2027 dan belum lunas).
 - Jadwal default gabungan: tahap 1 Rp2.000.000 (5 Jan 2027), tahap 2 Rp4.150.000 (20 Jan 2027), tahap 3 Rp4.150.000 (7 Feb 2027).
 - Setoran sah: kuitansi yang ditandatangani pengelola, atau transfer masuk rekening usaha (MoU 15 ayat 2).
@@ -38,6 +40,6 @@ Mencatat kebutuhan modal, aset, janji setor, setoran tiap investor, dan porsi.
 
 ## Kriteria terima
 - [ ] Setoran di atas sisa ditolak.
-- [ ] Porsi sementara dan final dihitung sesuai tanggal.
+- [ ] Porsi berjalan memakai modal aktual dan aset pihak yang tepat; progres target pendanaan tampil terpisah.
 - [ ] Kuitansi terbentuk dengan nomor urut tanpa celah.
 - [ ] Status tidak_melunasi muncul setelah 7 Feb 2027.

@@ -92,7 +92,7 @@ export function cetakBeritaAcaraPorsi(params: {
   tanggal: string;
   asetNilai: number;
   modalProyek: number;
-  daftar: { nama: string; setoran: number; porsiBps: number }[];
+  daftar: { nama: string; setoran: number; asetKontribusi: number; porsiBps: number }[];
   recordId?: string;
 }): void {
   const rows = params.daftar
@@ -101,6 +101,7 @@ export function cetakBeritaAcaraPorsi(params: {
         <td>${i + 1}</td>
         <td>${d.nama}</td>
         <td>${formatRupiah(d.setoran)}</td>
+        <td>${formatRupiah(d.asetKontribusi)}</td>
         <td>${formatPersenBps(d.porsiBps)}</td>
         <td></td>
       </tr>`,
@@ -113,7 +114,7 @@ export function cetakBeritaAcaraPorsi(params: {
     <p>Total Modal Proyek (Aset ${formatRupiah(params.asetNilai)} + Setoran): <strong>${formatRupiah(params.modalProyek)}</strong></p>
     <table>
       <thead>
-        <tr><th>No</th><th>Nama Pihak</th><th>Setoran / Aset</th><th>Porsi</th><th>Tanda Tangan</th></tr>
+        <tr><th>No</th><th>Nama Pihak</th><th>Setoran tunai</th><th>Aset diakui</th><th>Porsi modal aktual</th><th>Tanda Tangan</th></tr>
       </thead>
       <tbody>${rows}</tbody>
     </table>
@@ -258,6 +259,7 @@ export function cetakLaporanTutupSiklus(params: {
   rincianKeluar: Array<{ tanggal: string; kategori: string; barang_jasa: string; total: number }>;
   rincianPetik: Array<{ tanggal: string; kg: number; omzet: number }>;
   rincianSetoran: Array<{ tanggal: string; investor: string; jumlah: number }>;
+  rincianAsetKontribusi: Array<{ tanggal: string; pemilik: string; uraian: string; jumlah: number }>;
   rincianUpah: Array<{ nama: string; upah: number; terbayar: number; sisa: number }>;
   recordId?: string;
 }) {
@@ -290,10 +292,12 @@ export function cetakLaporanTutupSiklus(params: {
       <div>Total Omzet Panen: <b>${formatRupiah(params.totalOmzet)}</b></div>
       <div>Sisa Dana Pemeliharaan: <b>${formatRupiah(params.saldoCadangan)}</b> (Untuk Modal: ${formatRupiah(params.cadanganUntukModal)}, Sisa ke Laba: ${formatRupiah(params.cadanganSisa)})</div>
       <div>Laba Bersih Akhir: <b>${formatRupiah(params.labaBersih)}</b></div>
-      <div>Hak Investor / Pemilik Modal (40%): <b>${formatRupiah(params.hakInvestor)}</b> · Hak Pengelola (60%): <b>${formatRupiah(params.hakPengelola)}</b></div>
+      <div>Kelompok pemilik modal (40%): <b>${formatRupiah(params.hakInvestor)}</b> · Hak Pengelola (60%): <b>${formatRupiah(params.hakPengelola)}</b></div>
     </div>
     <h3>Setoran Modal Investor</h3>
     <table><thead><tr><th>Tanggal</th><th>Investor</th><th>Jumlah</th></tr></thead><tbody>${params.rincianSetoran.map((s) => `<tr><td>${s.tanggal}</td><td>${s.investor}</td><td style="text-align:right">${formatRupiah(s.jumlah)}</td></tr>`).join("") || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
+    <h3>Kontribusi Aset Non-Tunai</h3>
+    <table><thead><tr><th>Tanggal</th><th>Pemilik porsi</th><th>Uraian</th><th>Nilai diakui</th></tr></thead><tbody>${params.rincianAsetKontribusi.map((a) => `<tr><td>${a.tanggal}</td><td>${a.pemilik}</td><td>${a.uraian}</td><td style="text-align:right">${formatRupiah(a.jumlah)}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada aset non-tunai</td></tr>"}</tbody></table>
     <h3>Rekap Upah Pekerja</h3>
     <table><thead><tr><th>Pekerja</th><th>Total Upah</th><th>Terbayar</th><th>Sisa</th></tr></thead><tbody>${params.rincianUpah.map((u) => `<tr><td>${u.nama}</td><td style="text-align:right">${formatRupiah(u.upah)}</td><td style="text-align:right">${formatRupiah(u.terbayar)}</td><td style="text-align:right">${formatRupiah(u.sisa)}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada data</td></tr>"}</tbody></table>
     <h3>Lampiran Pembelian</h3>

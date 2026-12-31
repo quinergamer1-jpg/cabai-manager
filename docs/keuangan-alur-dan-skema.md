@@ -31,14 +31,14 @@ flowchart TD
 | Tabel | Fungsi |
 |---|---|
 | `siklus`, `investor`, `setoran` | Identitas siklus, pemilik modal, setoran aktual. `kelompok_id` mengelompokkan setoran yang dibagi ke beberapa akun. |
-| `siklus.aset_nilai` | Nilai kontribusi non-tunai pengelola yang disepakati. Masuk modal aktual, tidak menambah kas. |
+| `siklus.aset_nilai` | Total nilai seluruh kontribusi non-tunai yang disepakati. Masuk modal aktual, tidak menambah kas. Pemilik per rincian ada di `kontribusi_non_tunai.investor_id`; null berarti Pengelola. |
 | `akun_dana`, `alokasi_dana_siklus` | Akun fisik dan alokasi dana antarsiklus. Satu akun dapat menampung beberapa siklus. |
 | `petikan`, `penjualan_piutang`, `penjualan_piutang_pelunasan`, `kas_masuk` | Omzet, tagihan, cicilan dan uang yang benar-benar masuk. |
 | `pembelian`, `pembelian_bayar` | Barang, nota dan pembagian pembayaran pembelian. |
 | `pengeluaran`, `absensi`, `utang`, `kas_keluar` | Biaya, upah, kewajiban dan arus keluar. |
 | `cadangan_mutasi`, `cadangan_lokasi` | Alokasi dan lokasi cadangan dalam saldo fisik. |
 | `periode`, `periode_bagian`, `pembayaran_investor` | Rekap hak dan pembayaran aktual investor. |
-| `penutupan_aset_pengelola` | Hak modal dan bagian laba akhir yang berasal dari kontribusi non-tunai pengelola. |
+| `penutupan_aset_pengelola` | Hak modal dan bagian laba akhir yang berasal dari kontribusi non-tunai Pengelola. Aset investor masuk ke `penutupan_porsi` milik investor tersebut. |
 | `arus_fisik_siklus`, `saldo_dana_siklus`, `saldo_akun_siklus` | Ringkasan saldo berdasarkan transaksi dan alokasi. |
 
 ## Contoh
@@ -77,6 +77,6 @@ Penjualan Rp800.000 dengan penerimaan Rp500.000 menyisakan piutang Rp300.000. Pe
 - Data lama yang sudah direkap berdasarkan omzet perlu dicocokkan dengan penerimaan riil. Migrasi 0061 tidak mengubah rekap lama. Penerimaan lama tanpa tautan petikan atau akun perlu ditelusuri.
 - Pengendalian saldo per siklus pada 0057 perlu diaktifkan setelah alokasi dan lokasi cadangan dicocokkan.
 - Pembagian akun kas/transfer tersedia untuk pembelian, pengeluaran operasional, penerimaan panen, setoran, pelunasan piutang/talangan dan pembayaran investor. Pengeluaran pembelian dan operasional/panen dapat menggabungkan kas dan cadangan per bagian. Setoran masuk hanya memilih kas/transfer karena itu penerimaan baru, bukan pemakaian cadangan.
-- Kontribusi non-tunai memiliki rincian item dan koreksi pembalik. Setelah rekap periode dimulai, kontribusi dikunci agar porsi periode sebelumnya tidak berubah.
+- Kontribusi non-tunai memiliki rincian item, pemilik porsi, dan koreksi pembalik. Pemiliknya Pengelola atau investor yang terdaftar di siklus; setelah rekap periode dimulai, kontribusi dikunci agar porsi periode sebelumnya tidak berubah.
 - Penutupan siklus menyimpan hak modal dan bagian laba atas kontribusi non-tunai pengelola pada tabel tersendiri.
 - Migrasi 0062 menyimpan baris pengeluaran campuran dalam satu transaksi database. Semua formulir lain tetap perlu diperiksa satu per satu bila ditambah sumber pembayaran baru.

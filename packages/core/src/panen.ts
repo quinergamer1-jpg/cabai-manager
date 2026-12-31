@@ -3,10 +3,127 @@
  * Rujukan: docs/fitur/04-panen-penjualan.md
  */
 
+import { hitungBiayaProdukFifo, type AppRow, type BeliRow } from "./biayaProdukFifo.ts";
+
 export interface PetikanInput {
   kg: number;
   omzet: number;
   hargaPerKg: number;
+}
+
+export interface PetikanBiayaInput {
+  id: string;
+  tanggal: string;
+  omzet: number;
+  biayaPanen: number;
+  biayaPerawatanTerpakai: number;
+  biayaProdukBelumDiketahui?: boolean;
+}
+
+export interface PeringatanHasilPetikan {
+  status: "aman" | "pantau" | "perlu_keputusan";
+  petikanDiperiksa: number;
+  idPetikanTerakhir: string | null;
+  totalOmzet: number;
+  totalBiaya: number;
+  selisih: number;
+  pesan: string;
+}
+
+export interface SumberBiayaPetikan {
+  id: string;
+  tanggal: string;
+  total: number;
+  petikan_id?: string | null;
+  created_at?: string;
+}
+
+export interface PetikanUntukPeringatan extends PetikanBiayaInput {
+  created_at?: string;
+}
+
+/**
+ * Ringkas biaya untuk setiap kejadian petik. Beberapa baris grade yang dibuat
+ * dalam satu penyimpanan digabung lewat created_at yang sama. Biaya panen yang
+ * tertaut dihitung tepat; biaya umum dan produk terpakai dialokasikan menurut
+ * jendela sejak kejadian petik sebelumnya. Pembelian produk sendiri tidak
+ * dihitung sebagai biaya pemakaian agar tidak menggandakan nilai stok.
+ */
+export function hitungBiayaPerKejadianPetik(input: {
+  petikan: PetikanUntukPeringatan[];
+  pengeluaran: SumberBiayaPetikan[];
+  upahBelum: SumberBiayaPetikan[];
+  pembelian: BeliRow[];
+  aplikasi: AppRow[];
+}): PetikanBiayaInput[] {
+  const kelompok = new Map<string, { ids: string[]; tanggal: string; omzet: number }>();
+  for (const p of [...input.petikan].sort((a, b) => a.tanggal.localeCompare(b.tanggal) || String(a.created_at ?? a.id).localeCompare(String(b.created_at ?? b.id)))) {
+    const k = p.tanggal;
+    const r = kelompok.get(k) ?? { ids: [], tanggal: p.tanggal, omzet: 0 };
+    r.ids.push(p.id);
+    r.omzet += Math.round(Number(p.omzet));
+    kelompok.set(k, r);
+  }
+  const events = [...kelompok.values()].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  const result: PetikanBiayaInput[] = [];
+  let tanggalSebelum: string | null = null;
+  let biayaProdukSebelum = 0;
+  for (const e of events) {
+    const ids = new Set(e.ids);
+    const langsung = input.pengeluaran.filter((r) => r.petikan_id && ids.has(r.petikan_id)).reduce((s, r) => s + Math.round(r.total), 0);
+    const dalamJendela = (tanggal: string) => tanggal <= e.tanggal && (tanggalSebelum === null || tanggal > tanggalSebelum);
+    const umum = input.pengeluaran.filter((r) => !r.petikan_id && dalamJendela(r.tanggal)).reduce((s, r) => s + Math.round(r.total), 0);
+    const upah = input.upahBelum.filter((r) => r.petikan_id ? ids.has(r.petikan_id) : dalamJendela(r.tanggal))
+      .reduce((s, r) => s + Math.round(r.total), 0);
+    const beliSampai = input.pembelian.filter((r) => r.tanggal <= e.tanggal);
+    const appSampai = input.aplikasi.filter((r) => r.tanggal <= e.tanggal);
+    const biayaProdukHasil = hitungBiayaProdukFifo(beliSampai, appSampai);
+    const biayaProdukSampai = biayaProdukHasil.terpakai;
+    const biayaProduk = Math.max(0, biayaProdukSampai - biayaProdukSebelum);
+    result.push({ id: e.ids[0], tanggal: e.tanggal, omzet: e.omzet, biayaPanen: langsung + umum + upah,
+      biayaPerawatanTerpakai: biayaProduk, biayaProdukBelumDiketahui: biayaProdukHasil.qtyTidakDiketahui > 0 });
+    biayaProdukSebelum = biayaProdukSampai;
+    tanggalSebelum = e.tanggal;
+  }
+  return result;
+}
+
+/**
+ * Membandingkan dua petikan terakhir yang berurutan dengan biaya yang benar-benar
+ * dialokasikan ke masing-masing petikan. Tidak membagi biaya periode secara rata.
+ */
+export function cekDuaPetikanDiBawahBiaya(items: PetikanBiayaInput[]): PeringatanHasilPetikan {
+  const urut = [...items].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  const terakhir = urut.slice(-2);
+  if (terakhir.length < 2) {
+    return { status: "pantau", petikanDiperiksa: terakhir.length,
+      idPetikanTerakhir: terakhir[terakhir.length - 1]?.id ?? null, totalOmzet: terakhir.reduce((s, r) => s + r.omzet, 0),
+      totalBiaya: terakhir.reduce((s, r) => s + r.biayaPanen + r.biayaPerawatanTerpakai, 0),
+      selisih: 0, pesan: "Perlu dua petikan dengan biaya teralokasi untuk menilai tren." };
+  }
+  for (const r of terakhir) {
+    for (const n of [r.omzet, r.biayaPanen, r.biayaPerawatanTerpakai]) {
+      if (!Number.isSafeInteger(n) || n < 0) throw new Error("Nilai hasil dan biaya harus rupiah utuh nonnegatif.");
+    }
+  }
+  const biayaProdukBelumDiketahui = terakhir.some((r) => r.biayaProdukBelumDiketahui);
+  const diBawah = terakhir.every((r) => r.omzet < r.biayaPanen + r.biayaPerawatanTerpakai);
+  const totalOmzet = terakhir.reduce((s, r) => s + r.omzet, 0);
+  const totalBiaya = terakhir.reduce((s, r) => s + r.biayaPanen + r.biayaPerawatanTerpakai, 0);
+  const selisih = totalOmzet - totalBiaya;
+  return {
+    status: biayaProdukBelumDiketahui ? "pantau" : diBawah ? "perlu_keputusan" : "aman",
+    petikanDiperiksa: 2,
+    idPetikanTerakhir: terakhir[1].id,
+    totalOmzet,
+    totalBiaya,
+    selisih,
+    pesan: biayaProdukBelumDiketahui
+      ? "Biaya produk terpakai belum lengkap karena ada stok tanpa harga pembelian. Lengkapi harga sebelum menilai petikan."
+      : diBawah
+      ? "Dua petikan terakhir hasilnya di bawah biaya yang dialokasikan. Tinjau bersama pengelola sebelum menentukan langkah."
+      : "Dua petikan terakhir belum menunjukkan dua kali hasil di bawah biaya.",
+  };
 }
 
 export interface RingkasanPanen {

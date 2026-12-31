@@ -4,9 +4,12 @@ import { supabase } from "../lib/supabase";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { getErrMsg, getPenggunaId, todayIso } from "../lib/utils";
 
-type Baris = { id:string; tanggal:string; kategori:string; uraian:string; nilai:number; bukti_ref:string|null; jenis:string; referensi_id:string|null };
+type Baris = { id:string; tanggal:string; kategori:string; uraian:string; nilai:number; bukti_ref:string|null; jenis:string; referensi_id:string|null; investor_id:string|null };
+type Investor = { id:string; nama:string };
 export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: { siklusId:string; totalAset:number; onChanged?:()=>void }) {
   const [rows,setRows]=useState<Baris[]>([]);
+  const [investors,setInvestors]=useState<Investor[]>([]);
+  const [pemilikId,setPemilikId]=useState<string|null>(null);
   const [kategori,setKategori]=useState("olah_lahan");
   const [uraian,setUraian]=useState("");
   const [nilai,setNilai]=useState("");
@@ -14,10 +17,15 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
   const [tanggal,setTanggal]=useState(todayIso());
   const [busy,setBusy]=useState(false);
   const muat=useCallback(async()=>{
-    const {data,error}=await supabase.from("kontribusi_non_tunai").select("id,tanggal,kategori,uraian,nilai,bukti_ref,jenis,referensi_id")
-      .eq("siklus_id",siklusId).order("created_at");
+    const [{data,error},{data:inv,error:invError}]=await Promise.all([
+      supabase.from("kontribusi_non_tunai").select("id,tanggal,kategori,uraian,nilai,bukti_ref,jenis,referensi_id,investor_id")
+      .eq("siklus_id",siklusId).order("created_at"),
+      supabase.from("investor").select("id,nama").eq("siklus_id",siklusId).is("deleted_at",null).order("nama"),
+    ]);
     if(error) throw error;
+    if(invError) throw invError;
     setRows((data??[]) as Baris[]);
+    setInvestors((inv??[]) as Investor[]);
   },[siklusId]);
   useEffect(()=>{void muat().catch(e=>Alert.alert("Gagal",getErrMsg(e,"Gagal memuat kontribusi.")));},[muat]);
   async function simpan(){
@@ -25,8 +33,8 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
     if(!uraian.trim()||!Number.isSafeInteger(n)||n<=0){Alert.alert("Periksa data","Uraian dan nilai positif wajib diisi.");return;}
     setBusy(true);
     try{
-      const {error}=await supabase.rpc("catat_kontribusi_non_tunai",{p_siklus:siklusId,p_tanggal:tanggal,
-        p_kategori:kategori,p_uraian:uraian.trim(),p_nilai:n,p_bukti:bukti.trim()||null,p_pengguna:await getPenggunaId(),p_referensi:null});
+      const {error}=await supabase.rpc("catat_kontribusi_non_tunai_berpihak",{p_siklus:siklusId,p_tanggal:tanggal,
+        p_kategori:kategori,p_uraian:uraian.trim(),p_nilai:n,p_bukti:bukti.trim()||null,p_pengguna:await getPenggunaId(),p_referensi:null,p_investor:pemilikId});
       if(error) throw error;
       setUraian("");setNilai("");setBukti("");await muat();onChanged?.();
     }catch(e){Alert.alert("Gagal",getErrMsg(e,"Kontribusi belum tersimpan."));}
@@ -37,8 +45,8 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
       {text:"Batal",style:"cancel"},{text:"Buat pembalik",style:"destructive",onPress:async()=>{
         setBusy(true);
         try{
-          const {error}=await supabase.rpc("catat_kontribusi_non_tunai",{p_siklus:siklusId,p_tanggal:todayIso(),p_kategori:r.kategori,
-            p_uraian:`Pembalik: ${r.uraian}`,p_nilai:-Number(r.nilai),p_bukti:null,p_pengguna:await getPenggunaId(),p_referensi:r.id});
+          const {error}=await supabase.rpc("catat_kontribusi_non_tunai_berpihak",{p_siklus:siklusId,p_tanggal:todayIso(),p_kategori:r.kategori,
+            p_uraian:`Pembalik: ${r.uraian}`,p_nilai:-Number(r.nilai),p_bukti:null,p_pengguna:await getPenggunaId(),p_referensi:r.id,p_investor:r.investor_id});
           if(error) throw error;
           await muat();onChanged?.();
         }catch(e){Alert.alert("Gagal",getErrMsg(e,"Koreksi belum tersimpan."));}
@@ -48,17 +56,24 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
   }
   const kategoriList=["olah_lahan","mulsa","ajir","tali","aset_lain"];
   const jumlah=rows.reduce((a,r)=>a+Number(r.nilai),0);
+  const namaPemilik=(id:string|null)=>id?investors.find(i=>i.id===id)?.nama??"Investor tidak ditemukan":"Pengelola";
   const sudahDibalik=new Set(rows.filter(r=>r.jenis==="pembalik"&&r.referensi_id).map(r=>r.referensi_id));
   return <View style={{gap:8,padding:12,backgroundColor:"#F1F8E9",borderRadius:10}}>
-    <Text style={{fontWeight:"700",color:"#1B5E20"}}>Rincian modal non-tunai pengelola</Text>
+    <Text style={{fontWeight:"700",color:"#1B5E20"}}>Kontribusi modal non-tunai</Text>
     <Text>Terdaftar {formatRupiah(jumlah)} · Total modal tercatat {formatRupiah(totalAset)}</Text>
     {rows.map(r=><View key={r.id} style={{paddingVertical:5,borderBottomWidth:1,borderColor:"#DCE8D5"}}>
       <Text style={{fontWeight:"600"}}>{r.uraian} · {formatRupiah(Number(r.nilai))}</Text>
+      <Text style={{color:"#555",fontSize:12}}>Pemilik kontribusi: {namaPemilik(r.investor_id)}</Text>
       <Text style={{color:"#666",fontSize:12}}>{r.tanggal} · {r.kategori}{r.bukti_ref?` · Bukti ${r.bukti_ref}`:""}</Text>
       {r.jenis==="kontribusi"&&!sudahDibalik.has(r.id)&&<TouchableOpacity disabled={busy} onPress={()=>void balikkan(r)}><Text style={{color:"#B71C1C",fontWeight:"600"}}>Buat koreksi pembalik</Text></TouchableOpacity>}
     </View>)}
     {jumlah!==totalAset?<Text style={{color:"#A33",fontSize:12}}>Selisih dari nilai modal non-tunai siklus {formatRupiah(totalAset-jumlah)}. Periksa data lama sebelum rekap.</Text>:null}
-    <Text>Tambah kontribusi yang sudah disepakati sebagai modal</Text>
+    <Text>Catat aset atas nama pihak yang menyumbangkan. Nilainya masuk ke porsi 40% pihak tersebut.</Text>
+    <Text style={{fontWeight:"600",color:"#444"}}>Pemilik kontribusi</Text>
+    <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>
+      <TouchableOpacity onPress={()=>setPemilikId(null)} style={{padding:8,borderWidth:1,borderColor:pemilikId===null?"#1B5E20":"#AAA",borderRadius:8,backgroundColor:pemilikId===null?"#C8E6C9":"white"}}><Text>Pengelola</Text></TouchableOpacity>
+      {investors.map(i=><TouchableOpacity key={i.id} onPress={()=>setPemilikId(i.id)} style={{padding:8,borderWidth:1,borderColor:pemilikId===i.id?"#1B5E20":"#AAA",borderRadius:8,backgroundColor:pemilikId===i.id?"#C8E6C9":"white"}}><Text>{i.nama}</Text></TouchableOpacity>)}
+    </View>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{kategoriList.map(k=><TouchableOpacity key={k} onPress={()=>setKategori(k)}
       style={{padding:7,borderWidth:1,borderColor:kategori===k?"#1B5E20":"#AAA",borderRadius:8,backgroundColor:kategori===k?"#C8E6C9":"white"}}><Text>{k.replaceAll("_"," ")}</Text></TouchableOpacity>)}</View>
     <TextInput value={uraian} onChangeText={setUraian} placeholder="Uraian, misalnya olah lahan petak barat" style={styles.input}/>

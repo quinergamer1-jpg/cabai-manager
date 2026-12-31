@@ -19,30 +19,21 @@ export function hitungBiayaProdukFifo(
 ): {
   terpakai: number;
   totalBeli: number;
+  /** Jumlah pemakaian yang belum dapat dinilai karena harga/lots awal tidak tercatat. */
+  qtyTidakDiketahui: number;
   perProduk: { produk_id: string; qtyTerpakai: number; nilaiTerpakai: number }[];
 } {
   const totalBeli = beli.reduce((a, b) => a + Number(b.total ?? 0), 0);
 
-  // Lot per produk, urut tanggal beli (FIFO).
+  // Lot hanya tersedia mulai tanggal pembelian. Jangan memakai harga pembelian
+  // yang terjadi setelah suatu aplikasi untuk menilai biaya historis aplikasi itu.
   const lotMap = new Map<string, { sisa: number; hargaSatuan: number }[]>();
   const avgMap = new Map<string, { qty: number; nilai: number }>();
   const beliUrut = [...beli].sort((a, b) => a.tanggal.localeCompare(b.tanggal));
-  for (const b of beliUrut) {
-    if (!b.produk_id) continue;
-    const qty = Number(b.jumlah ?? 0);
-    const lot = {
-      sisa: qty,
-      hargaSatuan: qty > 0 ? Number(b.total ?? 0) / qty : 0,
-    };
-    if (!lotMap.has(b.produk_id)) lotMap.set(b.produk_id, []);
-    lotMap.get(b.produk_id)!.push(lot);
-    const avg = avgMap.get(b.produk_id) ?? { qty: 0, nilai: 0 };
-    avg.qty += qty;
-    avg.nilai += Number(b.total ?? 0);
-    avgMap.set(b.produk_id, avg);
-  }
+  let beliIndex = 0;
 
   let terpakai = 0;
+  let qtyTidakDiketahui = 0;
   const perProdukMap = new Map<string, { qtyTerpakai: number; nilaiTerpakai: number }>();
   const tambahTerpakai = (produkId: string, qty: number, nilai: number) => {
     const cur = perProdukMap.get(produkId) ?? { qtyTerpakai: 0, nilaiTerpakai: 0 };
@@ -57,6 +48,18 @@ export function hitungBiayaProdukFifo(
   );
   for (const a of appUrut) {
     if (!a.produk_id) continue;
+    while (beliIndex < beliUrut.length && beliUrut[beliIndex].tanggal <= a.tanggal) {
+      const b = beliUrut[beliIndex++];
+      if (!b.produk_id) continue;
+      const qty = Number(b.jumlah ?? 0);
+      const lot = { sisa: qty, hargaSatuan: qty > 0 ? Number(b.total ?? 0) / qty : 0 };
+      if (!lotMap.has(b.produk_id)) lotMap.set(b.produk_id, []);
+      lotMap.get(b.produk_id)!.push(lot);
+      const avg = avgMap.get(b.produk_id) ?? { qty: 0, nilai: 0 };
+      avg.qty += qty;
+      avg.nilai += Number(b.total ?? 0);
+      avgMap.set(b.produk_id, avg);
+    }
     let sisaPakai = Number(a.jumlah_habis ?? 0);
     if (sisaPakai <= 0) continue;
     const lots = lotMap.get(a.produk_id) ?? [];
@@ -76,12 +79,15 @@ export function hitungBiayaProdukFifo(
         const nilai = sisaPakai * (avg.nilai / avg.qty);
         terpakai += nilai;
         tambahTerpakai(a.produk_id, sisaPakai, nilai);
+      } else {
+        qtyTidakDiketahui += sisaPakai;
       }
     }
   }
   return {
     terpakai: Math.round(terpakai),
     totalBeli,
+    qtyTidakDiketahui: Number(qtyTidakDiketahui.toFixed(3)),
     perProduk: [...perProdukMap.entries()].map(([produk_id, v]) => ({
       produk_id,
       qtyTerpakai: v.qtyTerpakai,

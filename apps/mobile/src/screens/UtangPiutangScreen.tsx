@@ -830,108 +830,20 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const sid = u.siklusId ?? siklusId ?? null;
-      const lewatKasKeluar = u.jenis === "pembelian" || !sid;
-      for (const [idx, part] of parts.entries()) {
-        const dariCad = part.sumber === "cadangan";
-        const pelunasanId = makeUuid();
-        const { error } = await supabase.from("utang_pelunasan").insert({
-          id: pelunasanId,
-          utang_id: u.id,
-          siklus_id: sid,
-          tanggal: todayIso(),
+      const { error } = await supabase.rpc("catat_pelunasan_utang_terpadu", {
+        p_utang: u.id,
+        p_tanggal: todayIso(),
+        p_bagian: parts.map((part) => ({
           jumlah: part.jumlah,
-          metode: dariCad ? null : part.metode,
-          akun_id: dariCad ? null : part.akunId,
-          keterangan:
-            parts.length > 1
-              ? `Pelunasan utang ${u.pihak} (bagian ${idx + 1}/${parts.length})${dariCad ? " [cadangan]" : ""}`
-              : `Pelunasan utang ${u.pihak}${dariCad ? " [cadangan]" : ""}`,
-          created_by: penggunaId,
-        });
-        if (error) throw error;
-
-        if (dariCad) {
-          // Uang keluar dari cadangan: cadangan_mutasi adalah buku besarannya.
-          // Untuk jenis non-pembelian, biaya tetap dicatat sebagai pengeluaran
-          // bersumber cadangan (pola sama seperti CatatScreen).
-          if (sid) {
-            await catatKeluarCadangan(sid, part.jumlah, `Pelunasan utang ${u.pihak} (${labelJenis})`, penggunaId, part.akunId!);
-          }
-          if (!lewatKasKeluar && sid) {
-            const { error: errPg } = await supabase.from("pengeluaran").insert({
-              id: makeUuid(),
-              siklus_id: sid,
-              tanggal: todayIso(),
-              kategori: "lain",
-              barang_jasa: `Pelunasan utang ${u.pihak} (${labelJenis})${u.barang_jasa ? ` — ${u.barang_jasa}` : ""} [cadangan]`,
-              total: part.jumlah,
-              sumber_dana: "cadangan",
-              status_anggaran: "dalam_pagu",
-              created_by: penggunaId,
-            });
-            if (errPg) throw errPg;
-          }
-          continue;
-        }
-
-        if (lewatKasKeluar) {
-          // Pembelian: biaya sudah tercatat di `pembelian` — cukup catat uang keluar.
-          // Tanpa siklus: fallback kas_keluar agar saldo akun tetap benar.
-          const { error: errK } = await supabase.from("kas_keluar").insert({
-            id: makeUuid(),
-            siklus_id: sid,
-            tanggal: todayIso(),
-            tujuan: "utang",
-            referensi_id: pelunasanId,
-            jumlah: part.jumlah,
-            metode: part.metode,
-            akun_id: part.akunId,
-            keterangan: `Pelunasan utang ${u.pihak} (${labelJenis})${u.barang_jasa ? ` — ${u.barang_jasa}` : ""}`,
-            created_by: penggunaId,
-          });
-          if (errK) throw errK;
-        } else {
-          // Sewa/jasa/dll: belum ada baris biaya — catat sebagai pengeluaran saat dibayar.
-          const { error: errPg } = await supabase.from("pengeluaran").insert({
-            id: makeUuid(),
-            siklus_id: sid,
-            tanggal: todayIso(),
-            kategori: "lain",
-            barang_jasa: `Pelunasan utang ${u.pihak} (${labelJenis})${u.barang_jasa ? ` — ${u.barang_jasa}` : ""}`,
-            total: part.jumlah,
-            sumber_dana: "kas",
-            akun_id: part.akunId,
-            metode: part.metode,
-            status_anggaran: "dalam_pagu",
-            created_by: penggunaId,
-          });
-          if (errPg) throw errPg;
-        }
-      }
-
-      if (admin > 0) {
-        const { error: errAdmin } = sid
-          ? await supabase.from("pengeluaran").insert({
-              id: makeUuid(), siklus_id: sid, tanggal: todayIso(), kategori: "lain",
-              barang_jasa: `Biaya admin pelunasan utang ${u.pihak} (${u.id})`,
-              total: admin, sumber_dana: "kas", akun_id: utangAdminAkunId,
-              status_anggaran: "dalam_pagu", created_by: penggunaId,
-            })
-          : await supabase.from("kas_keluar").insert({
-              id: makeUuid(), tanggal: todayIso(), tujuan: "biaya_admin_utang",
-              referensi_id: u.id, jumlah: admin, akun_id: utangAdminAkunId,
-              keterangan: `Biaya admin pelunasan utang ${u.pihak}`, created_by: penggunaId,
-            });
-        if (errAdmin) throw errAdmin;
-      }
-      if (totalBayar >= sisa) {
-        const { error: errUpd } = await supabase
-          .from("utang")
-          .update({ status: "lunas", tanggal_lunas: todayIso() })
-          .eq("id", u.id);
-        if (errUpd) throw errUpd;
-      }
+          metode: part.sumber === "cadangan" ? null : part.metode,
+          akun_id: part.akunId,
+          sumber: part.sumber === "cadangan" ? "cadangan" : "kas",
+        })),
+        p_admin: admin,
+        p_admin_akun: admin > 0 ? utangAdminAkunId : null,
+        p_pengguna: penggunaId,
+      });
+      if (error) throw error;
 
       setUtangTarget(null);
       setUtangAdminStr("");

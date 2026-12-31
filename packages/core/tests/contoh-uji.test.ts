@@ -29,6 +29,9 @@ import {
   normalisasiSatuanStok,
   konversiIsiKeSatuanStok,
   ringkasBanyakNota,
+  cekDuaPetikanDiBawahBiaya,
+  hitungBiayaPerKejadianPetik,
+  hitungBiayaProdukFifo,
 } from "../src/index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -72,28 +75,54 @@ describe("Rumus modal, porsi, dan status dana (MoU Pasal 3, 4, 15)", () => {
     assert.equal(lebih.sisaKebutuhan, 1_300_000);
   });
 
-  it("menghitung porsi sementara sebelum 7 Feb 2027 dan final sesudahnya", () => {
+  it("menghitung porsi dari modal aktual meski target baru terkumpul 80%", () => {
     const sebelum = hitungPorsiPihak({
       kebutuhanModal: 12_559_000,
       asetNilai: 2_259_000,
       totalSetoranDiterima: 5_000_000,
-      setoranPihak: 1_000_000,
+      kontribusiDiakuiPihak: 1_000_000,
       tanggal: "2027-01-20",
     });
     assert.equal(sebelum.sementara, true);
-    assert.equal(sebelum.modalDasar, 12_559_000);
-    assert.equal(sebelum.porsiDesimal, 0.0796);
+    assert.equal(sebelum.modalDasar, 7_259_000);
+    assert.equal(sebelum.porsiBps, 1378);
 
     const sesudah = hitungPorsiPihak({
       kebutuhanModal: 12_559_000,
       asetNilai: 2_259_000,
       totalSetoranDiterima: 5_000_000,
-      setoranPihak: 1_000_000,
+      kontribusiDiakuiPihak: 1_000_000,
       tanggal: "2027-02-07",
     });
     assert.equal(sesudah.sementara, false);
     assert.equal(sesudah.modalDasar, 7_259_000);
     assert.equal(sesudah.porsiBps, 1378);
+
+    const investorA = hitungPorsiPihak({
+      kebutuhanModal: 10_000_000, asetNilai: 0, totalSetoranDiterima: 8_000_000,
+      kontribusiDiakuiPihak: 5_000_000, tanggal: "2027-01-20",
+    });
+    const investorB = hitungPorsiPihak({
+      kebutuhanModal: 10_000_000, asetNilai: 0, totalSetoranDiterima: 8_000_000,
+      kontribusiDiakuiPihak: 3_000_000, tanggal: "2027-01-20",
+    });
+    assert.equal(investorA.porsiBps + investorB.porsiBps, 10_000);
+  });
+
+  it("simulasi pengembalian memakai modal aktual saat dana hanya terkumpul sebagian", () => {
+    const hasil = simulasiSiklus({
+      kebutuhanModal: 10_000_000,
+      asetNilai: 0,
+      totalSetoranDiterima: 8_000_000,
+      pctCadanganBps: 0,
+      batasCadangan: 0,
+      setoranInvestor: 5_000_000,
+      petikan: [{ omzet: 8_000_000, biaya: 0 }],
+      keluarCadangan: [],
+    });
+    assert.equal(hasil.porsi_anda, 0.625);
+    assert.equal(hasil.modal_anda_kembali, 5_000_000);
+    assert.equal(hasil.sisa_modal_setelah_petikan, 0);
   });
 
   it("mengecek status dana dengan ambang default 75% maupun ambang khusus", () => {
@@ -107,6 +136,67 @@ describe("Rumus modal, porsi, dan status dana (MoU Pasal 3, 4, 15)", () => {
 });
 
 describe("Rumus operasional: pembelian, stok, dan petikan", () => {
+  it("meminta keputusan hanya setelah dua petikan berturut-turut di bawah biaya teralokasi", () => {
+    const hasil = cekDuaPetikanDiBawahBiaya([
+      { id: "p1", tanggal: "2027-01-01", omzet: 1000, biayaPanen: 500, biayaPerawatanTerpakai: 100 },
+      { id: "p2", tanggal: "2027-01-08", omzet: 400, biayaPanen: 300, biayaPerawatanTerpakai: 200 },
+      { id: "p3", tanggal: "2027-01-15", omzet: 450, biayaPanen: 300, biayaPerawatanTerpakai: 200 },
+    ]);
+    assert.equal(hasil.status, "perlu_keputusan");
+    assert.equal(hasil.idPetikanTerakhir, "p3");
+    assert.equal(hasil.totalOmzet, 850);
+    assert.equal(hasil.totalBiaya, 1000);
+  });
+
+  it("belum menyimpulkan risiko dari kurang dari dua petikan", () => {
+    const hasil = cekDuaPetikanDiBawahBiaya([
+      { id: "p1", tanggal: "2027-01-01", omzet: 1, biayaPanen: 10, biayaPerawatanTerpakai: 5 },
+    ]);
+    assert.equal(hasil.status, "pantau");
+  });
+
+  it("mengaitkan upah, biaya panen, dan produk terpakai ke petikan tanpa menghitung pembelian dua kali", () => {
+    const biaya = hitungBiayaPerKejadianPetik({
+      petikan: [
+        { id: "p1", tanggal: "2027-01-01", omzet: 900, biayaPanen: 0, biayaPerawatanTerpakai: 0, created_at: "a" },
+        { id: "p2a", tanggal: "2027-01-08", omzet: 500, biayaPanen: 0, biayaPerawatanTerpakai: 0, created_at: "b" },
+        { id: "p2b", tanggal: "2027-01-08", omzet: 300, biayaPanen: 0, biayaPerawatanTerpakai: 0, created_at: "b" },
+      ],
+      pengeluaran: [
+        { id: "e1", tanggal: "2027-01-08", total: 100, petikan_id: "p2a" },
+        { id: "e2", tanggal: "2027-01-05", total: 20 },
+      ],
+      upahBelum: [{ id: "u1", tanggal: "2027-01-08", total: 50, petikan_id: "p2b" }],
+      pembelian: [{ produk_id: "obat", tanggal: "2027-01-02", jumlah: 1000, total: 1000 }],
+      aplikasi: [{ produk_id: "obat", tanggal: "2027-01-06", jumlah_habis: 200 }],
+    });
+    assert.equal(biaya.length, 2);
+    assert.equal(biaya[1].omzet, 800);
+    assert.equal(biaya[1].biayaPanen, 170);
+    assert.equal(biaya[1].biayaPerawatanTerpakai, 200);
+  });
+
+  it("tidak memberi peringatan pasti bila biaya stok belum punya harga", () => {
+    const biaya = hitungBiayaPerKejadianPetik({
+      petikan: [
+        { id: "p1", tanggal: "2027-01-01", omzet: 10, biayaPanen: 0, biayaPerawatanTerpakai: 0 },
+        { id: "p2", tanggal: "2027-01-08", omzet: 10, biayaPanen: 0, biayaPerawatanTerpakai: 0 },
+      ],
+      pengeluaran: [], upahBelum: [], pembelian: [],
+      aplikasi: [{ produk_id: "tanpa-harga", tanggal: "2027-01-02", jumlah_habis: 1 }],
+    });
+    assert.equal(cekDuaPetikanDiBawahBiaya(biaya).status, "pantau");
+  });
+
+  it("tidak memakai pembelian di masa depan untuk menilai pemakaian produk", () => {
+    const biaya = hitungBiayaProdukFifo(
+      [{ produk_id: "p", tanggal: "2027-01-05", jumlah: 100, total: 1000 }],
+      [{ produk_id: "p", tanggal: "2027-01-02", jumlah_habis: 10 }],
+    );
+    assert.equal(biaya.terpakai, 0);
+    assert.equal(biaya.qtyTidakDiketahui, 10);
+  });
+
   it("menstandarkan gram/ml dan mengonversi kg/liter", () => {
     assert.deepEqual(konversiIsiKeSatuanStok(1.5, "kg"), { isi: 1500, satuan: "gram" });
     assert.deepEqual(konversiIsiKeSatuanStok(2, "liter"), { isi: 2000, satuan: "ml" });

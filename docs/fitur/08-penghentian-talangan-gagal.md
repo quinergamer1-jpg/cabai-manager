@@ -1,7 +1,11 @@
 # Fitur 08: Penghentian panen, talangan, dan gagal total
 
 ## 1. Penghentian panen (MoU 8)
-- Sistem memeriksa 2 petik terakhir. Bila keduanya bernilai di bawah biaya panen dan perawatan, muncul status "Perlu keputusan".
+- Sistem memeriksa 2 kejadian petik terakhir. Baris grade dari satu tanggal digabung menjadi satu kejadian.
+- Biaya panen langsung tertaut ke petikan. Biaya operasional umum dan upah yang belum dibayar masuk ke jendela sejak petikan sebelumnya.
+- Biaya pupuk/obat dihitung dari jumlah yang benar-benar dipakai menggunakan FIFO. Pembelian stok tidak dihitung lagi sebagai biaya pemakaian.
+- Jika produk yang dipakai belum punya harga/lot yang dapat dinilai, statusnya "Pantau data biaya" dan sistem tidak menyimpulkan hasil di bawah biaya.
+- Bila kedua kejadian petik terakhir masing-masing bernilai di bawah biaya yang tercatat/teralokasi, muncul status "Perlu keputusan".
 - Pilihan pengelola: lanjut, atau hentikan pemupukan dan semprot.
 - Keputusan dicatat di tabel `penghentian` dengan alasan.
 - Buah tersisa tetap dipetik selama nilainya di atas biaya petik dan antar. Setelah itu, siklus bisa ditutup.
@@ -25,7 +29,8 @@
 - Sisa kas dan stok setelah belanja sah dan berbukti dikembalikan sesuai porsi.
 
 ## Kriteria terima
-- [ ] Peringatan muncul setelah 2 petik berturut-turut di bawah biaya.
+- [ ] Peringatan muncul setelah 2 kejadian petik berturut-turut di bawah biaya.
+- [ ] Pembelian produk dari cadangan mengurangi kas/cadangan sekali; biaya pemakaian produk muncul dari aplikasi FIFO, bukan dari nilai pembelian lagi.
 - [ ] Keputusan tercatat dan tidak mengubah data otomatis.
 - [ ] Talangan tidak bisa disimpan tanpa bukti persetujuan.
 - [ ] Gagal total menghitung sisa sesuai porsi.

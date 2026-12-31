@@ -27,5 +27,5 @@ Angka di aplikasi perlu dicocokkan dengan bukti penerimaan dan pembayaran.
 ## Laporan yang disarankan
 
 - Pengelola melihat anggaran dan realisasi per siklus, rincian per petak, sumber dana dan akun, saldo cadangan, kewajiban, biaya menunggu persetujuan, serta selisih rekonsiliasi.
-- Investor melihat siklus yang didanai, kontribusi aktual sendiri, porsi sementara atau final, pengembalian dan laba sendiri, serta ringkasan proyek tanpa identitas investor lain.
+- Investor melihat kontribusi aktual sendiri, porsi terhadap modal aktual tercatat, progres target tunai secara terpisah, pengembalian dan laba sendiri, serta ringkasan proyek tanpa identitas investor lain.
 - Bila pembiayaan berlaku untuk seluruh siklus, jelaskan bahwa jumlah petak adalah cakupan fisik proyek. Pembiayaan khusus petak memerlukan kesepakatan tertulis tentang biaya dan hasil per petak sebelum porsi diubah.

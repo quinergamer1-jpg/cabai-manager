@@ -18,7 +18,7 @@ Daftar lengkap ada di `docs/keputusan.md`. Ringkasnya:
 - Foto dan bukti TIDAK disimpan di Supabase. Hanya ID pesan Telegram.
 - NIK dan nomor rekening TIDAK disimpan di aplikasi.
 - Investor tanpa login, lewat token read-only. Hanya melihat porsinya sendiri.
-- Porsi sebelum 7 Februari 2027 bersifat sementara (dari kebutuhan modal). Setelah itu dari uang yang diterima.
+- Porsi selalu memakai kontribusi aktual diakui ÷ modal aktual tercatat (setoran tunai + aset non-tunai). Sebelum 7 Februari 2027 ditandai sementara karena kontribusi bisa bertambah; progres target pendanaan dihitung terpisah.
 - Sisa dana pemeliharaan di akhir siklus dipakai dulu untuk pengembalian modal, sisanya laba 40:60.
 - Opsi "100% ke investor" tidak ada. Jangan dibuat.
 - Validasi IRAC/FRAC otomatis dan katalog produk lengkap TIDAK dibuat (fase kedua).
