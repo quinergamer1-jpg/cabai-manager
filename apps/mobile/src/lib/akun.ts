@@ -23,7 +23,7 @@ export interface RincianTransaksi {
 
 /** Validasi pengeluaran dari satu akun dana sebelum transaksi disimpan. */
 export function validasiSaldoAkun(
-  akun: Pick<SaldoAkun, "id" | "nama" | "saldo"> | null | undefined,
+  akun: { id: string; nama: string; saldo?: number } | null | undefined,
   nominal: number,
 ): { ok: true } | { ok: false; pesan: string } {
   if (!akun) return { ok: false, pesan: "Akun sumber dana belum dipilih." };
