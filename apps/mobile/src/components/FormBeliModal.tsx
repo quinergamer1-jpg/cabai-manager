@@ -50,6 +50,8 @@ interface NotaItem {
 interface NotaDraft {
   items: NotaItem[];
   ongkir: number;
+  tokoId: string | null;
+  tokoBaruNama: string;
 }
 
 export function FormBeliModal({
@@ -92,6 +94,8 @@ export function FormBeliModal({
   const [hargaKemasan, setHargaKemasan] = useState("");
   const [notaItems, setNotaItems] = useState<NotaItem[]>([]);
   const [notaDrafts, setNotaDrafts] = useState<NotaDraft[]>([]);
+  const [notaTokoId, setNotaTokoId] = useState<string>("");
+  const [notaTokoBaruNama, setNotaTokoBaruNama] = useState("");
 
   // Ongkir & pembayaran
   const [ongkirStr, setOngkirStr] = useState("");
@@ -220,7 +224,7 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
     }
-    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum }]);
+    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim() }]);
     setNotaItems([]);
     setOngkirStr("");
     setProdukId("");
@@ -228,6 +232,8 @@ export function FormBeliModal({
     setItemTokoId("");
     setItemTokoBaruMode(false);
     setItemTokoBaruNama("");
+    setNotaTokoId("");
+    setNotaTokoBaruNama("");
     Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
   }
 
@@ -306,8 +312,8 @@ export function FormBeliModal({
         jumlahKemasan: jml,
         isiPerKemasan: isi,
         hargaPerKemasan: hrg,
-        tokoId: itemTokoId || null,
-        tokoBaruNama: itemTokoBaruMode ? itemTokoBaruTrim : "",
+        tokoId: (notaTokoId || itemTokoId) || null,
+        tokoBaruNama: notaTokoBaruNama.trim() || (itemTokoBaruMode ? itemTokoBaruTrim : ""),
       },
     ]);
     setJumlahKemasan("");
@@ -337,6 +343,7 @@ export function FormBeliModal({
       setTokoKelolaNama("");
       setShowKelolaToko(false);
       setItemTokoId(id);
+      setNotaTokoId(id);
       setItemTokoBaruMode(false);
       await onSaved();
     } catch (e) {
@@ -591,6 +598,26 @@ export function FormBeliModal({
             <Text style={[styles.hintText, { marginBottom: 8 }]}>
               Satu nota bisa berisi banyak produk. Untuk setiap produk: pilih/daftarkan produk → isi kemasan, harga, dan toko → tekan “Masukkan ke Daftar Nota”. Ulangi untuk produk berikutnya.
             </Text>
+            <View style={{ backgroundColor: "#FFF8E1", borderColor: "#FFB300", borderWidth: 1, borderRadius: 8, padding: 9, marginBottom: 10 }}>
+              <Text style={[styles.label, { color: "#6D4C41" }]}>Toko untuk nota ini</Text>
+              <Text style={styles.hintText}>Toko ini otomatis dipakai untuk setiap produk yang Anda tambahkan ke nota.</Text>
+              <View style={styles.chipRow}>
+                <TouchableOpacity style={[styles.chip, !notaTokoId && !notaTokoBaruNama && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(""); }}>
+                  <Text style={[styles.chipText, !notaTokoId && !notaTokoBaruNama && styles.chipTextActive]}>Umum</Text>
+                </TouchableOpacity>
+                {tokoList.map((t) => (
+                  <TouchableOpacity key={t.id} style={[styles.chip, notaTokoId === t.id && styles.chipActive]} onPress={() => { setNotaTokoId(t.id); setNotaTokoBaruNama(""); }}>
+                    <Text style={[styles.chipText, notaTokoId === t.id && styles.chipTextActive]}>{t.nama}</Text>
+                  </TouchableOpacity>
+                ))}
+                <TouchableOpacity style={[styles.chip, !!notaTokoBaruNama && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(notaTokoBaruNama || " "); }}>
+                  <Text style={[styles.chipText, !!notaTokoBaruNama && styles.chipTextActive]}>+ Toko Baru</Text>
+                </TouchableOpacity>
+              </View>
+              {!!notaTokoBaruNama ? (
+                <TextInput style={[styles.input, { marginTop: 6 }]} value={notaTokoBaruNama.trim()} onChangeText={setNotaTokoBaruNama} placeholder="Nama toko baru untuk nota ini" />
+              ) : null}
+            </View>
             <View style={styles.rowBetween}>
               <Text style={styles.label}>1. Pilih produk yang dibeli</Text>
               <TouchableOpacity onPress={() => setShowProdukBaru((v) => !v)}>
@@ -920,7 +947,7 @@ export function FormBeliModal({
               {notaDrafts.map((n, i) => (
                 <View key={`draft-${i}`} style={{ backgroundColor: "#E8F5E9", borderRadius: 8, padding: 8, marginBottom: 6 }}>
                   <Text style={{ fontWeight: "700", color: "#1B5E20" }}>Nota {i + 1} tersimpan sementara</Text>
-                  <Text style={styles.hintText}>{n.items.length} produk · Ongkir {formatRupiah(n.ongkir)} · Total {formatRupiah(hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal)}</Text>
+                  <Text style={styles.hintText}>{n.items.length} produk · Toko {(tokoList.find((t) => t.id === n.tokoId)?.nama ?? n.tokoBaruNama) || "Umum"} · Ongkir {formatRupiah(n.ongkir)} · Total {formatRupiah(hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal)}</Text>
                 </View>
               ))}
               {notaItems.length === 0 ? (
