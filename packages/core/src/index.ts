@@ -8,3 +8,5 @@ export * from "./biayaAdmin.ts";
 export * from "./rekonsiliasi.ts";
 export * from "./pembayaranBagian.ts";
 export * from "./namaProduk.ts";
+export * from "./biayaProdukFifo.ts";
+export * from "./upahAktivitas.ts";

@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { hitungBiayaPemakaianBerikutnya, hitungKeluarCadangan, hitungUpahAktivitas, type BeliRow, type AppRow } from "@cabai/core";
 import { tampilkanError } from "../lib/konfirmasi";
 import { validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
@@ -73,7 +74,8 @@ export interface FormAktivitasModalProps {
     jenis: string;
   }>;
   stokMap: Record<string, number>;
-  hargaSatuanMap?: Record<string, number>;
+  riwayatStokBeli: BeliRow[];
+  riwayatStokPakai: AppRow[];
   pekerjaList: Array<{ id: string; nama: string; upah_default?: number }>;
   akunList?: SaldoAkun[];
   onClose: () => void;
@@ -89,7 +91,7 @@ interface MixItem {
   jumlahHabis: number;
   dosis: number;
   satuanDosis: string;
-  estimasiBiaya: number;
+  estimasiBiaya: number | null;
 }
 
 function CollapsibleHeader({
@@ -124,7 +126,8 @@ export function FormAktivitasModal({
   petakList,
   produkList,
   stokMap,
-  hargaSatuanMap = {},
+  riwayatStokBeli,
+  riwayatStokPakai,
   pekerjaList,
   akunList = [],
   onClose,
@@ -229,9 +232,12 @@ export function FormAktivitasModal({
   const hstTampil = hstPadaTanggal(tanggalMulai, tanggal) ?? hst;
 
   const biayaProdukOnly = useMemo(
-    () => mixList.reduce((a, b) => a + b.estimasiBiaya, 0),
+    () => mixList.reduce((a, b) => a + (b.estimasiBiaya ?? 0), 0),
     [mixList],
   );
+  const pratinjauDosis = pakaiTakaran
+    ? Number(takaranPerPetak.replace(",", ".") || 0) * jumlahPetakTerpilih
+    : Number(dosisPerLiter.replace(",", ".") || 0) * volumeAir;
 
   const totalUpahPekerja = useMemo(() => {
     const h = Number(lamaHari.replace(",", ".") || "0");
@@ -240,7 +246,7 @@ export function FormAktivitasModal({
       const custom = upahMap[id];
       const nominal = custom
         ? Number(custom.replace(/\D/g, "") || "0")
-        : Math.round((p?.upah_default ?? 55000) * (h > 0 ? h : 0.5));
+        : hitungUpahAktivitas(h > 0 ? h : 0.5, p?.upah_default ?? 55000);
       return sum + nominal;
     }, 0);
   }, [pekerjaIds, pekerjaList, upahMap, lamaHari]);
@@ -287,7 +293,7 @@ export function FormAktivitasModal({
       );
       return;
     }
-    const hargaSatuan = hargaSatuanMap[prod.id] ?? 0;
+    const estimasiBiaya = hitungBiayaPemakaianBerikutnya(riwayatStokBeli, riwayatStokPakai, prod.id, jumlahHabis, tanggal);
     setMixList((prev) => [
       ...prev,
       {
@@ -297,7 +303,7 @@ export function FormAktivitasModal({
         jumlahHabis,
         dosis,
         satuanDosis: pakaiTakaran ? "per petak" : "per L",
-        estimasiBiaya: Math.round(jumlahHabis * hargaSatuan),
+        estimasiBiaya,
       },
     ]);
     setDosisPerLiter("");
@@ -388,9 +394,8 @@ export function FormAktivitasModal({
         const absRows = pekerjaIds.map((pid) => {
           const p = pekerjaList.find((x) => x.id === pid);
           const custom = upahMap[pid];
-          const upah = custom
-            ? Number(custom.replace(/\D/g, "") || "0")
-            : Math.round((p?.upah_default ?? 55000) * (h > 0 ? h : 0.5));
+          const upah = hitungUpahAktivitas(h > 0 ? h : 0.5, p?.upah_default ?? 55000,
+            custom?.trim() ? Number(custom.replace(/\D/g, "")) : undefined);
           return {
             id: makeUuid(),
             siklus_id: siklusId,
@@ -400,6 +405,7 @@ export function FormAktivitasModal({
             kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}${pakaiTakaran ? "" : ` (${volumeAir}L)`}`,
             jumlah_hari: h > 0 ? h : 0.5,
             upah,
+            terbayar: metodePekerja === "hutang" ? 0 : upah,
             status_bayar: metodePekerja === "hutang" ? "belum" : "lunas",
             created_by: penggunaId,
           };
@@ -408,7 +414,7 @@ export function FormAktivitasModal({
         if (errAbs) throw errAbs;
 
         if (metodePekerja !== "hutang" && totalUpahPekerja > 0) {
-          await supabase.from("pengeluaran").insert({
+          const { error: errUpah } = await supabase.from("pengeluaran").insert({
             id: makeUuid(),
             siklus_id: siklusId,
             tanggal,
@@ -416,11 +422,13 @@ export function FormAktivitasModal({
             barang_jasa: `Upah ${LABEL_JENIS[jenis]} (${pekerjaIds.length} org, ${metodePekerja})`,
             kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}`,
             total: totalUpahPekerja,
+            metode: metodePekerja === "transfer" ? "transfer" : "tunai",
             sumber_dana: metodePekerja === "cadangan" ? "cadangan" : "kas",
             akun_id: metodePekerja === "cadangan" ? null : (akunPekerjaId || akunList.find((a) => a.jenis === (metodePekerja === "transfer" ? "bank" : "kas"))?.id || null),
             status_anggaran: "dalam_pagu",
             created_by: penggunaId,
           });
+          if (errUpah) throw errUpah;
         }
       }
 
@@ -801,6 +809,9 @@ export function FormAktivitasModal({
                         <Text style={styles.addBtnText}>+ Tambah produk</Text>
                       </TouchableOpacity>
                     </View>
+                    {produkId && Number.isFinite(pratinjauDosis) && pratinjauDosis > 0 ? (
+                      <Text style={styles.accSub}>Perkiraan pemakaian stok {pratinjauDosis} {produkList.find((p) => p.id === produkId)?.satuan_default}</Text>
+                    ) : null}
 
                     {mixList.length > 0 && (
                       <View style={styles.mixBox}>
@@ -808,7 +819,7 @@ export function FormAktivitasModal({
                         {mixList.map((m, idx) => (
                           <View key={`${m.produkId}-${idx}`} style={styles.mixRow}>
                             <Text style={{ flex: 1, fontSize: 13, color: "#1F2937" }}>
-                              {m.nama}: {m.jumlahHabis} {m.satuan} ({formatRupiah(m.estimasiBiaya)})
+                              {m.nama}: {m.jumlahHabis} {m.satuan} · {m.estimasiBiaya == null ? "Biaya belum tersedia" : formatRupiah(m.estimasiBiaya)}
                             </Text>
                             <TouchableOpacity
                               onPress={() => setMixList((prev) => prev.filter((_, i) => i !== idx))}
@@ -1010,7 +1021,7 @@ export function FormAktivitasModal({
             {/* Ringkasan Biaya & HPP */}
             <View style={styles.summaryBox}>
               <Text style={styles.summaryLine}>
-                Biaya Produk Only: <Text style={styles.bold}>{formatRupiah(biayaProdukOnly)}</Text>
+                Biaya produk: <Text style={styles.bold}>{mixList.some((m) => m.estimasiBiaya == null) ? "Belum lengkap" : formatRupiah(biayaProdukOnly)}</Text>
                 {totalTanaman > 0 ? ` (≈ ${formatRupiah(Math.round(biayaProdukOnly / totalTanaman))}/tanaman)` : ""}
               </Text>
               <Text style={styles.summaryLine}>

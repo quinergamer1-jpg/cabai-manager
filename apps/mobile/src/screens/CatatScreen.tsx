@@ -22,6 +22,8 @@ import {
   hitungTotalPembelian,
   normalisasiNamaProduk,
   validasiPemakaianStok,
+  type BeliRow,
+  type AppRow,
 } from "@cabai/core";
 import { hitungSemuaSaldoAkun, validasiSaldoAkun, type AkunDana, type SaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
@@ -208,6 +210,8 @@ export default function CatatScreen({
   const [pekerjaList, setPekerjaList] = useState<PekerjaRow[]>([]);
   const [stokMap, setStokMap] = useState<Record<string, number>>({});
   const [stokDetail, setStokDetail] = useState<Record<string, { masuk: number; keluar: number }>>({});
+  const [riwayatStokBeli, setRiwayatStokBeli] = useState<BeliRow[]>([]);
+  const [riwayatStokPakai, setRiwayatStokPakai] = useState<AppRow[]>([]);
   const [petikanList, setPetikanList] = useState<PetikanRow[]>([]);
   const [piutangList, setPiutangList] = useState<PiutangRow[]>([]);
   const [aplikasiList, setAplikasiList] = useState<AplikasiRow[]>([]);
@@ -446,7 +450,7 @@ export default function CatatScreen({
 
       const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData, error: ptkError }, { data: pekData }, { data: appSemua }, { data: cuacaData }] =
         await Promise.all([
-          supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", aktifId),
+          supabase.from("pembelian").select("produk_id, jumlah, tanggal, total").eq("siklus_id", aktifId),
           supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
           supabase
             .from("petikan")
@@ -476,7 +480,7 @@ export default function CatatScreen({
             .order("nama", { ascending: true }),
           supabase
             .from("aplikasi")
-            .select("jenis, tanggal")
+            .select("jenis, tanggal, produk_id, jumlah_habis, created_at")
             .eq("siklus_id", aktifId)
             .order("tanggal", { ascending: false }),
           supabase
@@ -488,6 +492,8 @@ export default function CatatScreen({
             .limit(1),
         ]);
       if (ptkError) throw ptkError;
+      setRiwayatStokBeli((beliData ?? []).map((b) => ({ produk_id: b.produk_id, tanggal: b.tanggal, jumlah: Number(b.jumlah), total: Number(b.total) })));
+      setRiwayatStokPakai((appSemua ?? []).map((a) => ({ produk_id: a.produk_id, tanggal: a.tanggal, jumlah_habis: Number(a.jumlah_habis), created_at: a.created_at })));
 
       const masukMap: Record<string, number> = {};
       for (const b of beliData ?? []) {
@@ -3267,6 +3273,8 @@ export default function CatatScreen({
         petakList={petakList}
         produkList={produkList}
         stokMap={stokMap}
+        riwayatStokBeli={riwayatStokBeli}
+        riwayatStokPakai={riwayatStokPakai}
         pekerjaList={pekerjaList}
         akunList={akunList}
         onClose={() => setMode(null)}
