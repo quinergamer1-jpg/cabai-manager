@@ -148,6 +148,21 @@ export function FormBeliModal({
   );
 
   const produkTerpilih = produkList.find((p) => p.id === produkId) ?? null;
+  const produkMirip = useMemo(() => {
+    const q = cariProduk.trim().toLowerCase();
+    if (!q) return [];
+    const kata = q.split(/\s+/).filter(Boolean);
+    return produkList
+      .map((p) => {
+        const nama = p.nama.toLowerCase();
+        const skor = kata.reduce((n, k) => n + (nama.includes(k) ? 1 : 0), 0) + (nama[0] === q[0] ? 0.25 : 0);
+        return { p, skor };
+      })
+      .filter((x) => x.skor > 0 && !x.p.nama.toLowerCase().includes(q))
+      .sort((a, b) => b.skor - a.skor)
+      .slice(0, 5)
+      .map((x) => x.p);
+  }, [cariProduk, produkList]);
   const itemTokoTerpilih = tokoList.find((t) => t.id === itemTokoId) ?? null;
   const itemTokoBaruTrim = itemTokoBaruNama.trim();
   const namaTokoItem = itemTokoTerpilih?.nama ?? (itemTokoBaruMode ? itemTokoBaruTrim : "");
@@ -662,6 +677,18 @@ export function FormBeliModal({
                 >
                   <Text style={styles.primaryBtnText}>Tambah “{cariProduk.trim()}” sebagai Produk Baru</Text>
                 </TouchableOpacity>
+                {produkMirip.length > 0 ? (
+                  <View style={{ marginTop: 8 }}>
+                    <Text style={[styles.hintText, { fontWeight: "700" }]}>Mungkin maksud Anda:</Text>
+                    <View style={styles.chipRow}>
+                      {produkMirip.map((p) => (
+                        <TouchableOpacity key={p.id} style={styles.chip} onPress={() => { setProdukId(p.id); setCariProduk(p.nama); }}>
+                          <Text style={styles.chipText}>{p.nama} ({p.satuan_default})</Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
               </View>
             ) : null}
             <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
