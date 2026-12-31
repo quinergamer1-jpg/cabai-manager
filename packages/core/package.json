@@ -7,6 +7,6 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "node --experimental-strip-types --test tests/contoh-uji.test.ts"
+    "test": "node --experimental-strip-types --test tests/*.test.ts"
   }
 }
