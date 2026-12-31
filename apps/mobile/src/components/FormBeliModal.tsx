@@ -415,6 +415,26 @@ export function FormBeliModal({
         : "Pilih akun kas yang membayar nota ini.");
       return;
     }
+    const akunKasDefault = akunList.find((a) => a.jenis === "kas")?.id ?? null;
+    const totalPerAkun = new Map<string, number>();
+    for (const nota of semuaNota) {
+      if (nota.metode !== "tunai" && nota.metode !== "transfer") continue;
+      const idAkun = nota.akunId || (nota.metode === "tunai" ? akunKasDefault : null);
+      if (!idAkun) continue;
+      const total = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
+      totalPerAkun.set(idAkun, (totalPerAkun.get(idAkun) ?? 0) + total);
+    }
+    for (const [idAkun, total] of totalPerAkun) {
+      const akun = akunList.find((a) => a.id === idAkun);
+      const saldo = Number((akun as { saldo?: number } | undefined)?.saldo ?? 0);
+      if (akun && total > saldo) {
+        Alert.alert(
+          "Saldo tidak cukup",
+          `${akun.nama}: kebutuhan ${formatRupiah(total)}, saldo tersedia ${formatRupiah(saldo)}. Pilih akun lain atau kurangi nominal nota.`,
+        );
+        return;
+      }
+    }
     // Hitung nomor nota berikutnya untuk ditampilkan di konfirmasi
     const { data: kelompokLama } = await supabase
       .from("pembelian")
