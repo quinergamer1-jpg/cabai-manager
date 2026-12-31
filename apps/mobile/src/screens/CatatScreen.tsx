@@ -4808,7 +4808,16 @@ export default function CatatScreen({
                     a.tanggal < b.tanggal ? 1 : -1,
                   );
                   if (daftar.length === 0) {
-                    return <Text style={styles.muted}>Tidak ada pembelian cocok.</Text>;
+                    return <View style={styles.card}>
+                      <Text style={styles.muted}>Tidak ada pembelian sesuai filter pada siklus ini.</Text>
+                      <TouchableOpacity style={styles.chip} onPress={() => {
+                        setRiwayatProdukId(""); setRiwayatTokoId(""); setRiwayatCari(""); setRiwayatBulan("");
+                      }}><Text style={styles.chipText}>Tampilkan semua nota</Text></TouchableOpacity>
+                      {riwayatProdukId ? <TouchableOpacity style={styles.chip} onPress={() => void muatProdRiwayat(riwayatProdukId).then(() => {
+                        const p = produkList.find((x) => x.id === riwayatProdukId);
+                        if (p) { setSelectedProduk(p); setMode("produk_detail"); }
+                      })}><Text style={styles.chipText}>Riwayat produk semua siklus</Text></TouchableOpacity> : null}
+                    </View>;
                   }
                   const produkTerlihat = new Set(daftar.flatMap((g) => g.rows.map((r) => r.produk_id)));
                   const hargaDasar = riwayatBeli
@@ -4862,6 +4871,15 @@ export default function CatatScreen({
                           <Text style={styles.muted}>Stok {r.jumlah} {r.satuan} · Harga dasar {formatRupiah(Number(r.harga_per_satuan_dasar ?? r.harga_satuan))}/{r.satuan}</Text>
                           <Text style={styles.muted}>Ongkir bagian {formatRupiah(r.ongkir)} · Total {formatRupiah(r.total)}</Text>
                           {r.bukti_ref ? <Text style={styles.muted}>Bukti Telegram · {r.bukti_ref}</Text> : null}
+                          {r.produk_id ? <TouchableOpacity style={styles.chip} onPress={() => {
+                            const p = produkList.find((x) => x.id === r.produk_id);
+                            if (!p) return;
+                            setSelectedProduk(p); setEditProdNama(p.nama); setEditProdSatuan(p.satuan_default);
+                            setEditProdStokMin(p.stok_min != null ? String(p.stok_min) : "");
+                            setEditProdJenis(p.jenis); setEditProdUnsur(p.unsur_hara ?? ""); setEditProdBahan(p.bahan_aktif ?? "");
+                            setKoreksiJumlah(""); setKoreksiAlasan(""); setKoreksiError(null);
+                            setMode("produk_detail"); void muatProdRiwayat(p.id);
+                          }}><Text style={styles.chipText}>Buka riwayat produk →</Text></TouchableOpacity> : null}
                         </View>
                       ))}
                       <Text style={[styles.value, { marginTop: 8 }]}>Pembayaran</Text>

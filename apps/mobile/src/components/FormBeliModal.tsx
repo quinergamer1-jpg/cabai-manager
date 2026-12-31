@@ -1651,7 +1651,11 @@ export function FormBeliModal({
             <TouchableOpacity
               style={[styles.footerBtn, styles.primaryBtn]}
               onPress={() => {
-                if (langkah === 1 && !notaItems.length) { Alert.alert("Produk belum masuk", "Masukkan minimal satu produk ke nota."); return; }
+                if (langkah === 1 && showBanyakProduk && barisProduk.some((b) => b.nama.trim())) {
+                  void masukkanBanyakProduk();
+                  return;
+                }
+                if (langkah === 1 && !notaItems.length) { Alert.alert("Produk belum masuk", "Isi rincian produk lalu lanjut ke pembayaran."); return; }
                 if (langkah < 2) setLangkah(langkah + 1);
                 else void cekSebelumSimpan();
               }}
