@@ -344,8 +344,28 @@ export function FormBeliModal({
     setBayarGabungan(false);
     setBagianBayar([{ metode: "tunai", akunId: "", nominal: "" }, { metode: "transfer", akunId: "", nominal: "" }]);
     setBuktiRef("");
-    Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
     return true;
+  }
+
+  function bukaNotaSementara(i: number) {
+    if (notaItems.length) {
+      Alert.alert("Nota aktif masih berisi barang", "Selesaikan nota aktif sebelum membuka nota sementara.");
+      return;
+    }
+    const n = notaDrafts[i];
+    if (!n) return;
+    setNotaItems(n.items);
+    setNotaTokoId(n.tokoId ?? "");
+    setNotaTokoBaruNama(n.tokoBaruNama);
+    setOngkirStr(n.ongkir ? formatInputRibuan(String(n.ongkir)) : "");
+    setAdminStr(n.admin ? formatInputRibuan(String(n.admin)) : "");
+    setMetode(n.metode);
+    setAkunId(n.akunId);
+    setBuktiRef(n.buktiRef);
+    setBayarGabungan(!!n.bagianBayar);
+    if (n.bagianBayar) setBagianBayar(n.bagianBayar);
+    setNotaDrafts((prev) => prev.filter((_, j) => j !== i));
+    setLangkah(2);
   }
 
   const previewBiayaPerIsi = useMemo(() => {
@@ -457,7 +477,7 @@ export function FormBeliModal({
         tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(),
       }))]);
       setBarisProduk([{ ...BARIS_BARU }]);
-      setShowBanyakProduk(false);
+      setLangkah(2);
       await onSaved();
     } catch (e) {
       tampilkanError("Gagal menambah produk", getErrMsg(e, "Periksa koneksi lalu coba kembali."));
@@ -507,6 +527,7 @@ export function FormBeliModal({
     setItemTokoBaruMode(false);
     setItemTokoBaruNama("");
     setShowTokoPengecualian(false);
+    setLangkah(2);
   }
 
   /** Daftarkan toko baru langsung dari form beli, lalu langsung memilihnya. */
@@ -895,6 +916,15 @@ export function FormBeliModal({
           </View>
           <ScrollView key={langkah} showsVerticalScrollIndicator style={styles.scroll} keyboardShouldPersistTaps="handled">
             {langkah === 0 ? <>
+            {notaDrafts.length ? <View style={styles.productCard}>
+              <Text style={styles.stepTitle}>Nota sementara</Text>
+              {notaDrafts.map((n, i) => <TouchableOpacity key={i} style={styles.outlineBtn} onPress={() => bukaNotaSementara(i)}>
+                <Text style={styles.outlineBtnText}>Periksa nota {i + 1} · {n.items.length} barang · {formatRupiah(hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal + n.admin)}</Text>
+              </TouchableOpacity>)}
+              <TouchableOpacity style={styles.primaryBtn} onPress={() => void cekSebelumSimpan()}>
+                <Text style={styles.primaryBtnText}>Lihat konfirmasi semua nota</Text>
+              </TouchableOpacity>
+            </View> : null}
             <Text style={styles.stepTitle}>Dari toko mana?</Text>
             <Text style={styles.stepHelp}>Pilih toko pada nota. Jika belum terdaftar, tambahkan di bawah.</Text>
             <View style={{ backgroundColor: "#E0F2FE", borderColor: "#0369A1", borderWidth: 2, borderRadius: 10, padding: 12, marginBottom: 10 }}>
@@ -1031,7 +1061,7 @@ export function FormBeliModal({
                   <Text style={styles.outlineBtnText}>+ Tambah baris produk</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.primaryBtn} disabled={saving} onPress={masukkanBanyakProduk}>
-                  <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Masukkan semua ke nota"}</Text>
+                  <Text style={styles.primaryBtnText}>{saving ? "Menyiapkan..." : "Lanjut ke pembayaran"}</Text>
                 </TouchableOpacity>
               </View>
             ) : null}
@@ -1370,7 +1400,7 @@ export function FormBeliModal({
                   <Text style={styles.hintText}>Belum pernah beli produk ini di siklus ini.</Text>
                 ) : null}
                 <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={tambahKeNota}>
-                  <Text style={styles.outlineBtnText}>+ Masukkan ke Daftar Nota</Text>
+                  <Text style={styles.outlineBtnText}>Masukkan barang & lanjut ke pembayaran</Text>
                 </TouchableOpacity>
               </View>
             )}

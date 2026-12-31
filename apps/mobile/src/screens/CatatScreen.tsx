@@ -167,6 +167,7 @@ export default function CatatScreen({
       satuan: string;
       harga_satuan: number;
       jumlah_kemasan: number | null;
+      jenis_kemasan: string | null;
       isi_per_kemasan: number | null;
       satuan_isi: string | null;
       harga_per_kemasan: number | null;
@@ -178,6 +179,8 @@ export default function CatatScreen({
       toko_id: string | null;
       kelompok_id: string | null;
       sumber_dana: string | null;
+      metode: string | null;
+      bukti_ref: string | null;
       akun_id: string | null;
       produk_id: string | null;
       void_untuk_kelompok_id: string | null;
@@ -185,6 +188,8 @@ export default function CatatScreen({
       toko: { nama: string } | null;
     }>
   >([]);
+  const [riwayatBayar, setRiwayatBayar] = useState<Record<string, Array<{ sumber: string; metode: string | null; akunId: string | null; jumlah: number }>>>({});
+  const [riwayatAdmin, setRiwayatAdmin] = useState<Record<string, number>>({});
   const [riwayatCari, setRiwayatCari] = useState("");
   const [riwayatTokoId, setRiwayatTokoId] = useState<string>("");
   const [riwayatSumberDana, setRiwayatSumberDana] = useState<string>("");
@@ -1790,7 +1795,7 @@ export default function CatatScreen({
     try {
       const { data, error } = await supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, produk_id, kelompok_id, sumber_dana, akun_id, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, jenis_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, produk_id, kelompok_id, sumber_dana, metode, akun_id, bukti_ref, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: false })
         .limit(300);
@@ -1803,6 +1808,7 @@ export default function CatatScreen({
           satuan: String(r.satuan),
           harga_satuan: Number(r.harga_satuan),
           jumlah_kemasan: r.jumlah_kemasan == null ? null : Number(r.jumlah_kemasan),
+          jenis_kemasan: r.jenis_kemasan == null ? null : String(r.jenis_kemasan),
           isi_per_kemasan: r.isi_per_kemasan == null ? null : Number(r.isi_per_kemasan),
           satuan_isi: r.satuan_isi == null ? null : String(r.satuan_isi),
           harga_per_kemasan: r.harga_per_kemasan == null ? null : Number(r.harga_per_kemasan),
@@ -1814,6 +1820,8 @@ export default function CatatScreen({
           toko_id: (r.toko_id as string | null) ?? null,
           kelompok_id: (r.kelompok_id as string | null) ?? null,
           sumber_dana: (r.sumber_dana as string | null) ?? null,
+          metode: (r.metode as string | null) ?? null,
+          bukti_ref: (r.bukti_ref as string | null) ?? null,
           akun_id: (r.akun_id as string | null) ?? null,
           produk_id: (r.produk_id as string | null) ?? null,
           void_untuk_kelompok_id: (r.void_untuk_kelompok_id as string | null) ?? null,
@@ -1821,6 +1829,24 @@ export default function CatatScreen({
           toko: Array.isArray(r.toko) ? ((r.toko[0] as { nama: string }) ?? null) : (r.toko as { nama: string } | null),
         })),
       );
+      const kelompok = [...new Set((data ?? []).map((r) => r.kelompok_id).filter((id): id is string => !!id))];
+      setRiwayatBayar({});
+      setRiwayatAdmin({});
+      if (kelompok.length) {
+        const [{ data: bagian }, { data: admin }] = await Promise.all([
+          supabase.from("pembelian_bayar").select("kelompok_id, sumber_dana, metode, akun_id, jumlah").in("kelompok_id", kelompok).is("deleted_at", null),
+          supabase.from("pengeluaran").select("kegiatan, total").in("kegiatan", kelompok.map((id) => `Nota pembelian ${id}`)),
+        ]);
+        const bayar: typeof riwayatBayar = {};
+        for (const b of bagian ?? []) (bayar[b.kelompok_id] ??= []).push({ sumber: b.sumber_dana, metode: b.metode, akunId: b.akun_id, jumlah: Number(b.jumlah) });
+        setRiwayatBayar(bayar);
+        const biaya: Record<string, number> = {};
+        for (const a of admin ?? []) {
+          const id = String(a.kegiatan).replace("Nota pembelian ", "");
+          biaya[id] = (biaya[id] ?? 0) + Number(a.total);
+        }
+        setRiwayatAdmin(biaya);
+      }
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal memuat riwayat pembelian."));
     } finally {
@@ -4726,7 +4752,6 @@ export default function CatatScreen({
                   >();
                   for (const r of riwayatBeli) {
                     if (Number(r.jumlah) <= 0) continue;
-                    if (!lolosFilter(r)) continue;
                     const isKelompok = !!r.kelompok_id;
                     const key = isKelompok ? (r.kelompok_id as string) : r.id;
                     let g = groups.get(key);
@@ -4745,12 +4770,13 @@ export default function CatatScreen({
                     g.rows.push(r);
                     g.total += Number(r.total);
                   }
-                  const daftar = [...groups.values()].sort((a, b) =>
+                  const daftar = [...groups.values()].filter((g) => g.rows.some(lolosFilter)).sort((a, b) =>
                     a.tanggal < b.tanggal ? 1 : -1,
                   );
                   if (daftar.length === 0) {
                     return <Text style={styles.muted}>Tidak ada pembelian cocok.</Text>;
                   }
+                  const produkTerlihat = new Set(daftar.flatMap((g) => g.rows.map((r) => r.produk_id)));
                   const hargaDasar = riwayatBeli
                     .filter((r) => r.jumlah > 0 && lolosFilter(r))
                     .map((r) => Number(r.harga_per_satuan_dasar ?? r.harga_satuan))
@@ -4762,12 +4788,12 @@ export default function CatatScreen({
                     : 0;
                   return (
                     <>
-                      <View style={[styles.card, { backgroundColor: "#F1F8E9" }]}>
+                      {produkTerlihat.size === 1 ? <View style={[styles.card, { backgroundColor: "#F1F8E9" }]}>
                         <Text style={styles.value}>Ringkasan harga dasar</Text>
                         <Text style={styles.muted}>
                           Terakhir {formatRupiah(hargaTerakhir)} · Termurah {formatRupiah(hargaTermurah)} · Rata-rata {formatRupiah(hargaRata)} per satuan
                         </Text>
-                      </View>
+                      </View> : null}
                       {daftar.map((g) => (
                     <View key={g.key} style={styles.card}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -4789,15 +4815,26 @@ export default function CatatScreen({
                         ) : null}
                       </View>
                       <Text style={styles.muted}>
-                        {g.rows.length} item · Total {formatRupiah(g.total)}
+                        {g.rows.length} barang · Total termasuk admin {formatRupiah(g.total + (riwayatAdmin[g.key] ?? 0))}
                       </Text>
                       {g.rows.map((r) => (
-                        <Text key={r.id} style={[styles.muted, { marginTop: 2 }]}>
-                        • {r.produk?.nama ?? "Produk"} — {r.toko?.nama ?? r.supplier ?? "Umum"} ·{" "}
-                          {r.jumlah_kemasan != null ? `${Number(r.jumlah_kemasan)} kemasan × ${Number(r.isi_per_kemasan)} ${r.satuan_isi}` : `${Number(r.jumlah)} ${r.satuan}`} · {formatRupiah(Number(r.harga_per_kemasan ?? r.harga_satuan))}/kemasan · dasar {formatRupiah(Number(r.harga_per_satuan_dasar ?? r.harga_satuan))}/{r.satuan} · total {formatRupiah(Number(r.total))}
-                          {Number(r.ongkir) > 0 ? ` · ongkir ${formatRupiah(Number(r.ongkir))}` : ""} · dana {r.sumber_dana ?? "kas"} · akun {akunList.find((a) => a.id === r.akun_id)?.nama ?? "-"}
-                        </Text>
+                        <View key={r.id} style={{ backgroundColor: "#F1F5F4", borderRadius: 8, padding: 8, marginTop: 6 }}>
+                          <Text style={styles.value}>{r.produk?.nama ?? "Produk"}</Text>
+                          <Text style={styles.muted}>Toko · {r.toko?.nama ?? r.supplier ?? "Tanpa toko"}</Text>
+                          <Text style={styles.muted}>
+                            {r.jumlah_kemasan != null ? `${r.jumlah_kemasan} ${r.jenis_kemasan ?? "kemasan"} × ${r.isi_per_kemasan} ${r.satuan_isi}` : `${r.jumlah} ${r.satuan}`}
+                            {" · "}{formatRupiah(Number(r.harga_per_kemasan ?? r.harga_satuan))}/kemasan
+                          </Text>
+                          <Text style={styles.muted}>Stok {r.jumlah} {r.satuan} · Harga dasar {formatRupiah(Number(r.harga_per_satuan_dasar ?? r.harga_satuan))}/{r.satuan}</Text>
+                          <Text style={styles.muted}>Ongkir bagian {formatRupiah(r.ongkir)} · Total {formatRupiah(r.total)}</Text>
+                          {r.bukti_ref ? <Text style={styles.muted}>Bukti Telegram · {r.bukti_ref}</Text> : null}
+                        </View>
                       ))}
+                      <Text style={[styles.value, { marginTop: 8 }]}>Pembayaran</Text>
+                      {riwayatBayar[g.key]?.length ? riwayatBayar[g.key].map((b, i) => (
+                        <Text key={i} style={styles.muted}>{b.metode ?? b.sumber} · {akunList.find((a) => a.id === b.akunId)?.nama ?? b.sumber} · {formatRupiah(b.jumlah)}</Text>
+                      )) : <Text style={styles.muted}>{g.rows[0].sumber_dana ?? "kas"} · {g.rows[0].metode ?? "-"} · {akunList.find((a) => a.id === g.rows[0].akun_id)?.nama ?? "-"}</Text>}
+                      <Text style={styles.muted}>Ongkir nota {formatRupiah(g.rows.reduce((a, r) => a + r.ongkir, 0))} · Admin {formatRupiah(riwayatAdmin[g.key] ?? 0)}</Text>
                     </View>
                       ))}
                     </>
