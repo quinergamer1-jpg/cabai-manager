@@ -381,6 +381,10 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Pilih rekening tujuan untuk pembayaran transfer.");
       return;
     }
+    if (new Set(semuaNota.map((n) => n.metode)).size > 1) {
+      Alert.alert("Validasi", "Sumber dana berbeda antar-nota belum dapat digabung dalam satu sesi. Simpan nota dengan sumber dana yang sama, atau buat sesi baru.");
+      return;
+    }
     // Hitung nomor nota berikutnya untuk ditampilkan di konfirmasi
     const { data: kelompokLama } = await supabase
       .from("pembelian")
