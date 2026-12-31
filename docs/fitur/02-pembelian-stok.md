@@ -17,6 +17,7 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Satuan kemasan pembelian (pcs, box, botol, bungkus, sak, jeriken, rol, atau pak) dipilih per baris dan disimpan di `jenis_kemasan`. Contohnya 2 box berisi 500 ml per box menghasilkan 1.000 ml stok. Data lama yang belum memiliki jenis kemasan tetap kosong.
 - Pengguna dapat menambahkan banyak produk ke nota dan menekan `Tambah Nota Berikutnya` untuk nota lain tanpa menutup form.
 - Sebelum simpan, sistem menampilkan ringkasan jumlah nota, produk, ongkir, total, dan pemisahan sumber dana.
+- Satu nota dapat dibayar dari beberapa akun kas atau rekening melalui pilihan pembayaran gabungan. Jumlah setiap bagian harus sama dengan total barang, ongkir, dan admin. Rincian pembayaran disimpan di `pembelian_bayar`. Dana cadangan, hutang, pengelola, dan pribadi tetap dipilih sebagai sumber tunggal.
 - Daftar pembelian: kartu per entri, filter per bulan.
 - Stok: daftar produk dengan saldo, sorot yang di bawah batas minimum.
 

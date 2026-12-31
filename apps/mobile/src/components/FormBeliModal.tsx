@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok, normalisasiNamaProduk } from "@cabai/core";
+import { bagiPembayaran, hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok, normalisasiNamaProduk } from "@cabai/core";
 import { type AkunDana, validasiSaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
@@ -21,6 +21,7 @@ const PILIHAN_SATUAN = ["ml", "gram", "pcs"] as const;
 const PILIHAN_KEMASAN = ["pcs", "box", "botol", "bungkus", "sak", "jeriken", "rol", "pak"] as const;
 
 type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang" | "pengelola" | "pribadi";
+type BagianBayar = { metode: "tunai" | "transfer"; akunId: string; nominal: string };
 
 export interface FormBeliModalProps {
   visible: boolean;
@@ -58,6 +59,7 @@ interface NotaDraft {
   metode: MetodeBeli;
   akunId: string;
   buktiRef: string;
+  bagianBayar?: BagianBayar[];
 }
 
 export function FormBeliModal({
@@ -112,10 +114,16 @@ export function FormBeliModal({
   const [adminStr, setAdminStr] = useState("");
   const [metode, setMetode] = useState<MetodeBeli>("tunai");
   const [akunId, setAkunId] = useState<string>("");
+  const [bayarGabungan, setBayarGabungan] = useState(false);
+  const [bagianBayar, setBagianBayar] = useState<BagianBayar[]>([
+    { metode: "tunai", akunId: "", nominal: "" },
+    { metode: "transfer", akunId: "", nominal: "" },
+  ]);
   const [buktiRef, setBuktiRef] = useState("");
   const [sendingFoto, setSendingFoto] = useState(false);
 
   const [saving, setSaving] = useState(false);
+  const [perluPemeriksaan, setPerluPemeriksaan] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [nomorNotaPreview, setNomorNotaPreview] = useState<number | null>(null);
   const [saldoCadangan, setSaldoCadangan] = useState<number | null>(null);
@@ -242,30 +250,49 @@ export function FormBeliModal({
     [notaItems, ongkirNum],
   );
   const semuaNota = useMemo<NotaDraft[]>(
-    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }] : [])],
-    [notaDrafts, notaItems, ongkirNum, adminNum, notaTokoId, notaTokoBaruNama, metode, akunId, buktiRef],
+    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined }] : [])],
+    [notaDrafts, notaItems, ongkirNum, adminNum, notaTokoId, notaTokoBaruNama, metode, akunId, buktiRef, bayarGabungan, bagianBayar],
   );
   const totalSemuaNota = useMemo(
     () => semuaNota.reduce((total, n) => total + hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal + n.admin, 0),
     [semuaNota],
   );
 
+  function validasiBagian(nota: NotaDraft): string | null {
+    if (!nota.bagianBayar) return null;
+    const bagian = nota.bagianBayar;
+    const nominal = bagian.map((p) => Number(p.nominal.replace(/\D/g, "")));
+    if (bagian.length < 2 || bagian.some((p) => !p.akunId) || nominal.some((n) => !Number.isSafeInteger(n) || n <= 0)) {
+      return "Pilih akun dan isi nominal positif untuk setiap bagian pembayaran.";
+    }
+    if (bagian.some((p) => !akunList.some((a) => a.id === p.akunId && (p.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas")))) {
+      return "Akun pembayaran tidak sesuai metode.";
+    }
+    const total = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal + nota.admin;
+    try { bagiPembayaran([total], nominal); } catch {
+      return "Jumlah seluruh bagian pembayaran harus sama dengan total nota termasuk admin.";
+    }
+    return null;
+  }
+
   function tambahNotaBerikutnya() {
     if (notaItems.length === 0) {
       Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
     }
-    if ((metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
+    const pesanBagian = validasiBagian({ items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama, metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined });
+    if (pesanBagian) { Alert.alert("Periksa pembayaran", pesanBagian); return; }
+    if (!bayarGabungan && (metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
       Alert.alert("Validasi", metode === "transfer"
         ? "Pilih rekening untuk nota ini sebelum pindah ke nota berikutnya."
         : "Pilih akun kas untuk nota ini sebelum pindah ke nota berikutnya.");
       return;
     }
-    if (adminNum > 0 && metode !== "tunai" && metode !== "transfer") {
+    if (!bayarGabungan && adminNum > 0 && metode !== "tunai" && metode !== "transfer") {
       Alert.alert("Validasi", "Admin nota ini memerlukan pembayaran tunai atau transfer.");
       return;
     }
-    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }]);
+    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined }]);
     setNotaItems([]);
     setOngkirStr("");
     setAdminStr("");
@@ -279,6 +306,8 @@ export function FormBeliModal({
     setShowTokoPengecualian(false);
     setMetode("tunai");
     setAkunId("");
+    setBayarGabungan(false);
+    setBagianBayar([{ metode: "tunai", akunId: "", nominal: "" }, { metode: "transfer", akunId: "", nominal: "" }]);
     setBuktiRef("");
     Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
   }
@@ -482,7 +511,7 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
       return;
     }
-    if ((metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
+    if (notaItems.length > 0 && !bayarGabungan && (metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
       Alert.alert("Validasi", metode === "transfer"
         ? "Pilih rekening tujuan untuk pembayaran transfer."
         : "Pilih akun kas yang membayar nota ini.");
@@ -490,16 +519,31 @@ export function FormBeliModal({
     }
     const akunKasDefault = akunList.find((a) => a.jenis === "kas")?.id ?? null;
     const totalPerAkun = new Map<string, number>();
+    let totalCadangan = 0;
     for (const nota of semuaNota) {
+      const pesanBagian = validasiBagian(nota);
+      if (pesanBagian) { Alert.alert("Periksa pembayaran", pesanBagian); return; }
+      if (nota.bagianBayar) {
+        for (const p of nota.bagianBayar) totalPerAkun.set(p.akunId, (totalPerAkun.get(p.akunId) ?? 0) + Number(p.nominal.replace(/\D/g, "")));
+        continue;
+      }
       if (nota.admin > 0 && nota.metode !== "tunai" && nota.metode !== "transfer") {
         Alert.alert("Validasi", "Admin nota memerlukan akun tunai atau transfer.");
         return;
       }
+      if (nota.metode === "cadangan") totalCadangan += hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
       if (nota.metode !== "tunai" && nota.metode !== "transfer") continue;
       const idAkun = nota.akunId || (nota.metode === "tunai" ? akunKasDefault : null);
-      if (!idAkun) continue;
+      if (!idAkun || !akunList.some((a) => a.id === idAkun && (nota.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"))) {
+        Alert.alert("Akun belum sesuai", "Pilih akun kas atau rekening yang sesuai pada setiap nota.");
+        return;
+      }
       const total = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal + nota.admin;
       totalPerAkun.set(idAkun, (totalPerAkun.get(idAkun) ?? 0) + total);
+    }
+    if (totalCadangan > 0 && (saldoCadangan === null || totalCadangan > saldoCadangan)) {
+      Alert.alert("Cadangan belum cukup", "Periksa saldo cadangan atau pilih sumber dana lain.");
+      return;
     }
     for (const [idAkun, total] of totalPerAkun) {
       const akun = akunList.find((a) => a.id === idAkun);
@@ -574,7 +618,9 @@ export function FormBeliModal({
   }
 
   async function simpanNota() {
+    if (perluPemeriksaan) return;
     setSaving(true);
+    let notaTercatat = false;
     try {
       const penggunaId = await getPenggunaId();
       const tanggal = todayIso();
@@ -645,9 +691,9 @@ export function FormBeliModal({
           ongkir: h.ongkirProporsional,
           kelompok_id: kelompokId,
           nomor_nota: nomorNota + notaIdx,
-          sumber_dana: nota.metode === "cadangan" ? "cadangan" : nota.metode === "hutang" ? "hutang" : nota.metode === "pengelola" ? "pengelola" : nota.metode === "pribadi" ? "pribadi" : "kas",
-          metode: nota.metode === "transfer" ? "transfer" : "tunai",
-          akun_id: nota.metode === "tunai" || nota.metode === "transfer" ? (nota.akunId || (nota.metode === "tunai" ? akunKasDefault : null)) : null,
+          sumber_dana: nota.bagianBayar ? "campuran" : nota.metode === "cadangan" ? "cadangan" : nota.metode === "hutang" ? "hutang" : nota.metode === "pengelola" ? "pengelola" : nota.metode === "pribadi" ? "pribadi" : "kas",
+          metode: !nota.bagianBayar && nota.metode === "transfer" ? "transfer" : "tunai",
+          akun_id: !nota.bagianBayar && (nota.metode === "tunai" || nota.metode === "transfer") ? (nota.akunId || (nota.metode === "tunai" ? akunKasDefault : null)) : null,
           bukti_ref: nota.buktiRef.trim() || null,
           created_by: penggunaId,
         };
@@ -655,7 +701,35 @@ export function FormBeliModal({
       });
       const { error } = await supabase.from("pembelian").insert(rows);
       if (error) throw error;
+      notaTercatat = true;
       for (const [idx, nota] of semuaNota.entries()) {
+        if (nota.bagianBayar) {
+          const bagian = nota.bagianBayar;
+          const totalBarang = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
+          const nominal = bagian.map((p) => Number(p.nominal.replace(/\D/g, "")));
+          const alokasi = bagiPembayaran([totalBarang, nota.admin], nominal);
+          const pembayaran = bagian.flatMap((p, i) => alokasi[0][i] > 0 ? [{
+            kelompok_id: kelompokIds[idx], siklus_id: siklusId, tanggal,
+            sumber_dana: "kas", metode: p.metode, akun_id: p.akunId,
+            jumlah: alokasi[0][i], created_by: penggunaId,
+          }] : []);
+          if (pembayaran.length) {
+            const { error: errBayar } = await supabase.from("pembelian_bayar").insert(pembayaran);
+            if (errBayar) throw errBayar;
+          }
+          for (const [i, p] of bagian.entries()) {
+            if (alokasi[1][i] <= 0) continue;
+            const { error: errAdmin } = await supabase.from("pengeluaran").insert({
+              id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "lain",
+              barang_jasa: `Biaya admin nota pembelian #${nomorNota + idx}`,
+              kegiatan: `Nota pembelian ${kelompokIds[idx]}`, total: alokasi[1][i],
+              sumber_dana: "kas", akun_id: p.akunId, metode: p.metode,
+              status_anggaran: "dalam_pagu", created_by: penggunaId,
+            });
+            if (errAdmin) throw errAdmin;
+          }
+          continue;
+        }
         if (nota.admin <= 0) continue;
         const { error: errAdmin } = await supabase.from("pengeluaran").insert({
           id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "lain",
@@ -672,7 +746,7 @@ export function FormBeliModal({
       // - hutang    -> catat utang (uang belum keluar)
       for (let notaIdx = 0; notaIdx < semuaNota.length; notaIdx++) {
         const nota = semuaNota[notaIdx];
-        if (nota.metode !== "cadangan") continue;
+        if (nota.bagianBayar || nota.metode !== "cadangan") continue;
         const totalCad = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
         const { data: cadLast } = await supabase
           .from("cadangan_mutasi")
@@ -703,7 +777,7 @@ export function FormBeliModal({
 
       for (let notaIdx = 0; notaIdx < semuaNota.length; notaIdx++) {
         const nota = semuaNota[notaIdx];
-        if (nota.metode !== "hutang") continue;
+        if (nota.bagianBayar || nota.metode !== "hutang") continue;
         const namaTokoNota = [
           ...new Set(
             nota.items.map((it) => {
@@ -742,11 +816,19 @@ export function FormBeliModal({
       setOngkirStr("");
       setAdminStr("");
       setBuktiRef("");
+      setBayarGabungan(false);
+      setBagianBayar([{ metode: "tunai", akunId: "", nominal: "" }, { metode: "transfer", akunId: "", nominal: "" }]);
       setProdukId("");
       await onSaved();
       onClose();
     } catch (e) {
-      tampilkanError("Gagal Simpan Nota", getErrMsg(e, "Gagal menyimpan nota pembelian."));
+      if (notaTercatat) {
+        setPerluPemeriksaan(true);
+        setShowConfirm(false);
+        tampilkanError("Nota tercatat sebagian", "Jangan simpan ulang. Periksa riwayat nota dan rincian pembayaran. " + getErrMsg(e, "Rincian belum lengkap."));
+      } else {
+        tampilkanError("Gagal Simpan Nota", getErrMsg(e, "Gagal menyimpan nota pembelian."));
+      }
     } finally {
       setSaving(false);
     }
@@ -1263,6 +1345,40 @@ export function FormBeliModal({
             <Text style={styles.hintText}>
               Pilih sumber dana untuk nota yang sedang diisi. Jika tokonya atau sumber dananya berbeda, simpan nota ini lalu isi nota berikutnya.
             </Text>
+            <TouchableOpacity style={[styles.outlineBtn, { marginVertical: 8 }]} onPress={() => setBayarGabungan((v) => !v)}>
+              <Text style={styles.outlineBtnText}>{bayarGabungan ? "Gunakan satu metode" : "Gabungkan pembayaran tunai dan transfer"}</Text>
+            </TouchableOpacity>
+            {bayarGabungan ? (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>Bagian pembayaran</Text>
+                {bagianBayar.map((p, i) => {
+                  const ubah = (ubahBagian: Partial<BagianBayar>) => setBagianBayar((prev) => prev.map((b, j) => j === i ? { ...b, ...ubahBagian } : b));
+                  return (
+                    <View key={i} style={{ marginBottom: 10 }}>
+                      <Text style={styles.label}>Pembayaran {i + 1}</Text>
+                      <View style={styles.chipRow}>
+                        {(["tunai", "transfer"] as const).map((m) => <TouchableOpacity key={m} style={[styles.chip, p.metode === m && styles.chipActive]} onPress={() => ubah({ metode: m, akunId: "" })}>
+                          <Text style={[styles.chipText, p.metode === m && styles.chipTextActive]}>{m === "tunai" ? "Tunai" : "Transfer"}</Text>
+                        </TouchableOpacity>)}
+                      </View>
+                      <Text style={styles.label}>Akun sumber</Text>
+                      <View style={styles.chipRow}>
+                        {(p.metode === "tunai" ? kasList : rekeningList).map((a) => <TouchableOpacity key={a.id} style={[styles.chip, p.akunId === a.id && styles.chipActive]} onPress={() => ubah({ akunId: a.id })}>
+                          <Text style={[styles.chipText, p.akunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
+                        </TouchableOpacity>)}
+                      </View>
+                      <TextInput style={styles.input} keyboardType="numeric" placeholder="Nominal pembayaran (Rp)" value={p.nominal} onChangeText={(v) => ubah({ nominal: formatInputRibuan(v) })} />
+                      {bagianBayar.length > 2 ? <TouchableOpacity onPress={() => setBagianBayar((prev) => prev.filter((_, j) => i !== j))}><Text style={styles.linkText}>Hapus bagian</Text></TouchableOpacity> : null}
+                    </View>
+                  );
+                })}
+                <TouchableOpacity style={styles.outlineBtn} onPress={() => setBagianBayar((prev) => [...prev, { metode: "transfer", akunId: "", nominal: "" }])}>
+                  <Text style={styles.outlineBtnText}>+ Tambah bagian pembayaran</Text>
+                </TouchableOpacity>
+                <Text style={styles.totalText}>Total nota termasuk admin: {formatRupiah(hasilNota.grandTotal + adminNum)}</Text>
+                <Text style={styles.hintText}>Sudah dialokasikan: {formatRupiah(bagianBayar.reduce((a, p) => a + Number(p.nominal.replace(/\D/g, "")), 0))}</Text>
+              </View>
+            ) : <>
             <View style={styles.chipRow}>
               {(rekeningList.length > 0
                 ? (["tunai", "transfer", "cadangan", "hutang", "pengelola", "pribadi"] as const)
@@ -1271,7 +1387,7 @@ export function FormBeliModal({
                 <TouchableOpacity
                   key={m}
                   style={[styles.chip, metode === m && styles.chipActive]}
-                  onPress={() => setMetode(m)}
+                  onPress={() => { setMetode(m); setAkunId(""); }}
                 >
                   <Text style={[styles.chipText, metode === m && styles.chipTextActive]}>
                     {m === "hutang" ? "Hutang" : m === "pengelola" ? "Dana Pengelola" : m === "pribadi" ? "Dana Pribadi" : m.toUpperCase()}
@@ -1338,6 +1454,7 @@ export function FormBeliModal({
                 Dicatat sebagai hutang — supplier tetap tertaut ke toko tiap item.
               </Text>
             ) : null}
+            </>}
 
             <Text style={styles.label}>5. Bukti Foto Nota (opsional)</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -1376,9 +1493,9 @@ export function FormBeliModal({
             <TouchableOpacity
               style={[styles.footerBtn, styles.primaryBtn]}
               onPress={cekSebelumSimpan}
-              disabled={saving}
+              disabled={saving || perluPemeriksaan}
             >
-              <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan Nota"}</Text>
+              <Text style={styles.primaryBtnText}>{perluPemeriksaan ? "Perlu pemeriksaan" : saving ? "Menyimpan..." : "Periksa Sebelum Simpan"}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1396,18 +1513,23 @@ export function FormBeliModal({
                 return (
                   <View key={`konfirmasi-nota-${notaIdx}`}>
                     <Text style={[styles.confirmItem, { fontWeight: "700", color: "#1B5E20", marginTop: 6 }]}>Nota {notaIdx + 1} · Toko: {namaToko} · Ongkir: {formatRupiah(n.ongkir)}</Text>
+                    {n.bagianBayar ? n.bagianBayar.map((p, i) => <Text key={i} style={styles.confirmItem}>
+                      {p.metode === "tunai" ? "Tunai" : "Transfer"} · {akunList.find((a) => a.id === p.akunId)?.nama} · {formatRupiah(Number(p.nominal.replace(/\D/g, "")))}
+                    </Text>) : <Text style={styles.confirmItem}>Pembayaran: {n.metode} {akunList.find((a) => a.id === n.akunId)?.nama ?? ""}</Text>}
                     {hasil.items.map((h, idx) => {
                       const it = n.items[idx];
                       return <Text key={`${notaIdx}-${it.produkId}-${idx}`} style={styles.confirmItem}>
                         • {it.produkNama}: {it.jumlahKemasan} {it.jenisKemasan} × {it.isiPerKemasan} {it.satuan} = {formatRupiah(h.total)} · {formatRupiah(h.biayaPerIsi)}/{it.satuan}
                       </Text>;
                     })}
+                    <Text style={[styles.confirmItem, { fontWeight: "700" }]}>
+                      Total nota {notaIdx + 1}: {formatRupiah(hasil.grandTotal + n.admin)} (admin {formatRupiah(n.admin)})
+                    </Text>
                   </View>
                 );
               })}
               <Text style={styles.confirmItem}>• Total ongkir: {formatRupiah(semuaNota.reduce((a, n) => a + n.ongkir, 0))}</Text>
               <Text style={styles.confirmItem}>• Total admin: {formatRupiah(semuaNota.reduce((a, n) => a + n.admin, 0))}</Text>
-              <Text style={styles.confirmItem}>• Metode: {metode.toUpperCase()}</Text>
               <Text style={[styles.confirmItem, { fontWeight: "700", marginTop: 6 }]}>
                 Grand Total: {formatRupiah(totalSemuaNota)}
               </Text>
@@ -1422,7 +1544,7 @@ export function FormBeliModal({
               <TouchableOpacity
                 style={[styles.footerBtn, styles.primaryBtn]}
                 onPress={simpanNota}
-                disabled={saving}
+                disabled={saving || perluPemeriksaan}
               >
                 <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Ya, Simpan"}</Text>
               </TouchableOpacity>
