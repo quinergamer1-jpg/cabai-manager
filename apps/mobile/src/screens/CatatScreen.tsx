@@ -58,6 +58,7 @@ interface ProdukRow {
   stok_min?: number | null;
   unsur_hara?: string | null;
   bahan_aktif?: string | null;
+  kelompok_barang?: "persediaan" | "aset" | "jasa" | "lainnya" | null;
 }
 
 interface PetakRow {
@@ -413,7 +414,7 @@ export default function CatatScreen({
 
       const { data: prodData, error: errP } = await supabase
         .from("produk")
-        .select("id, nama, satuan_default, jenis, stok_min, unsur_hara, bahan_aktif")
+        .select("id, nama, satuan_default, jenis, stok_min, unsur_hara, bahan_aktif, kelompok_barang")
         .is("deleted_at", null)
         .order("nama", { ascending: true });
       if (errP) throw errP;
@@ -2516,7 +2517,7 @@ export default function CatatScreen({
 
       {tabDaftar === "stok" && (
         <>
-      <Text style={styles.sectionTitle}>Stok Pupuk & Obat ({produkList.length})</Text>
+      <Text style={styles.sectionTitle}>Persediaan & Aset ({produkList.length})</Text>
       {produkList.length > 3 ? (
         <TextInput
           style={styles.input}
@@ -2553,7 +2554,7 @@ export default function CatatScreen({
           >
             <Text style={styles.value}>{p.nama}</Text>
             <Text style={styles.muted}>
-              Sisa stok: {stokMap[p.id] ?? 0} {p.satuan_default} ({p.jenis})
+              {p.kelompok_barang === "aset" ? "Aset" : "Persediaan"} · Sisa: {stokMap[p.id] ?? 0} {p.satuan_default} ({p.jenis})
               {p.stok_min != null ? ` · Batas min: ${p.stok_min}` : ""}
             </Text>
             {p.stok_min != null && (stokMap[p.id] ?? 0) <= Number(p.stok_min) ? (
