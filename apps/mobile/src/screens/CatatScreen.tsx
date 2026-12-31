@@ -176,6 +176,7 @@ export default function CatatScreen({
       toko_id: string | null;
       kelompok_id: string | null;
       sumber_dana: string | null;
+      akun_id: string | null;
       void_untuk_kelompok_id: string | null;
       produk: { nama: string } | null;
       toko: { nama: string } | null;
@@ -184,6 +185,7 @@ export default function CatatScreen({
   const [riwayatCari, setRiwayatCari] = useState("");
   const [riwayatTokoId, setRiwayatTokoId] = useState<string>("");
   const [riwayatSumberDana, setRiwayatSumberDana] = useState<string>("");
+  const [riwayatAkunId, setRiwayatAkunId] = useState<string>("");
   const [riwayatLoading, setRiwayatLoading] = useState(false);
   const [prodRiwayat, setProdRiwayat] = useState<
     Array<{ tanggal: string; tokoNama: string; jumlah: number; satuan: string; harga_satuan: number }>
@@ -1726,12 +1728,13 @@ export default function CatatScreen({
     setRiwayatCari("");
     setRiwayatTokoId("");
     setRiwayatSumberDana("");
+    setRiwayatAkunId("");
     if (!siklusId) return;
     setRiwayatLoading(true);
     try {
       const { data, error } = await supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, kelompok_id, sumber_dana, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, kelompok_id, sumber_dana, akun_id, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: false })
         .limit(300);
@@ -1755,6 +1758,7 @@ export default function CatatScreen({
           toko_id: (r.toko_id as string | null) ?? null,
           kelompok_id: (r.kelompok_id as string | null) ?? null,
           sumber_dana: (r.sumber_dana as string | null) ?? null,
+          akun_id: (r.akun_id as string | null) ?? null,
           void_untuk_kelompok_id: (r.void_untuk_kelompok_id as string | null) ?? null,
           produk: Array.isArray(r.produk) ? ((r.produk[0] as { nama: string }) ?? null) : (r.produk as { nama: string } | null),
           toko: Array.isArray(r.toko) ? ((r.toko[0] as { nama: string }) ?? null) : (r.toko as { nama: string } | null),
@@ -3007,6 +3011,18 @@ export default function CatatScreen({
                 <Text style={styles.chipText}>+ Toko baru</Text>
               </TouchableOpacity>
             </View>
+            {akunList.length > 0 ? (
+              <View style={styles.chipRow}>
+                <TouchableOpacity style={[styles.chip, riwayatAkunId === "" && styles.chipActive]} onPress={() => setRiwayatAkunId("")}>
+                  <Text style={[styles.chipText, riwayatAkunId === "" && styles.chipTextActive]}>Semua Akun</Text>
+                </TouchableOpacity>
+                {akunList.map((a) => (
+                  <TouchableOpacity key={a.id} style={[styles.chip, riwayatAkunId === a.id && styles.chipActive]} onPress={() => setRiwayatAkunId(a.id)}>
+                    <Text style={[styles.chipText, riwayatAkunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            ) : null}
             <View style={styles.chipRow}>
               {(["", "kas", "cadangan", "hutang", "pengelola", "pribadi"] as const).map((sumber) => (
                 <TouchableOpacity
@@ -4491,6 +4507,7 @@ export default function CatatScreen({
                   const lolosFilter = (r: (typeof riwayatBeli)[number]) => {
                     if (riwayatTokoId && r.toko_id !== riwayatTokoId) return false;
                     if (riwayatSumberDana && r.sumber_dana !== riwayatSumberDana) return false;
+                    if (riwayatAkunId && r.akun_id !== riwayatAkunId) return false;
                     if (!q) return true;
                     const tokoNama = r.toko?.nama ?? r.supplier ?? "";
                     return (
@@ -4566,7 +4583,7 @@ export default function CatatScreen({
                         <Text key={r.id} style={[styles.muted, { marginTop: 2 }]}>
                         • {r.produk?.nama ?? "Produk"} — {r.toko?.nama ?? r.supplier ?? "Umum"} ·{" "}
                           {r.jumlah_kemasan != null ? `${Number(r.jumlah_kemasan)} kemasan × ${Number(r.isi_per_kemasan)} ${r.satuan_isi}` : `${Number(r.jumlah)} ${r.satuan}`} · {formatRupiah(Number(r.harga_per_kemasan ?? r.harga_satuan))}/kemasan · dasar {formatRupiah(Number(r.harga_per_satuan_dasar ?? r.harga_satuan))}/{r.satuan} · total {formatRupiah(Number(r.total))}
-                          {Number(r.ongkir) > 0 ? ` · ongkir ${formatRupiah(Number(r.ongkir))}` : ""} · dana {r.sumber_dana ?? "kas"}
+                          {Number(r.ongkir) > 0 ? ` · ongkir ${formatRupiah(Number(r.ongkir))}` : ""} · dana {r.sumber_dana ?? "kas"} · akun {akunList.find((a) => a.id === r.akun_id)?.nama ?? "-"}
                         </Text>
                       ))}
                     </View>
