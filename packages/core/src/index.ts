@@ -10,5 +10,6 @@ export * from "./pembayaranBagian.ts";
 export * from "./namaProduk.ts";
 export * from "./statusRiwayatProduk.ts";
 export * from "./ringkasanHargaKemasan.ts";
+export * from "./tokoPembelian.ts";
 export * from "./biayaProdukFifo.ts";
 export * from "./upahAktivitas.ts";

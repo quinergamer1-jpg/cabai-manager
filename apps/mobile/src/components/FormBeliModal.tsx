@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { bagiPembayaran, hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok, normalisasiNamaProduk } from "@cabai/core";
+import { bagiPembayaran, hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok, normalisasiNamaProduk, punyaTokoPembelian } from "@cabai/core";
 import { type AkunDana, validasiSaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
@@ -325,6 +325,11 @@ export function FormBeliModal({
   }
 
   function tambahNotaBerikutnya() {
+    if (notaItems.some((it) => !punyaTokoPembelian(it))) {
+      tampilkanError("Toko wajib diisi", "Pilih toko untuk setiap barang sebelum melanjutkan.");
+      setLangkah(0);
+      return false;
+    }
     if (!sudahPilihPembayaran) {
       setPesanPembayaran("Pilih metode pembayaran sebelum menambahkan nota berikutnya.");
       return;
@@ -600,6 +605,11 @@ export function FormBeliModal({
   }
 
   async function cekSebelumSimpan() {
+    if (semuaNota.some((n) => n.items.some((it) => !punyaTokoPembelian(it)))) {
+      tampilkanError("Toko wajib diisi", "Pilih atau daftarkan toko untuk setiap barang pada setiap nota.");
+      setLangkah(0);
+      return;
+    }
     if (notaItems.length && !sudahPilihPembayaran) {
       setLangkah(2);
       setPesanPembayaran("Pilih metode pembayaran untuk nota ini terlebih dahulu.");
@@ -1012,12 +1022,9 @@ export function FormBeliModal({
             <Text style={styles.stepHelp}>Pilih toko pada nota. Jika belum terdaftar, tambahkan di bawah.</Text>
             <View style={{ backgroundColor: "#E0F2FE", borderColor: "#0369A1", borderWidth: 2, borderRadius: 10, padding: 12, marginBottom: 10 }}>
               <Text style={[styles.label, { color: "#0C4A6E", fontSize: 16, fontWeight: "700" }]}>Toko tempat membeli</Text>
-              <Text style={{ color: "#164E63", fontSize: 13 }}>Pilih satu toko untuk seluruh nota ini.</Text>
+              <Text style={{ color: "#164E63", fontSize: 13 }}>Wajib pilih toko atau penjual online/offline untuk nota ini.</Text>
               <Text style={{ color: "#0C4A6E", fontWeight: "700", marginVertical: 6 }}>Terpilih: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Belum memilih toko"}</Text>
               <View style={styles.chipRow}>
-                <TouchableOpacity style={[styles.chip, !notaTokoId && !notaTokoBaruNama && styles.chipActive]} onPress={() => { ubahTokoNota(""); setShowKelolaToko(false); }}>
-                  <Text style={[styles.chipText, !notaTokoId && !notaTokoBaruNama && styles.chipTextActive]}>Tanpa toko</Text>
-                </TouchableOpacity>
                 {tokoList.filter((t) => normalisasiNamaProduk(t.nama).includes(normalisasiNamaProduk(cariToko))).map((t) => (
                   <TouchableOpacity key={t.id} style={[styles.chip, notaTokoId === t.id && styles.chipActive]} onPress={() => { ubahTokoNota(t.id); setShowKelolaToko(false); }}>
                     <Text style={[styles.chipText, notaTokoId === t.id && styles.chipTextActive]}>{t.nama}</Text>
@@ -1723,6 +1730,10 @@ export function FormBeliModal({
             <TouchableOpacity
               style={[styles.footerBtn, styles.primaryBtn]}
               onPress={() => {
+                if (langkah === 0 && !notaTokoId && !notaTokoBaruNama.trim()) {
+                  tampilkanError("Toko wajib diisi", "Pilih toko terdaftar atau tambahkan nama penjual online/offline.");
+                  return;
+                }
                 if (langkah === 1 && showBanyakProduk && barisProduk.some((b) => b.nama.trim())) {
                   void masukkanBanyakProduk();
                   return;

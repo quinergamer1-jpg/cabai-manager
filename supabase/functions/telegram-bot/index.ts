@@ -18,6 +18,26 @@ function parseAngka(s: string): number {
   return Number(s.replace(/\./g, "").replace(",", "."));
 }
 
+async function pilihToko(nama: string, chatId: number): Promise<string | null> {
+  if (!nama.trim()) {
+    await kirimPesan(chatId, "Nama toko atau penjual online/offline wajib diisi.");
+    return null;
+  }
+  try {
+    const bersih = nama.trim().replace(/\s+/g, " ");
+    const { data, error } = await supabase.from("toko").select("id, nama").is("deleted_at", null);
+    if (error) throw error;
+    const lama = data?.find((t) => t.nama.toLowerCase().trim().replace(/\s+/g, " ") === bersih.toLowerCase());
+    if (lama) return lama.id;
+    const baru = await supabase.from("toko").insert({ nama: bersih }).select("id").single();
+    if (baru.error) throw baru.error;
+    return baru.data.id;
+  } catch {
+    await kirimPesan(chatId, "Toko belum dapat dipilih atau ditambahkan. Periksa daftar toko di aplikasi.");
+    return null;
+  }
+}
+
 async function getStokMap(siklusId: string) {
   const [{ data: prodList }, { data: beliList }, { data: appList }] = await Promise.all([
     supabase.from("produk").select("id, nama, satuan_default").is("deleted_at", null).order("nama"),
@@ -88,7 +108,7 @@ Deno.serve(async (req) => {
       const isi =
         terdaftar.peran === "investor"
           ? "Perintah investor:\n/status — lihat porsi sendiri\n/bantuan — daftar perintah"
-          : "Perintah Cabai Manager:\n/siklus — info siklus & dana\n/stok — cek sisa stok produk\n/hpp — estimasi HPP per kg\n/topproduk — produk terbanyak\n/biaya [kategori/produk] — rincian biaya\n/kendala — rekap pengamatan lahan\n/saldo — saldo cadangan\n/status — modal kembali & sisa\n/laporan — ringkasan terbaru\n/semprot <produk> <jumlah>\n/kocor <produk> <jumlah>\n/pupuk <produk> <jumlah>\n/beli <produk> <jumlah> <harga>\n/panen <kg> <harga>";
+          : "Perintah Cabai Manager:\n/siklus — info siklus & dana\n/stok — cek sisa stok produk\n/hpp — estimasi HPP per kg\n/topproduk — produk terbanyak\n/biaya [kategori/produk] — rincian biaya\n/kendala — rekap pengamatan lahan\n/saldo — saldo cadangan\n/status — modal kembali & sisa\n/laporan — ringkasan terbaru\n/semprot <produk> <jumlah>\n/kocor <produk> <jumlah>\n/pupuk <produk> <jumlah>\n/beli <produk> <jumlah> <harga> | <toko>\n/beli_nota <toko> | <rincian> | <ongkir>\n/panen <kg> <harga>";
       await kirimPesan(chatId, isi);
       return new Response("OK", { status: 200 });
     }
@@ -394,11 +414,12 @@ Deno.serve(async (req) => {
     }
 
     if (cmd === "/beli" && terdaftar.peran === "pengelola") {
+      const namaToko = text.split("|")[1]?.trim() ?? "";
       const namaCari = parts[1];
       const jumlah = parseAngka(parts[2] ?? "");
       const harga = Math.round(parseAngka(parts[3] ?? ""));
-      if (!namaCari || !Number.isFinite(jumlah) || jumlah <= 0 || !Number.isFinite(harga) || harga < 0) {
-        await kirimPesan(chatId, "Format: /beli <produk> <jumlah> <harga_satuan>");
+      if (!namaToko || !namaCari || !Number.isFinite(jumlah) || jumlah <= 0 || !Number.isFinite(harga) || harga < 0) {
+        await kirimPesan(chatId, "Format: /beli <produk> <jumlah> <harga_satuan> | <toko>");
         return new Response("OK", { status: 200 });
       }
       const daftar = await getStokMap(siklus.id);
@@ -407,17 +428,24 @@ Deno.serve(async (req) => {
         await kirimPesan(chatId, `Produk "${namaCari}" tidak ditemukan. Tambah dulu di aplikasi.`);
         return new Response("OK", { status: 200 });
       }
-      await supabase.from("pembelian").insert({
+      const tokoId = await pilihToko(namaToko, chatId);
+      if (!tokoId) return new Response("OK", { status: 200 });
+      const { error: errBeli } = await supabase.from("pembelian").insert({
         id: crypto.randomUUID(),
         siklus_id: siklus.id,
         tanggal: new Date().toISOString().slice(0, 10),
         produk_id: prod.id,
+        toko_id: tokoId,
+        supplier: namaToko,
         jumlah,
         satuan: prod.satuan_default,
         harga_satuan: harga,
+        jumlah_kemasan: jumlah, isi_per_kemasan: 1, satuan_isi: prod.satuan_default,
+        harga_per_kemasan: harga, total_isi: jumlah, subtotal_barang: Math.round(jumlah * harga),
         ongkir: 0,
         sumber_dana: "kas",
       });
+      if (errBeli) { await kirimPesan(chatId, "Pembelian gagal disimpan. Periksa aplikasi."); return new Response("OK", { status: 200 }); }
       await kirimPesan(
         chatId,
         `Tercatat: beli ${prod.nama} ${jumlah} ${prod.satuan_default} (${formatRp(Math.round(jumlah * harga))}).`,
@@ -454,7 +482,7 @@ Deno.serve(async (req) => {
       const itemsRaw = (segs[1] || "").split(",").map((s) => s.trim()).filter(Boolean);
       const ongkirNota = Math.max(0, Math.round(parseAngka(segs[2] || "0")));
 
-      if (itemsRaw.length === 0) {
+      if (!toko || itemsRaw.length === 0) {
         await kirimPesan(
           chatId,
           "Format: /beli_nota <toko> | <produk>:<jml>x<isi>:<harga>, ... | <ongkir>\nContoh: /beli_nota Toko Tani | Abamectin:2x500:45000, NPK:1x1000:25000 | 15000",
@@ -471,6 +499,9 @@ Deno.serve(async (req) => {
         prod: { id: string; nama: string; satuan_default: string };
         totalIsi: number;
         subtotal: number;
+        jumlahKemasan: number;
+        isi: number;
+        harga: number;
       }> = [];
 
       for (const itemStr of itemsRaw) {
@@ -490,12 +521,16 @@ Deno.serve(async (req) => {
           prod,
           totalIsi: jml * isi,
           subtotal: Math.round(jml * harga),
+          jumlahKemasan: jml, isi, harga,
         });
       }
 
       const totalSubtotal = parsedItems.reduce((a, b) => a + b.subtotal, 0);
       let sisaOngkir = ongkirNota;
       const tanggal = new Date().toISOString().slice(0, 10);
+      const tokoId = await pilihToko(toko, chatId);
+      if (!tokoId) return new Response("OK", { status: 200 });
+      const kelompokId = crypto.randomUUID();
 
       const rows = parsedItems.map((it, idx) => {
         let ongkirItem = 0;
@@ -512,16 +547,21 @@ Deno.serve(async (req) => {
           siklus_id: siklus.id,
           tanggal,
           supplier: toko,
+          toko_id: tokoId,
+          kelompok_id: kelompokId,
           produk_id: it.prod.id,
           jumlah: it.totalIsi,
           satuan: it.prod.satuan_default,
           harga_satuan: it.totalIsi > 0 ? Math.round(it.subtotal / it.totalIsi) : 0,
+          jumlah_kemasan: it.jumlahKemasan, isi_per_kemasan: it.isi, satuan_isi: it.prod.satuan_default,
+          harga_per_kemasan: it.harga, total_isi: it.totalIsi, subtotal_barang: it.subtotal,
           ongkir: ongkirItem,
           sumber_dana: "kas",
         };
       });
 
-      await supabase.from("pembelian").insert(rows);
+      const { error: errNota } = await supabase.from("pembelian").insert(rows);
+      if (errNota) { await kirimPesan(chatId, "Nota gagal disimpan. Periksa aplikasi."); return new Response("OK", { status: 200 }); }
       await kirimPesan(
         chatId,
         `Tercatat nota ${toko ?? "Umum"} (${rows.length} produk): Total ${formatRp(totalSubtotal + ongkirNota)} (ongkir ${formatRp(ongkirNota)} dibagi proporsional).`,

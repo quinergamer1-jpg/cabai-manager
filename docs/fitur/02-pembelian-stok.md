@@ -10,6 +10,7 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 ## Layar
 - Form beli menggunakan pengelola nota. Satu sesi dapat berisi satu atau beberapa nota.
 - Setiap nota memiliki tanggal, toko, ongkir, sumber dana, dan banyak baris produk.
+- Toko atau penjual online/offline wajib tercatat pada setiap barang pembelian. Pilih toko lama atau daftarkan toko baru. Koreksi stok dan entri pembalik tetap mengikuti catatan asal.
 - Toko dapat dipilih dari daftar atau ditambahkan langsung tanpa meninggalkan form. Toko juga dapat dikelola terpisah tanpa pembelian.
 - Produk dicari dengan satu kolom. Jika ditemukan, sistem menampilkan produk lama, satuan stok, harga terakhir, toko terakhir, dan ukuran kemasan terakhir.
 - Jika tidak ditemukan, sistem menawarkan `Tambah sebagai produk baru`. Setelah disimpan, produk langsung masuk sebagai baris nota.
@@ -45,7 +46,8 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Barang aset dicatat dalam riwayat dan laporan aset, tidak mengurangi stok persediaan habis pakai.
 
 ## Telegram
-- `/beli <produk> <jumlah> <harga>`. Sumber dana default kas.
+- `/beli <produk> <jumlah> <harga> | <toko>`. Sumber dana default kas.
+- `/beli_nota <toko> | <produk>:<jumlah>x<isi>:<harga>, ... | <ongkir>`.
 
 ## Kriteria terima
 - [ ] Total dihitung benar, termasuk ongkir.
