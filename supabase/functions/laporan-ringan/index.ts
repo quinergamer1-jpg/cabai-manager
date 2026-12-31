@@ -153,12 +153,14 @@ Deno.serve(async (req: Request) => {
       if ((petik?.length ?? 0) > 10) baris.push(`…dan ${(petik?.length ?? 0) - 10} petikan lainnya`);
     } else if (jenis === "stok") {
       const [{ data: beli }, { data: prod }] = await Promise.all([
-        supabase.from("pembelian").select("tanggal, supplier, produk_id, jumlah, total, sumber_dana").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
+        supabase.from("pembelian").select("tanggal, supplier, produk_id, jumlah, total, ongkir, sumber_dana").eq("siklus_id", siklusId).gte("tanggal", dari).lte("tanggal", sampai).order("tanggal"),
         supabase.from("produk").select("id, nama").is("deleted_at", null),
       ]);
       const prMap = new Map((prod ?? []).map((p: any) => [p.id, p.nama]));
       const total = (beli ?? []).reduce((a, r) => a + Number(r.total), 0);
+      const totalOngkir = (beli ?? []).reduce((a, r) => a + Number(r.ongkir ?? 0), 0);
       baris.push(`Total pembelian: ${formatRp(total)} (${beli?.length ?? 0} nota)`);
+      if (totalOngkir > 0) baris.push(`Ongkir: ${formatRp(totalOngkir)} (sudah termasuk dalam total pembelian)`);
       const perProd = new Map<string, number>();
       for (const b of beli ?? []) {
         const n = prMap.get(b.produk_id) ?? "?";

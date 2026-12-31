@@ -213,7 +213,8 @@ async function cekHarian(): Promise<{ terkirim: number; peringatan: number }> {
       .select("id, nama, tanggal_mulai, kebutuhan_modal")
       .is("ditutup_at", null)
       .order("created_at", { ascending: false }),
-    supabase.from("chat_telegram").select("chat_id, siklus_id, investor_id").eq("aktif", true),
+    // Peringatan operasional hanya untuk pengelola/asisten; bukan grup bukti atau investor.
+    supabase.from("chat_telegram").select("chat_id, siklus_id, investor_id, peran").eq("aktif", true).in("peran", ["pengelola", "karyawan"]),
   ]);
   if (!siklusList?.length || !chatList?.length) return { terkirim: 0, peringatan: 0 };
 

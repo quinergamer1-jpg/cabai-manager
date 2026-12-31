@@ -90,7 +90,7 @@ Deno.serve(async (req: Request) => {
         { data: petikAll },
       ] = await Promise.all([
         supabase.from("aplikasi").select("jenis").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
-        supabase.from("pembelian").select("total, produk:produk_id(nama)").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
+        supabase.from("pembelian").select("total, ongkir, produk:produk_id(nama)").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
         supabase.from("pengeluaran").select("kategori, total").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
         supabase.from("petikan").select("kg, omzet").eq("siklus_id", s.id).gte("tanggal", tujuhHariLalu),
         supabase
@@ -122,6 +122,7 @@ Deno.serve(async (req: Request) => {
       ]);
 
       const totalBeli = (beli ?? []).reduce((a, r) => a + Number(r.total), 0);
+      const totalOngkir = (beli ?? []).reduce((a, r) => a + Number(r.ongkir ?? 0), 0);
       const totalKeluar = (keluar ?? []).reduce((a, r) => a + Number(r.total), 0);
       const totalKg = (petik ?? []).reduce((a, r) => a + Number(r.kg), 0);
       const totalOmzet = (petik ?? []).reduce((a, r) => a + Number(r.omzet), 0);
@@ -260,7 +261,7 @@ Deno.serve(async (req: Request) => {
         "",
         `*Aktivitas lapangan:* ${ringkasanAktivitas}`,
         `*Keuangan 7 hari:*`,
-        `- Pembelian: ${formatRp(totalBeli)}${topBeli ? ` (${topBeli})` : ""}`,
+        `- Pembelian: ${formatRp(totalBeli)}${topBeli ? ` (${topBeli})` : ""}${totalOngkir > 0 ? ` · ongkir ${formatRp(totalOngkir)}` : ""}`,
         `- Pengeluaran: ${formatRp(totalKeluar)}${rincianKeluar ? ` [${rincianKeluar}]` : ""}`,
         `- Kas masuk: ${formatRp(totalKasMasuk)} | Kas keluar: ${formatRp(totalKasKeluar)}`,
         `- Panen: ${totalKg} kg = ${formatRp(totalOmzet)}${estimasiBiayaPerKg ? ` · estimasi biaya/kg ${formatRp(estimasiBiayaPerKg)}` : ""}`,
