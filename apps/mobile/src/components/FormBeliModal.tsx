@@ -387,17 +387,20 @@ export function FormBeliModal({
     }
     setSaving(true);
     try {
-      const { data: produkSama, error: cekError } = await supabase
+      const { data: semuaProduk, error: cekError } = await supabase
         .from("produk")
-        .select("id, nama")
-        .ilike("nama", nama)
-        .is("deleted_at", null)
-        .limit(1);
+        .select("id, nama, satuan_default, deleted_at");
       if (cekError) throw cekError;
-      if (produkSama?.[0]) {
-        Alert.alert("Produk sudah ada", `Produk "${produkSama[0].nama}" sudah terdaftar. Gunakan produk tersebut agar riwayat dan stok tidak terpecah.`);
-        setProdukId(String(produkSama[0].id));
-        setCariProduk(String(produkSama[0].nama));
+      const cocok = (semuaProduk ?? []).find((p) => normalisasiNamaProduk(p.nama) === normalisasiNamaProduk(nama));
+      if (cocok) {
+        if (cocok.deleted_at) {
+          const { error } = await supabase.from("produk").update({ deleted_at: null, deleted_by: null }).eq("id", cocok.id);
+          if (error) throw error;
+          await onSaved();
+        }
+        Alert.alert("Produk digunakan kembali", `Produk "${cocok.nama}" dipilih dengan satuan stok ${cocok.satuan_default}.`);
+        setProdukId(String(cocok.id));
+        setCariProduk(String(cocok.nama));
         setShowProdukBaru(false);
         return;
       }
@@ -454,13 +457,23 @@ export function FormBeliModal({
       Alert.alert("Periksa harga", "Isi harga per kemasan, atau 0 jika gratis.");
       return;
     }
-    const existing = new Map(produkList.map((p) => [normal(p.nama), p]));
-    if (rincian.some((b) => existing.has(normal(b.nama)) && existing.get(normal(b.nama))!.satuan_default !== b.satuan)) {
-      Alert.alert("Periksa satuan", "Gunakan satuan stok produk yang sudah terdaftar.");
-      return;
-    }
     setSaving(true);
     try {
+      const { data: semuaProduk, error: errProduk } = await supabase.from("produk").select("id, nama, satuan_default, deleted_at");
+      if (errProduk) throw errProduk;
+      const existing = new Map((semuaProduk ?? []).map((p) => [normal(p.nama), p]));
+      const bedaSatuan = rincian.find((b) => existing.has(normal(b.nama)) && existing.get(normal(b.nama))!.satuan_default !== b.satuan);
+      if (bedaSatuan) {
+        Alert.alert("Periksa satuan", `${bedaSatuan.nama} sudah tercatat dengan satuan ${existing.get(normal(bedaSatuan.nama))!.satuan_default}. Pilih satuan tersebut.`);
+        return;
+      }
+      for (const b of rincian) {
+        const lama = existing.get(normal(b.nama));
+        if (lama?.deleted_at) {
+          const { error } = await supabase.from("produk").update({ deleted_at: null, deleted_by: null }).eq("id", lama.id);
+          if (error) throw error;
+        }
+      }
       const baru = rincian.filter((b) => !existing.has(normal(b.nama))).map((b) => ({
         id: makeUuid(), nama: b.nama, satuan_default: b.satuan, satuan_stok: b.satuan,
         jenis: b.kategori === "pupuk" ? "pupuk" : b.kategori === "pestisida" ? "semprot" : "lain",
