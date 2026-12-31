@@ -48,6 +48,7 @@ interface NotaItem {
   tokoBaruNama: string;
 }
 interface NotaDraft {
+  admin: number;
   items: NotaItem[];
   ongkir: number;
   tokoId: string | null;
@@ -103,6 +104,7 @@ export function FormBeliModal({
 
   // Ongkir & pembayaran
   const [ongkirStr, setOngkirStr] = useState("");
+  const [adminStr, setAdminStr] = useState("");
   const [metode, setMetode] = useState<MetodeBeli>("tunai");
   const [akunId, setAkunId] = useState<string>("");
   const [buktiRef, setBuktiRef] = useState("");
@@ -228,17 +230,18 @@ export function FormBeliModal({
   }, [visible, produkId, itemTokoId, siklusId, tokoList]);
 
   const ongkirNum = useMemo(() => Number(ongkirStr.replace(/\D/g, "") || "0"), [ongkirStr]);
+  const adminNum = Number(adminStr.replace(/\D/g, "") || "0");
 
   const hasilNota = useMemo(
     () => hitungNotaPembelianProporsional(notaItems, ongkirNum),
     [notaItems, ongkirNum],
   );
   const semuaNota = useMemo<NotaDraft[]>(
-    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }] : [])],
-    [notaDrafts, notaItems, ongkirNum, notaTokoId, notaTokoBaruNama, metode, akunId, buktiRef],
+    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }] : [])],
+    [notaDrafts, notaItems, ongkirNum, adminNum, notaTokoId, notaTokoBaruNama, metode, akunId, buktiRef],
   );
   const totalSemuaNota = useMemo(
-    () => semuaNota.reduce((total, n) => total + hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal, 0),
+    () => semuaNota.reduce((total, n) => total + hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal + n.admin, 0),
     [semuaNota],
   );
 
@@ -253,9 +256,14 @@ export function FormBeliModal({
         : "Pilih akun kas untuk nota ini sebelum pindah ke nota berikutnya.");
       return;
     }
-    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }]);
+    if (adminNum > 0 && metode !== "tunai" && metode !== "transfer") {
+      Alert.alert("Validasi", "Admin nota ini memerlukan pembayaran tunai atau transfer.");
+      return;
+    }
+    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }]);
     setNotaItems([]);
     setOngkirStr("");
+    setAdminStr("");
     setProdukId("");
     setCariProduk("");
     setItemTokoId("");
@@ -418,10 +426,14 @@ export function FormBeliModal({
     const akunKasDefault = akunList.find((a) => a.jenis === "kas")?.id ?? null;
     const totalPerAkun = new Map<string, number>();
     for (const nota of semuaNota) {
+      if (nota.admin > 0 && nota.metode !== "tunai" && nota.metode !== "transfer") {
+        Alert.alert("Validasi", "Admin nota memerlukan akun tunai atau transfer.");
+        return;
+      }
       if (nota.metode !== "tunai" && nota.metode !== "transfer") continue;
       const idAkun = nota.akunId || (nota.metode === "tunai" ? akunKasDefault : null);
       if (!idAkun) continue;
-      const total = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
+      const total = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal + nota.admin;
       totalPerAkun.set(idAkun, (totalPerAkun.get(idAkun) ?? 0) + total);
     }
     for (const [idAkun, total] of totalPerAkun) {
@@ -577,6 +589,17 @@ export function FormBeliModal({
       });
       const { error } = await supabase.from("pembelian").insert(rows);
       if (error) throw error;
+      for (const [idx, nota] of semuaNota.entries()) {
+        if (nota.admin <= 0) continue;
+        const { error: errAdmin } = await supabase.from("pengeluaran").insert({
+          id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "lain",
+          barang_jasa: `Biaya admin nota pembelian #${nomorNota + idx}`,
+          kegiatan: `Nota pembelian ${kelompokIds[idx]}`, total: nota.admin,
+          sumber_dana: "kas", akun_id: nota.akunId || akunKasDefault,
+          metode: nota.metode, status_anggaran: "dalam_pagu", created_by: penggunaId,
+        });
+        if (errAdmin) throw errAdmin;
+      }
 
       // Efek samping pembayaran non-kas:
       // - cadangan -> mutasi cadangan keluar (saldo berkurang)
@@ -651,6 +674,7 @@ export function FormBeliModal({
       setHargaInfo(null);
       setNomorNotaPreview(null);
       setOngkirStr("");
+      setAdminStr("");
       setBuktiRef("");
       setProdukId("");
       await onSaved();
@@ -1087,6 +1111,9 @@ export function FormBeliModal({
                 placeholder="0"
                 keyboardType="numeric"
               />
+              <Text style={styles.label}>Biaya admin pembayaran nota (Rp, opsional)</Text>
+              <TextInput style={styles.input} value={adminStr} onChangeText={(t) => setAdminStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="0" />
+              <Text style={styles.hintText}>Admin dicatat terpisah dari harga barang dan ongkir, menggunakan akun pembayaran nota.</Text>
               <Text style={styles.totalText}>
                 Grand Total Nota: {formatRupiah(hasilNota.grandTotal)}
               </Text>
@@ -1244,6 +1271,7 @@ export function FormBeliModal({
                 );
               })}
               <Text style={styles.confirmItem}>• Total ongkir: {formatRupiah(semuaNota.reduce((a, n) => a + n.ongkir, 0))}</Text>
+              <Text style={styles.confirmItem}>• Total admin: {formatRupiah(semuaNota.reduce((a, n) => a + n.admin, 0))}</Text>
               <Text style={styles.confirmItem}>• Metode: {metode.toUpperCase()}</Text>
               <Text style={[styles.confirmItem, { fontWeight: "700", marginTop: 6 }]}>
                 Grand Total: {formatRupiah(totalSemuaNota)}

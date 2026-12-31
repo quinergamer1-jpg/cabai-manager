@@ -50,6 +50,39 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
   const [transferKet, setTransferKet] = useState("");
   const [cekAkunId, setCekAkunId] = useState<string | null>(null);
   const [saldoAktualStr, setSaldoAktualStr] = useState("");
+  const [catatanCek, setCatatanCek] = useState("");
+  const [riwayatCek, setRiwayatCek] = useState<Array<{ tanggal: string; saldo_catatan: number; saldo_aktual: number }>>([]);
+
+  async function bukaCekSaldo(id: string) {
+    setCekAkunId(id);
+    setSaldoAktualStr("");
+    setCatatanCek("");
+    setRiwayatCek([]);
+    const { data, error } = await supabase.from("rekonsiliasi_akun")
+      .select("tanggal, saldo_catatan, saldo_aktual").eq("akun_id", id)
+      .order("created_at", { ascending: false }).limit(10);
+    if (error) Alert.alert("Riwayat belum tersedia", error.message);
+    else setRiwayatCek(data ?? []);
+  }
+
+  async function simpanCekSaldo() {
+    if (!cekAkunId || !saldoAktualStr.trim()) return;
+    setSaving(true);
+    try {
+      const akun = (await hitungSemuaSaldoAkun()).find((a) => a.id === cekAkunId);
+      if (!akun) throw new Error("Akun tidak ditemukan.");
+      const aktual = Number(saldoAktualStr.replace(/\D/g, "") || "0");
+      hitungSelisihSaldo(akun.saldo, aktual);
+      const { error } = await supabase.from("rekonsiliasi_akun").insert({
+        id: makeUuid(), akun_id: akun.id, tanggal: todayIso(),
+        saldo_catatan: akun.saldo, saldo_aktual: aktual,
+        catatan: catatanCek.trim() || null, created_by: await getPenggunaId(),
+      });
+      if (error) throw error;
+      await bukaCekSaldo(akun.id);
+    } catch (e) { Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan pencocokan saldo.")); }
+    finally { setSaving(false); }
+  }
 
   async function toggleRincian(akunId: string) {
     if (rincianAkunId === akunId) {
@@ -323,7 +356,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
               <Text style={[styles.muted, { fontWeight: "700", color: a.saldo < 0 ? "#C62828" : "#1B5E20" }]}>
                 Saldo sekarang: {formatRupiah(a.saldo)}
               </Text>
-              <TouchableOpacity style={styles.secondaryBtn} onPress={() => { setCekAkunId(a.id); setSaldoAktualStr(""); }}>
+              <TouchableOpacity style={styles.secondaryBtn} onPress={() => void bukaCekSaldo(a.id)}>
                 <Text style={styles.secondaryBtnText}>Cocokkan Saldo</Text>
               </TouchableOpacity>
               <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
@@ -513,6 +546,13 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
                 {selisih === 0 ? "Saldo cocok" : selisih < 0 ? `Kurang ${formatRupiah(-selisih)}` : `Lebih ${formatRupiah(selisih)}`}
               </Text> : null}
               <Text style={styles.muted}>Perbandingan ini tidak mengubah transaksi.</Text>
+              <TextInput style={styles.input} value={catatanCek} onChangeText={setCatatanCek} placeholder="Catatan (opsional)" />
+              <TouchableOpacity style={styles.secondaryBtn} onPress={simpanCekSaldo} disabled={saving || !saldoAktualStr.trim()}>
+                <Text style={styles.secondaryBtnText}>Simpan Pencocokan</Text>
+              </TouchableOpacity>
+              {riwayatCek.map((r, i) => <Text key={i} style={styles.muted}>
+                {r.tanggal} · Selisih {formatRupiah(hitungSelisihSaldo(Number(r.saldo_catatan), Number(r.saldo_aktual)))}
+              </Text>)}
             </>;
           })()}
           <TouchableOpacity style={styles.secondaryBtn} onPress={() => setCekAkunId(null)}><Text style={styles.secondaryBtnText}>Tutup</Text></TouchableOpacity>
