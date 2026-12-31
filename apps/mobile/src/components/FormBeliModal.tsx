@@ -196,7 +196,7 @@ export function FormBeliModal({
         .gt("jumlah", 0).order("tanggal", { ascending: false }).order("created_at", { ascending: false }).limit(500);
       if (batal || error) return;
       const terbaru: typeof riwayatTerakhir = {};
-      for (const r of data ?? []) if (!terbaru[r.produk_id]) {
+      for (const r of data ?? []) if (!String(r.supplier ?? "").startsWith("Koreksi stok:") && Number(r.harga_per_kemasan) > 0 && !terbaru[r.produk_id]) {
         terbaru[r.produk_id] = {
           tanggal: r.tanggal, toko_id: r.toko_id, supplier: r.supplier,
           harga_per_kemasan: r.harga_per_kemasan == null ? null : Number(r.harga_per_kemasan),

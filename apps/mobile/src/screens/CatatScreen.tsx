@@ -21,6 +21,7 @@ import {
   bagiPembayaran,
   hitungTotalPembelian,
   normalisasiNamaProduk,
+  statusRiwayatProduk,
   validasiPemakaianStok,
   type BeliRow,
   type AppRow,
@@ -205,8 +206,12 @@ export default function CatatScreen({
   const [notaRiwayatTerbuka, setNotaRiwayatTerbuka] = useState<string[]>([]);
   const [riwayatLoading, setRiwayatLoading] = useState(false);
   const [prodRiwayat, setProdRiwayat] = useState<
-    Array<{ id: string; tanggal: string; tokoNama: string; siklusNama: string; nomor: number | null; jumlah: number; satuan: string; kemasan: number | null; jenisKemasan: string | null; isi: number | null; satuanIsi: string | null; hargaKemasan: number | null; harga_satuan: number; ongkir: number; total: number; bukti: string | null }>
+    Array<{ id: string; tanggal: string; tokoNama: string; siklusNama: string; nomor: number | null; jumlah: number; satuan: string; kemasan: number | null; jenisKemasan: string | null; isi: number | null; satuanIsi: string | null; hargaKemasan: number | null; harga_satuan: number; ongkir: number; total: number; bukti: string | null; koreksi: boolean; catatanHarga: number | null; catatanToko: string | null }>
   >([]);
+  const [hargaStokId, setHargaStokId] = useState("");
+  const [hargaStokInput, setHargaStokInput] = useState("");
+  const [hargaStokToko, setHargaStokToko] = useState("");
+  const [hargaStokError, setHargaStokError] = useState("");
   const [prodRiwayatStatus, setProdRiwayatStatus] = useState<"memuat" | "siap" | "gagal">("siap");
   const [tokoBaruKelola, setTokoBaruKelola] = useState("");
   const [cariKelolaToko, setCariKelolaToko] = useState("");
@@ -2063,6 +2068,14 @@ export default function CatatScreen({
         .order("created_at", { ascending: false })
         .limit(100);
       if (error) throw error;
+      const koreksiIds = (data ?? []).filter((r) => String(r.supplier ?? "").startsWith("Koreksi stok:")).map((r) => r.id);
+      const catatan = new Map<string, { harga: number; toko: string | null }>();
+      if (koreksiIds.length) {
+        const { data: notes, error: errNotes } = await supabase.from("catatan_harga_stok")
+          .select("pembelian_id, harga_total_barang, toko_nama").in("pembelian_id", koreksiIds);
+        if (errNotes) throw errNotes;
+        for (const n of notes ?? []) catatan.set(n.pembelian_id, { harga: Number(n.harga_total_barang), toko: n.toko_nama });
+      }
       setProdRiwayat(
         ((data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => {
           const tokoEmbed = Array.isArray(r.toko) ? r.toko[0] : r.toko;
@@ -2085,6 +2098,9 @@ export default function CatatScreen({
             harga_satuan: Number(r.harga_satuan),
             ongkir: Number(r.ongkir ?? 0), total: Number(r.total),
             bukti: r.bukti_ref == null ? null : String(r.bukti_ref),
+            koreksi: String(r.supplier ?? "").startsWith("Koreksi stok:"),
+            catatanHarga: catatan.get(String(r.id))?.harga ?? null,
+            catatanToko: catatan.get(String(r.id))?.toko ?? null,
           };
         }),
       );
@@ -2092,6 +2108,27 @@ export default function CatatScreen({
     } catch {
       setProdRiwayatStatus("gagal");
     }
+  }
+
+  async function simpanHargaStok() {
+    const harga = Number(hargaStokInput.replace(/\D/g, ""));
+    if (!hargaStokId || !Number.isSafeInteger(harga) || harga <= 0) {
+      setHargaStokError("Isi harga total barang dalam rupiah, lebih dari nol.");
+      return;
+    }
+    konfirmasiSimpan("Simpan harga historis", `${formatRupiah(harga)} untuk jumlah pada catatan stok ini. Stok dan saldo kas tidak berubah.`, async () => {
+      setSaving(true);
+      try {
+        const { error } = await supabase.from("catatan_harga_stok").insert({
+          pembelian_id: hargaStokId, harga_total_barang: harga, toko_nama: hargaStokToko.trim() || null,
+        });
+        if (error) throw error;
+        setHargaStokId(""); setHargaStokInput(""); setHargaStokToko(""); setHargaStokError("");
+        if (selectedProduk) await muatProdRiwayat(selectedProduk.id);
+      } catch (e) {
+        setHargaStokError(getErrMsg(e, "Harga historis belum tersimpan."));
+      } finally { setSaving(false); }
+    });
   }
 
   async function tambahTokoKelola() {
@@ -2411,6 +2448,12 @@ export default function CatatScreen({
           jumlah: selisih,
           satuan: selectedProduk.satuan_default,
           harga_satuan: 0,
+          jumlah_kemasan: selisih,
+          isi_per_kemasan: 1,
+          satuan_isi: selectedProduk.satuan_default,
+          harga_per_kemasan: 0,
+          harga_per_satuan_dasar: 0,
+          total_isi: selisih,
           ongkir: 0,
           sumber_dana: "aset",
         });
@@ -4503,15 +4546,35 @@ export default function CatatScreen({
             {selectedProduk ? <View style={styles.subBox}>
               <Text style={styles.sectionTitle}>Riwayat pembelian produk</Text>
               <Text style={styles.muted}>Hingga 100 pembelian terakhir dari semua siklus.</Text>
+              {prodRiwayatStatus === "siap" ? <Text style={styles.muted}>{({
+                belum_dibeli: "Produk terdaftar, belum ada pembelian tercatat.",
+                stok_tanpa_harga: "Ada catatan stok, harga pembelian belum tercatat.",
+                harga_belum_diketahui: "Harga pembelian belum diketahui.",
+                ada_harga: "Harga pembelian tersedia di riwayat.",
+              })[statusRiwayatProduk(prodRiwayat.map((r) => ({ harga: r.hargaKemasan ?? r.harga_satuan, koreksi: r.koreksi })))]}{prodRiwayat.some((r) => r.catatanHarga != null) ? " Harga historis stok tersedia pada catatan stok." : ""}</Text> : null}
               {prodRiwayatStatus === "memuat" ? <Text style={styles.muted}>Memuat riwayat...</Text>
                 : prodRiwayatStatus === "gagal" ? <TouchableOpacity onPress={() => void muatProdRiwayat(selectedProduk.id)}><Text style={{ color: "#B91C1C", fontWeight: "700" }}>Gagal memuat · Coba lagi</Text></TouchableOpacity>
                 : prodRiwayat.length === 0 ? <Text style={styles.muted}>Belum ada pembelian tercatat untuk produk ini.</Text>
                 : prodRiwayat.map((r) => <View key={r.id} style={styles.card}>
-                  <Text style={styles.value}>{r.tokoNama} · {r.tanggal}</Text>
+                  <Text style={styles.value}>{r.koreksi ? "Koreksi stok" : r.tokoNama} · {r.tanggal}</Text>
                   <Text style={styles.muted}>{r.siklusNama} · {r.nomor == null ? "Nota lama" : `Nota #${r.nomor}`}</Text>
                   <Text style={styles.muted}>{r.kemasan == null ? `${r.jumlah} ${r.satuan}` : `${r.kemasan} ${r.jenisKemasan ?? "kemasan"} × ${r.isi ?? "?"} ${r.satuanIsi ?? r.satuan}`}</Text>
-                  <Text style={styles.muted}>Harga kemasan {r.hargaKemasan == null ? "Tidak tercatat" : formatRupiah(r.hargaKemasan)} · {formatRupiah(r.harga_satuan)}/{r.satuan}</Text>
-                  <Text style={styles.muted}>Ongkir bagian {formatRupiah(r.ongkir)} · Total {formatRupiah(r.total)}</Text>
+                  {r.koreksi ? <>
+                    <Text style={styles.muted}>{r.catatanHarga == null ? "Harga belum tercatat" : `Harga historis barang ${formatRupiah(r.catatanHarga)}`}</Text>
+                    {r.catatanToko ? <Text style={styles.muted}>Toko asal: {r.catatanToko}</Text> : null}
+                    {r.catatanHarga == null && (r.id === hargaStokId ? <View style={styles.subBox}>
+                      <Text style={styles.label}>Harga total untuk {r.jumlah} {r.satuan}</Text>
+                      <TextInput style={styles.input} keyboardType="numeric" value={hargaStokInput} onChangeText={setHargaStokInput} placeholder="Harga barang (Rp)" />
+                      <TextInput style={styles.input} value={hargaStokToko} onChangeText={setHargaStokToko} placeholder="Toko asal (opsional)" />
+                      <Text style={styles.muted}>Hanya keterangan historis. Stok dan saldo tidak berubah.</Text>
+                      {!!hargaStokError && <Text style={{ color: "#B91C1C" }}>{hargaStokError}</Text>}
+                      <TouchableOpacity style={styles.secondaryBtn} onPress={() => void simpanHargaStok()} disabled={saving}><Text style={styles.secondaryBtnText}>Simpan harga historis</Text></TouchableOpacity>
+                      <TouchableOpacity onPress={() => setHargaStokId("")}><Text style={styles.muted}>Batal</Text></TouchableOpacity>
+                    </View> : <TouchableOpacity style={styles.secondaryBtn} onPress={() => { setHargaStokId(r.id); setHargaStokInput(""); setHargaStokToko(""); setHargaStokError(""); }}><Text style={styles.secondaryBtnText}>Lengkapi harga historis</Text></TouchableOpacity>)}
+                  </> : <>
+                    <Text style={styles.muted}>Harga kemasan {r.hargaKemasan == null || r.hargaKemasan <= 0 ? "Belum diketahui" : formatRupiah(r.hargaKemasan)} · {r.harga_satuan > 0 ? `${formatRupiah(r.harga_satuan)}/${r.satuan}` : "Harga satuan belum diketahui"}</Text>
+                    <Text style={styles.muted}>Ongkir bagian {formatRupiah(r.ongkir)} · Total {formatRupiah(r.total)}</Text>
+                  </>}
                   {r.bukti ? <Text style={styles.muted}>Bukti Telegram · {r.bukti}</Text> : null}
                 </View>)}
             </View> : null}
@@ -4618,7 +4681,7 @@ export default function CatatScreen({
             ) : null}
 
             <Text style={[styles.label, { marginTop: 14 }]}>
-              Koreksi Stok (Stok saat ini: {selectedProduk ? stokMap[selectedProduk.id] ?? 0 : 0}{" "}
+              Stok awal / Koreksi stok (Stok saat ini: {selectedProduk ? stokMap[selectedProduk.id] ?? 0 : 0}{" "}
               {selectedProduk?.satuan_default ?? ""})
             </Text>
             <Text style={styles.label}>

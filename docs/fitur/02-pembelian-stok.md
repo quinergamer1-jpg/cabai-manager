@@ -19,6 +19,9 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Sebelum simpan, sistem menampilkan ringkasan jumlah nota, produk, ongkir, total, dan pemisahan sumber dana.
 - Satu nota dapat dibayar dari beberapa akun kas atau rekening melalui pilihan pembayaran gabungan. Jumlah setiap bagian harus sama dengan total barang, ongkir, dan admin. Rincian pembayaran disimpan di `pembelian_bayar`. Dana cadangan, hutang, pengelola, dan pribadi tetap dipilih sebagai sumber tunggal.
 - Daftar pembelian: kartu per entri, filter per bulan.
+- Master produk dapat ada tanpa pembelian. Detail membedakan stok masuk melalui koreksi dan pembelian berharga.
+- Stok yang sudah ada dapat dicatat melalui koreksi stok dengan alasan. Harga historis untuk koreksi masuk dapat dicatat terpisah sebagai informasi, tanpa menambah stok atau mutasi kas. Harga historis ini bukan pencatatan pembayaran.
+- Koreksi stok tanpa harga tidak digunakan sebagai harga pembelian terakhir.
 - Stok: daftar produk dengan saldo, sorot yang di bawah batas minimum.
 
 ## Aturan
