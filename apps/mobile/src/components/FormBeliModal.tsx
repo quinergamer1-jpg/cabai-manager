@@ -96,6 +96,7 @@ export function FormBeliModal({
   const [notaDrafts, setNotaDrafts] = useState<NotaDraft[]>([]);
   const [notaTokoId, setNotaTokoId] = useState<string>("");
   const [notaTokoBaruNama, setNotaTokoBaruNama] = useState("");
+  const [showTokoPengecualian, setShowTokoPengecualian] = useState(false);
 
   // Ongkir & pembayaran
   const [ongkirStr, setOngkirStr] = useState("");
@@ -234,6 +235,7 @@ export function FormBeliModal({
     setItemTokoBaruNama("");
     setNotaTokoId("");
     setNotaTokoBaruNama("");
+    setShowTokoPengecualian(false);
     Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
   }
 
@@ -837,12 +839,10 @@ export function FormBeliModal({
                   placeholder="Harga per kemasan (Rp, isi 0 bila gratis)"
                   keyboardType="numeric"
                 />
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                  <Text style={styles.label}>Pengecualian: toko berbeda untuk produk ini (opsional)</Text>
-                  <TouchableOpacity onPress={() => setShowKelolaToko((v) => !v)}>
-                    <Text style={styles.linkText}>+ Tambah/Kelola Toko</Text>
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity onPress={() => setShowTokoPengecualian((v) => !v)}>
+                  <Text style={styles.linkText}>{showTokoPengecualian ? "Sembunyikan toko khusus produk" : "Produk ini dibeli dari toko berbeda?"}</Text>
+                </TouchableOpacity>
+                {showTokoPengecualian ? <Text style={styles.hintText}>Secara default produk memakai toko nota.</Text> : null}
                 {showKelolaToko ? (
                   <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginBottom: 6 }}>
                     <TextInput
@@ -860,7 +860,7 @@ export function FormBeliModal({
                     </TouchableOpacity>
                   </View>
                 ) : null}
-                <View style={styles.chipRow}>
+                {showTokoPengecualian ? <View style={styles.chipRow}>
                   <TouchableOpacity
                     style={[styles.chip, !itemTokoId && !itemTokoBaruMode && styles.chipActive]}
                     onPress={() => {
@@ -897,7 +897,7 @@ export function FormBeliModal({
                       + Toko Baru
                     </Text>
                   </TouchableOpacity>
-                </View>
+                </View> : null}
                 {itemTokoBaruMode ? (
                   <TextInput
                     style={[styles.input, { marginTop: 6 }]}
