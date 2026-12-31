@@ -28,6 +28,7 @@ import {
   hitungAlokasiStokAkhir,
   normalisasiSatuanStok,
   konversiIsiKeSatuanStok,
+  ringkasBanyakNota,
 } from "../src/index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -110,6 +111,18 @@ describe("Rumus operasional: pembelian, stok, dan petikan", () => {
     assert.deepEqual(konversiIsiKeSatuanStok(1.5, "kg"), { isi: 1500, satuan: "gram" });
     assert.deepEqual(konversiIsiKeSatuanStok(2, "liter"), { isi: 2000, satuan: "ml" });
     assert.equal(normalisasiSatuanStok("botol"), "pcs");
+  });
+
+  it("meringkas beberapa nota dan memisahkan sumber dana", () => {
+    const r = ringkasBanyakNota([
+      { subtotal: 100_000, ongkir: 10_000, sumberDana: "kas", jumlahProduk: 2 },
+      { subtotal: 200_000, ongkir: 0, sumberDana: "pribadi", jumlahProduk: 1 },
+    ]);
+    assert.equal(r.jumlahNota, 2);
+    assert.equal(r.jumlahProduk, 3);
+    assert.equal(r.total, 310_000);
+    assert.equal(r.perSumberDana.kas, 110_000);
+    assert.equal(r.perSumberDana.pribadi, 200_000);
   });
   it("menghitung total pembelian termasuk ongkir", () => {
     assert.equal(hitungTotalPembelian(2.5, 40_000, 15_000), 115_000);

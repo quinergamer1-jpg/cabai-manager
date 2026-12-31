@@ -170,6 +170,48 @@ export function konversiIsiKeSatuanStok(isi: number, satuan: string): { isi: num
   return { isi: Math.round(isi * faktor * 1000) / 1000, satuan: dasar };
 }
 
+export interface RingkasanNotaInput {
+  subtotal: number;
+  ongkir: number;
+  sumberDana: "kas" | "aset" | "cadangan" | "hutang" | "pengelola" | "pribadi";
+  jumlahProduk: number;
+}
+
+export interface RingkasanNotaHasil {
+  jumlahNota: number;
+  jumlahProduk: number;
+  subtotal: number;
+  ongkir: number;
+  total: number;
+  perSumberDana: Record<RingkasanNotaInput["sumberDana"], number>;
+}
+
+/** Ringkas beberapa nota tanpa mencampur sumber dana. */
+export function ringkasBanyakNota(notas: RingkasanNotaInput[]): RingkasanNotaHasil {
+  const sumber: RingkasanNotaHasil["perSumberDana"] = {
+    kas: 0, aset: 0, cadangan: 0, hutang: 0, pengelola: 0, pribadi: 0,
+  };
+  let subtotal = 0;
+  let ongkir = 0;
+  let jumlahProduk = 0;
+  for (const nota of notas) {
+    const sub = Math.max(0, Math.round(nota.subtotal));
+    const kirim = Math.max(0, Math.round(nota.ongkir));
+    subtotal += sub;
+    ongkir += kirim;
+    jumlahProduk += Math.max(0, Math.round(nota.jumlahProduk));
+    sumber[nota.sumberDana] += sub + kirim;
+  }
+  return {
+    jumlahNota: notas.length,
+    jumlahProduk,
+    subtotal,
+    ongkir,
+    total: subtotal + ongkir,
+    perSumberDana: sumber,
+  };
+}
+
 /**
  * Menghitung nota pembelian multi-item dengan pembagian ongkir proporsional
  * berdasarkan persentase nilai produk, serta biaya per ml/gram isi kemasan.
