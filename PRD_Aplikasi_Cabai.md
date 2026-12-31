@@ -143,6 +143,8 @@ Prinsip UI:
 ### 4.5 Pembelian dan stok (Prop 6, MoU 11 ayat 2)
 
 - Pembelian: tanggal, toko, produk, rincian kemasan, jumlah, satuan stok, harga, ongkir, total, sumber dana.
+- Input pembelian menggunakan pengelola nota: satu sesi dapat mencatat beberapa nota dan setiap nota dapat berisi banyak produk.
+- Toko dipilih pada tingkat nota secara default; pengguna dapat mengaktifkan toko berbeda per produk bila diperlukan.
 - Produk dicari dari master. Jika nama yang diketik tidak ditemukan, sistem menawarkan pendaftaran produk baru dan setelah disimpan langsung memasukkannya ke item nota.
 - Satu nota boleh berisi banyak produk. Toko dipilih pada setiap item produk, sehingga produk dalam satu nota boleh berasal dari toko berbeda.
 - Toko lama dipilih dari master atau pengguna dapat menambah toko baru tanpa keluar dari form pembelian.

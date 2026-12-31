@@ -29,6 +29,25 @@ relasi data yang terbentuk, dan output yang dihasilkan untuk evaluasi/laporan.
 
 **Tujuan:** mencatat pembelian pupuk/obat/bibit + update stok.
 
+#### Alur pengguna
+
+1. Pengguna membuka `Beli Produk` dan membuat `Nota 1`.
+2. Pengguna memilih toko lama atau menambah toko baru. Toko dapat dibuat tanpa menyimpan pembelian.
+3. Pengguna mengetik nama barang pada kolom pencarian.
+4. Jika ada produk yang cocok, sistem menyarankan produk lama beserta riwayat harga dan kemasan.
+5. Jika tidak ada, sistem menawarkan produk baru. Setelah disimpan, produk otomatis menjadi baris nota.
+6. Pengguna mengisi banyak baris produk pada nota yang sama.
+7. Pengguna dapat menekan `Tambah Nota Berikutnya` untuk nota kedua dan seterusnya.
+8. Sistem menampilkan ringkasan semua nota sebelum penyimpanan.
+9. Sistem memisahkan dampak pembelian berdasarkan sumber dana.
+
+#### Prinsip tampilan
+
+- Pengguna tidak perlu memahami istilah master produk.
+- Tombol produk baru hanya muncul sebagai saran setelah pencarian tidak menemukan hasil.
+- Bagian kemasan, toko, dan pembayaran ditampilkan bertahap setelah konteks sebelumnya tersedia.
+- Daftar nota kosong tidak ditampilkan sebagai langkah yang harus diisi; daftar muncul setelah nota pertama dibuat.
+
 | Field | Wajib | Keterangan |
 |-------|-------|------------|
 | Produk | ✅ | Chip pilihan + bisa tambah produk baru |
