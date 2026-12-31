@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
-import { type AkunDana } from "../lib/akun";
+import { validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
@@ -75,7 +75,7 @@ export interface FormAktivitasModalProps {
   stokMap: Record<string, number>;
   hargaSatuanMap?: Record<string, number>;
   pekerjaList: Array<{ id: string; nama: string; upah_default?: number }>;
-  akunList?: AkunDana[];
+  akunList?: SaldoAkun[];
   onClose: () => void;
   onBukaBeli: () => void;
   onSaved: () => Promise<void> | void;
@@ -314,6 +314,14 @@ export function FormAktivitasModal({
       Alert.alert("Validasi", "Pilih kegunaan aktivitas (hama/penyakit/nutrisi).");
       return;
     }
+    if (metodePekerja !== "hutang" && metodePekerja !== "cadangan" && totalUpahPekerja > 0) {
+      const akunId = akunPekerjaId || akunList.find((a) => a.jenis === (metodePekerja === "transfer" ? "bank" : "kas"))?.id;
+      const cek = validasiSaldoAkun(akunList.find((a) => a.id === akunId), totalUpahPekerja);
+      if (!cek.ok) {
+        Alert.alert("Saldo tidak cukup", cek.pesan);
+        return;
+      }
+    }
     setShowConfirm(true);
   }
 
@@ -391,6 +399,7 @@ export function FormAktivitasModal({
             kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}`,
             total: totalUpahPekerja,
             sumber_dana: metodePekerja === "cadangan" ? "cadangan" : "kas",
+            akun_id: metodePekerja === "hutang" || metodePekerja === "cadangan" ? null : (akunPekerjaId || akunList.find((a) => a.jenis === (metodePekerja === "transfer" ? "bank" : "kas"))?.id || null),
             status_anggaran: "dalam_pagu",
             created_by: penggunaId,
           });
