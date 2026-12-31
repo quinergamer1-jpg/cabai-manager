@@ -421,7 +421,7 @@ export default function CatatScreen({
 
       if (!aktifId) return;
 
-      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData }, { data: pekData }, { data: appSemua }, { data: cuacaData }] =
+      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData, error: ptkError }, { data: pekData }, { data: appSemua }, { data: cuacaData }] =
         await Promise.all([
           supabase.from("pembelian").select("produk_id, jumlah").eq("siklus_id", aktifId),
           supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
@@ -444,6 +444,7 @@ export default function CatatScreen({
             .from("petak")
             .select("id, nama")
             .eq("siklus_id", aktifId)
+            .is("deleted_at", null)
             .order("nama", { ascending: true }),
           supabase
             .from("pekerja")
@@ -463,6 +464,7 @@ export default function CatatScreen({
             .order("tanggal", { ascending: false })
             .limit(1),
         ]);
+      if (ptkError) throw ptkError;
 
       const masukMap: Record<string, number> = {};
       for (const b of beliData ?? []) {
