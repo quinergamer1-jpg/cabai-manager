@@ -15,7 +15,7 @@ import { fetchRincianAkun, hitungSemuaSaldoAkun, type RincianTransaksi, type Sal
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
-import { hitungBiayaAdmin } from "@cabai/core";
+import { hitungBiayaAdmin, hitungSelisihSaldo } from "@cabai/core";
 
 const JENIS_LABEL: Record<"kas" | "bank" | "ewallet", string> = {
   kas: "Kas Tunai",
@@ -48,6 +48,8 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
   const [transferJumlahStr, setTransferJumlahStr] = useState("");
   const [transferAdminStr, setTransferAdminStr] = useState("");
   const [transferKet, setTransferKet] = useState("");
+  const [cekAkunId, setCekAkunId] = useState<string | null>(null);
+  const [saldoAktualStr, setSaldoAktualStr] = useState("");
 
   async function toggleRincian(akunId: string) {
     if (rincianAkunId === akunId) {
@@ -314,6 +316,9 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
               <Text style={[styles.muted, { fontWeight: "700", color: a.saldo < 0 ? "#C62828" : "#1B5E20" }]}>
                 Saldo sekarang: {formatRupiah(a.saldo)}
               </Text>
+              <TouchableOpacity style={styles.secondaryBtn} onPress={() => { setCekAkunId(a.id); setSaldoAktualStr(""); }}>
+                <Text style={styles.secondaryBtnText}>Cocokkan Saldo</Text>
+              </TouchableOpacity>
               <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
                 <TouchableOpacity
                   style={[styles.secondaryBtn, { flex: 1 }]}
@@ -484,6 +489,27 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
             </View>
           </ScrollView>
         </View>
+      </Modal>
+      <Modal visible={!!cekAkunId} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}><View style={styles.modalCard}>
+          <Text style={styles.sectionTitle}>Cocokkan Saldo</Text>
+          {(() => {
+            const akun = daftar.find((a) => a.id === cekAkunId);
+            if (!akun) return null;
+            const aktual = Number(saldoAktualStr.replace(/\D/g, "") || "0");
+            const selisih = hitungSelisihSaldo(akun.saldo, aktual);
+            return <>
+              <Text style={styles.muted}>{akun.nama} · Saldo catatan {formatRupiah(akun.saldo)}</Text>
+              <Text style={styles.label}>Saldo nyata (Rp)</Text>
+              <TextInput style={styles.input} value={saldoAktualStr} onChangeText={(t) => setSaldoAktualStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="Masukkan saldo nyata" />
+              {saldoAktualStr ? <Text style={[styles.muted, { color: selisih === 0 ? "#1B5E20" : "#C62828" }]}>
+                {selisih === 0 ? "Saldo cocok" : selisih < 0 ? `Kurang ${formatRupiah(-selisih)}` : `Lebih ${formatRupiah(selisih)}`}
+              </Text> : null}
+              <Text style={styles.muted}>Perbandingan ini tidak mengubah transaksi.</Text>
+            </>;
+          })()}
+          <TouchableOpacity style={styles.secondaryBtn} onPress={() => setCekAkunId(null)}><Text style={styles.secondaryBtnText}>Tutup</Text></TouchableOpacity>
+        </View></View>
       </Modal>
       <Modal visible={showTransfer} animationType="slide" transparent>
         <View style={styles.modalBackdrop}><ScrollView contentContainerStyle={styles.modalCard}>
