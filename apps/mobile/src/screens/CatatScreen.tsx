@@ -304,6 +304,7 @@ export default function CatatScreen({
   const [petikPetakId, setPetikPetakId] = useState<string | null>(null);
   const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
   const [petikPiutang, setPetikPiutang] = useState(false);
+  const [petikTerimaParts, setPetikTerimaParts] = useState<PiuPart[]>([]);
   const [petikTanggal, setPetikTanggal] = useState(todayIso());
   const [petikJatuhTempoHari, setPetikJatuhTempoHari] = useState<number | null>(null);
   const [piuBayar, setPiuBayar] = useState<PiutangRow | null>(null);
@@ -1220,6 +1221,14 @@ export default function CatatScreen({
       (sum, r) => sum + hitungOmzetPetikan(r.kg, r.hargaPerKg),
       0,
     );
+    const penerimaan = petikTerimaParts.length
+      ? petikTerimaParts.map((p) => ({ ...p, jumlah: Number(p.jumlahStr.replace(/\D/g, "") || "0") })).filter((p) => p.jumlah > 0)
+      : [{ metode: pengMetode, akunId: pengAkunId ?? akunDefault(pengMetode), jumlah: omzet }];
+    const totalTerima = petikPiutang ? 0 : penerimaan.reduce((sum, p) => sum + p.jumlah, 0);
+    if (totalTerima > omzet || (!petikPiutang && penerimaan.some((p) => p.jumlah > 0 && !akunList.some((a) => a.id === p.akunId && (p.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"))))) {
+      Alert.alert("Validasi", "Periksa nominal dan akun penerimaan. Total tidak boleh melebihi omzet.");
+      return;
+    }
     const petikanIds = gradeValid.map(() => makeUuid());
     const petikanId = petikanIds[0];
 
@@ -1267,7 +1276,7 @@ export default function CatatScreen({
       );
       if (error) throw error;
 
-      if (petikPiutang && omzet > 0) {
+      if (omzet - totalTerima > 0) {
         const jatuhTempo = petikJatuhTempoHari
           ? new Date(Date.now() + petikJatuhTempoHari * 86400000).toISOString().slice(0, 10)
           : null;
@@ -1276,26 +1285,27 @@ export default function CatatScreen({
           siklus_id: siklusId,
           petikan_id: petikanId,
           pembeli: petikPembeli.trim() || "Pembeli",
-          jumlah: omzet,
+          jumlah: omzet - totalTerima,
           jatuh_tempo: jatuhTempo,
           status: "belum",
         });
         if (errPiu) throw errPiu;
-      } else if (omzet > 0) {
+      }
+      if (!petikPiutang && totalTerima > 0) {
         // Penjualan tunai: catat uang masuk ke kas (non-fatal bila tabel belum ada)
-        const { error: errKas } = await supabase.from("kas_masuk").insert({
+        const { error: errKas } = await supabase.from("kas_masuk").insert(penerimaan.filter((p) => p.jumlah > 0).map((p) => ({
           id: makeUuid(),
           siklus_id: siklusId,
           tanggal: petikTanggal,
           sumber: "penjualan_tunai",
           referensi_id: petikanId,
-          jumlah: omzet,
-          metode: pengMetode,
-          akun_id: pengAkunId ?? akunDefault(pengMetode),
+          jumlah: p.jumlah,
+          metode: p.metode,
+          akun_id: p.akunId,
           keterangan: `Penjualan tunai ${petikKg} kg`,
           created_by: penggunaId,
-        });
-        if (errKas) console.warn("kas_masuk gagal (migration 0008?):", errKas.message);
+        })));
+        if (errKas) throw errKas;
       }
 
       const biayaPanenItems = [
@@ -1376,6 +1386,7 @@ export default function CatatScreen({
       }
 
       setPetikKg("");
+      setPetikTerimaParts([]);
       setPetikNomor("");
       setPetikGrades([{ grade: "A", kgStr: "", hargaStr: "" }]);
       setPetikHargaStr("");
@@ -3844,6 +3855,42 @@ export default function CatatScreen({
               </View>
             ) : null}
             <Text style={styles.muted}>Omzet otomatis: {formatRupiah(omzetPreview)}</Text>
+            {!petikPiutang && (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>Penerimaan hasil panen</Text>
+                {petikTerimaParts.length === 0 ? (
+                  <TouchableOpacity style={styles.chip} onPress={() => setPetikTerimaParts([partBaru(omzetPreview)])}>
+                    <Text style={styles.chipText}>Bagi penerimaan ke beberapa akun</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <>
+                    {petikTerimaParts.map((p, idx) => (
+                      <View key={idx} style={{ marginVertical: 6 }}>
+                        <Text style={styles.label}>Bagian {idx + 1}</Text>
+                        <TextInput style={styles.input} value={p.jumlahStr} keyboardType="numeric" onChangeText={(t) => setPetikTerimaParts((prev) => prev.map((x, i) => i === idx ? { ...x, jumlahStr: formatInputRibuan(t) } : x))} />
+                        <View style={styles.chipRow}>
+                          {(["tunai", "transfer"] as const).map((m) => (
+                            <TouchableOpacity key={m} style={[styles.chip, p.metode === m && styles.chipActive]} onPress={() => setPetikTerimaParts((prev) => prev.map((x, i) => i === idx ? { ...x, metode: m, akunId: null } : x))}>
+                              <Text style={styles.chipText}>{m === "tunai" ? "Tunai" : "Transfer"}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                        <View style={styles.chipRow}>
+                          {akunUntukMetode(p.metode).map((a) => (
+                            <TouchableOpacity key={a.id} style={[styles.chip, p.akunId === a.id && styles.chipActive]} onPress={() => setPetikTerimaParts((prev) => prev.map((x, i) => i === idx ? { ...x, akunId: a.id } : x))}>
+                              <Text style={styles.chipText}>{a.nama}</Text>
+                            </TouchableOpacity>
+                          ))}
+                        </View>
+                      </View>
+                    ))}
+                    <TouchableOpacity style={styles.chip} onPress={() => setPetikTerimaParts((prev) => [...prev, { jumlahStr: "", metode: "tunai", akunId: null }])}><Text style={styles.chipText}>Tambah bagian</Text></TouchableOpacity>
+                    <TouchableOpacity style={styles.chip} onPress={() => setPetikTerimaParts([])}><Text style={styles.chipText}>Gunakan satu akun</Text></TouchableOpacity>
+                    <Text style={styles.muted}>Sisa menjadi piutang {" "}{formatRupiah(Math.max(0, omzetPreview - petikTerimaParts.reduce((s, p) => s + Number(p.jumlahStr.replace(/\D/g, "") || "0"), 0)))}</Text>
+                  </>
+                )}
+              </View>
+            )}
             <View style={[styles.subBox, { marginTop: 8 }]}>
               <Text style={styles.label}>Rincian Biaya Panen (opsional, otomatis potong saldo)</Text>
               <TextInput
