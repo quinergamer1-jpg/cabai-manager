@@ -610,12 +610,17 @@ export function FormBeliModal({
                     <Text style={[styles.chipText, notaTokoId === t.id && styles.chipTextActive]}>{t.nama}</Text>
                   </TouchableOpacity>
                 ))}
-                <TouchableOpacity style={[styles.chip, !!notaTokoBaruNama && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(notaTokoBaruNama || " "); }}>
+                <TouchableOpacity style={[styles.chip, showKelolaToko && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(""); setShowKelolaToko(true); }}>
                   <Text style={[styles.chipText, !!notaTokoBaruNama && styles.chipTextActive]}>+ Toko Baru</Text>
                 </TouchableOpacity>
               </View>
-              {!!notaTokoBaruNama ? (
-                <TextInput style={[styles.input, { marginTop: 6 }]} value={notaTokoBaruNama.trim()} onChangeText={setNotaTokoBaruNama} placeholder="Nama toko baru untuk nota ini" />
+              {showKelolaToko ? (
+                <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 6 }}>
+                  <TextInput style={[styles.input, { flex: 1, marginTop: 0 }]} value={tokoKelolaNama} onChangeText={setTokoKelolaNama} placeholder="Nama toko baru untuk nota ini" />
+                  <TouchableOpacity style={[styles.primaryBtn, { paddingHorizontal: 12 }]} onPress={tambahTokoInline} disabled={saving}>
+                    <Text style={styles.primaryBtnText}>Simpan</Text>
+                  </TouchableOpacity>
+                </View>
               ) : null}
             </View>
             <View style={styles.rowBetween}>
@@ -831,7 +836,7 @@ export function FormBeliModal({
                   keyboardType="numeric"
                 />
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                  <Text style={styles.label}>3. Dibeli di toko mana?</Text>
+                  <Text style={styles.label}>Pengecualian: toko berbeda untuk produk ini (opsional)</Text>
                   <TouchableOpacity onPress={() => setShowKelolaToko((v) => !v)}>
                     <Text style={styles.linkText}>+ Tambah/Kelola Toko</Text>
                   </TouchableOpacity>
@@ -1109,17 +1114,19 @@ export function FormBeliModal({
           <View style={styles.card}>
             <Text style={styles.title}>Konfirmasi {semuaNota.length} Nota Pembelian</Text>
             <ScrollView style={{ maxHeight: 280 }}>
-              {semuaNota.flatMap((n) => hitungNotaPembelianProporsional(n.items, n.ongkir).items.map((h, idx) => ({ it: n.items[idx], h }))).map(({ it, h }, idx) => {
-                const tn = it.tokoId
-                  ? tokoList.find((t) => t.id === it.tokoId)?.nama
-                  : it.tokoBaruNama.trim();
+              {semuaNota.map((n, notaIdx) => {
+                const hasil = hitungNotaPembelianProporsional(n.items, n.ongkir);
+                const namaToko = (tokoList.find((t) => t.id === n.tokoId)?.nama ?? n.tokoBaruNama) || "Umum";
                 return (
-                  <Text key={`${it.produkId}-${idx}`} style={styles.confirmItem}>
-                    • {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan}
-                    {tn ? ` @ ${tn}` : ""} = {formatRupiah(h.total)} (ongkir{" "}
-                    {formatRupiah(h.ongkirProporsional)}) · {formatRupiah(h.biayaPerIsi)}/
-                    {it.satuan}
-                  </Text>
+                  <View key={`konfirmasi-nota-${notaIdx}`}>
+                    <Text style={[styles.confirmItem, { fontWeight: "700", color: "#1B5E20", marginTop: 6 }]}>Nota {notaIdx + 1} · Toko: {namaToko} · Ongkir: {formatRupiah(n.ongkir)}</Text>
+                    {hasil.items.map((h, idx) => {
+                      const it = n.items[idx];
+                      return <Text key={`${notaIdx}-${it.produkId}-${idx}`} style={styles.confirmItem}>
+                        • {it.produkNama}: {it.jumlahKemasan}×{it.isiPerKemasan} {it.satuan} = {formatRupiah(h.total)} · {formatRupiah(h.biayaPerIsi)}/{it.satuan}
+                      </Text>;
+                    })}
+                  </View>
                 );
               })}
               <Text style={styles.confirmItem}>• Total ongkir: {formatRupiah(semuaNota.reduce((a, n) => a + n.ongkir, 0))}</Text>
