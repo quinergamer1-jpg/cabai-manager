@@ -83,6 +83,7 @@ export default function LaporanScreen({
 }) {
   const [loading, setLoading] = useState(true);
   const [siklus, setSiklus] = useState<SiklusRingkas | null>(null);
+  const [daftarSiklus, setDaftarSiklus] = useState<SiklusRingkas[]>([]);
   const [jenis, setJenis] = useState<JenisLaporan>("aktivitas");
   const [rentang, setRentang] = useState<"minggu" | "bulan" | "siklus">("bulan");
   const [generating, setGenerating] = useState(false);
@@ -90,10 +91,17 @@ export default function LaporanScreen({
   const muat = useCallback(async () => {
     setLoading(true);
     try {
-      const aktif = await fetchSiklusAktif<SiklusRingkas>(
-        "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, target_kg, target_omzet",
-      );
-      setSiklus(aktif ?? null);
+      const kolom = "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, target_kg, target_omzet";
+      const { data, error } = await supabase
+        .from("siklus")
+        .select(kolom)
+        .is("ditutup_at", null)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      const semua = (data ?? []) as unknown as SiklusRingkas[];
+      setDaftarSiklus(semua);
+      const aktif = await fetchSiklusAktif<SiklusRingkas>(kolom);
+      setSiklus(aktif ?? semua[0] ?? null);
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal memuat siklus."));
     } finally {
@@ -792,6 +800,18 @@ export default function LaporanScreen({
         </View>
       ) : (
         <>
+          <Text style={styles.label}>Siklus laporan</Text>
+          <View style={[styles.chipRow, { marginBottom: 10 }]}>
+            {daftarSiklus.map((s) => (
+              <TouchableOpacity
+                key={s.id}
+                style={[styles.chip, siklus?.id === s.id && styles.chipActive]}
+                onPress={() => setSiklus(s)}
+              >
+                <Text style={[styles.chipText, siklus?.id === s.id && styles.chipTextActive]}>{s.nama}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           <Text style={styles.label}>Jenis laporan</Text>
           <View style={[styles.chipRow, { marginBottom: 10 }]}>
             {(Object.keys(JENIS_LABEL) as JenisLaporan[]).map((j) => (
