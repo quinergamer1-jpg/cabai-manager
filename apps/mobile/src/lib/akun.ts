@@ -30,7 +30,8 @@ export function validasiSaldoAkun(
   if (!Number.isFinite(nominal) || nominal < 0) {
     return { ok: false, pesan: "Nominal transaksi tidak valid." };
   }
-  const saldo = Number(akun.saldo ?? 0);
+  if (akun.saldo == null) return { ok: true };
+  const saldo = Number(akun.saldo);
   if (nominal > saldo) {
     return {
       ok: false,

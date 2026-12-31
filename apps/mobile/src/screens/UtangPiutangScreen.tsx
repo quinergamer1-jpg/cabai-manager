@@ -11,7 +11,7 @@ import {
   View,
 } from "react-native";
 import { hitungKeluarCadangan } from "@cabai/core";
-import { fetchAkunDana, type AkunDana } from "../lib/akun";
+import { hitungSemuaSaldoAkun, validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
@@ -223,7 +223,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [piuTarget, setPiuTarget] = useState<PiutangItem | null>(null);
   const [piuParts, setPiuParts] = useState<PiuPart[]>([]);
   const [slipAkunId, setSlipAkunId] = useState<string | null>(null);
-  const [akunList, setAkunList] = useState<AkunDana[]>([]);
+  const [akunList, setAkunList] = useState<SaldoAkun[]>([]);
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [slipItems, setSlipItems] = useState<UpahItem[] | null>(null);
   const [slipBayar, setSlipBayar] = useState<Record<string, string>>({});
@@ -268,7 +268,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
 
   const muatData = useCallback(async () => {
     setLoading(true);
-    fetchAkunDana()
+    hitungSemuaSaldoAkun()
       .then(setAkunList)
       .catch(() => setAkunList([]));
     try {
@@ -826,6 +826,18 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     if (errCad) {
       Alert.alert("Validasi", errCad);
       return;
+    }
+    const totalPerAkun = new Map<string, number>();
+    for (const part of parts) {
+      if (part.sumber === "cadangan" || !part.akunId) continue;
+      totalPerAkun.set(part.akunId, (totalPerAkun.get(part.akunId) ?? 0) + part.jumlah);
+    }
+    for (const [akunId, nominal] of totalPerAkun) {
+      const cek = validasiSaldoAkun(akunList.find((a) => a.id === akunId), nominal);
+      if (!cek.ok) {
+        Alert.alert("Saldo tidak cukup", cek.pesan);
+        return;
+      }
     }
     const labelJenis = UTANG_JENIS_LABEL[u.jenis] ?? u.jenis;
     konfirmasiSimpan(
