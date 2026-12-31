@@ -1000,14 +1000,11 @@ export function FormBeliModal({
               <Text style={styles.totalText}>
                 Grand Total Nota: {formatRupiah(hasilNota.grandTotal)}
               </Text>
+              <Text style={[styles.totalText, { color: "#1B5E20", marginTop: 4 }]}>Total Semua Nota: {formatRupiah(totalSemuaNota)}</Text>
+              <Text style={styles.hintText}>Total ongkir semua nota: {formatRupiah(semuaNota.reduce((a, n) => a + n.ongkir, 0))}</Text>
                 <TouchableOpacity style={[styles.outlineBtn, { marginTop: 8 }]} onPress={tambahNotaBerikutnya}>
                   <Text style={styles.outlineBtnText}>+ Simpan Nota Ini, Tambah Nota Berikutnya</Text>
                 </TouchableOpacity>
-                {notaDrafts.length > 0 ? (
-                  <Text style={[styles.hintText, { color: "#1B5E20", fontWeight: "700", marginTop: 6 }]}>
-                    Total semua nota: {formatRupiah(totalSemuaNota)}
-                  </Text>
-                ) : null}
             </View>
 
             <Text style={styles.label}>4. Metode Pembayaran</Text>
