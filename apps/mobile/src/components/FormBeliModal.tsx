@@ -81,6 +81,7 @@ export function FormBeliModal({
   const [itemTokoBaruNama, setItemTokoBaruNama] = useState("");
   const [showKelolaToko, setShowKelolaToko] = useState(false);
   const [tokoKelolaNama, setTokoKelolaNama] = useState("");
+  const [cariToko, setCariToko] = useState("");
   const [hargaInfo, setHargaInfo] = useState<string | null>(null);
   const [riwayatRows, setRiwayatRows] = useState<
     Array<{ tanggal: string; tokoNama: string; jumlah: number; satuan: string; harga_satuan: number }>
@@ -534,7 +535,7 @@ export function FormBeliModal({
   async function tambahTokoInline() {
     const nama = tokoKelolaNama.trim().replace(/\s+/g, " ");
     if (!nama) return;
-    const tokoSama = tokoList.find((t) => t.nama.trim().replace(/\s+/g, " ").toLowerCase() === nama.toLowerCase());
+    const tokoSama = tokoList.find((t) => normalisasiNamaProduk(t.nama) === normalisasiNamaProduk(nama));
     if (tokoSama) {
       Alert.alert("Toko sudah ada", `Toko "${tokoSama.nama}" sudah terdaftar dan akan dipilih.`);
       setItemTokoId(tokoSama.id);
@@ -551,6 +552,7 @@ export function FormBeliModal({
         .insert({ id, nama, created_by: penggunaId });
       if (error) throw error;
       setTokoKelolaNama("");
+      setCariToko("");
       setShowKelolaToko(false);
       setItemTokoId(id);
       if (!showTokoPengecualian) setNotaTokoId(id);
@@ -926,6 +928,8 @@ export function FormBeliModal({
               </TouchableOpacity>
             </View> : null}
             <Text style={styles.stepTitle}>Dari toko mana?</Text>
+            <Text style={styles.fieldLabel}>Cari toko terdaftar</Text>
+            <TextInput style={styles.input} value={cariToko} onChangeText={setCariToko} placeholder="Ketik nama toko" />
             <Text style={styles.stepHelp}>Pilih toko pada nota. Jika belum terdaftar, tambahkan di bawah.</Text>
             <View style={{ backgroundColor: "#E0F2FE", borderColor: "#0369A1", borderWidth: 2, borderRadius: 10, padding: 12, marginBottom: 10 }}>
               <Text style={[styles.label, { color: "#0C4A6E", fontSize: 16, fontWeight: "700" }]}>Toko tempat membeli</Text>
@@ -935,7 +939,7 @@ export function FormBeliModal({
                 <TouchableOpacity style={[styles.chip, !notaTokoId && !notaTokoBaruNama && styles.chipActive]} onPress={() => { setNotaTokoId(""); setNotaTokoBaruNama(""); setShowKelolaToko(false); }}>
                   <Text style={[styles.chipText, !notaTokoId && !notaTokoBaruNama && styles.chipTextActive]}>Tanpa toko</Text>
                 </TouchableOpacity>
-                {tokoList.map((t) => (
+                {tokoList.filter((t) => normalisasiNamaProduk(t.nama).includes(normalisasiNamaProduk(cariToko))).map((t) => (
                   <TouchableOpacity key={t.id} style={[styles.chip, notaTokoId === t.id && styles.chipActive]} onPress={() => { setNotaTokoId(t.id); setNotaTokoBaruNama(""); setShowKelolaToko(false); }}>
                     <Text style={[styles.chipText, notaTokoId === t.id && styles.chipTextActive]}>{t.nama}</Text>
                   </TouchableOpacity>
@@ -946,7 +950,12 @@ export function FormBeliModal({
               </View>
               {showKelolaToko ? (
                 <View style={{ gap: 6, marginTop: 6 }}>
-                  <TextInput style={styles.input} value={tokoKelolaNama} onChangeText={setTokoKelolaNama} placeholder="Nama toko" />
+                  <TextInput style={styles.input} value={tokoKelolaNama} onChangeText={setTokoKelolaNama} placeholder="Nama toko baru" />
+                  {tokoKelolaNama.trim() ? tokoList.filter((t) => normalisasiNamaProduk(t.nama).includes(normalisasiNamaProduk(tokoKelolaNama))).slice(0, 5).map((t) => (
+                    <TouchableOpacity key={t.id} style={styles.outlineBtn} onPress={() => { setNotaTokoId(t.id); setNotaTokoBaruNama(""); setShowKelolaToko(false); setTokoKelolaNama(""); }}>
+                      <Text style={styles.outlineBtnText}>Pakai toko terdaftar · {t.nama}</Text>
+                    </TouchableOpacity>
+                  )) : null}
                   <TouchableOpacity style={styles.primaryBtn} onPress={tambahTokoInline} disabled={saving || !tokoKelolaNama.trim()}>
                     <Text style={styles.primaryBtnText}>Daftarkan dan pilih toko</Text>
                   </TouchableOpacity>
@@ -1447,17 +1456,6 @@ export function FormBeliModal({
                   );
                 })
               )}
-              <Text style={styles.label}>Ongkir Nota (Rp, dibagi proporsional ke tiap item)</Text>
-              <TextInput
-                style={styles.input}
-                value={ongkirStr}
-                onChangeText={(t) => setOngkirStr(formatInputRibuan(t))}
-                placeholder="0"
-                keyboardType="numeric"
-              />
-              <Text style={styles.label}>Biaya admin pembayaran nota (Rp, opsional)</Text>
-              <TextInput style={styles.input} value={adminStr} onChangeText={(t) => setAdminStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="0" />
-              <Text style={styles.hintText}>Admin dicatat terpisah dari harga barang dan ongkir, menggunakan akun pembayaran nota.</Text>
               <Text style={styles.totalText}>
                 Grand Total Nota: {formatRupiah(hasilNota.grandTotal)}
               </Text>
@@ -1468,11 +1466,20 @@ export function FormBeliModal({
             </> : null}
             {langkah === 2 ? <>
             <View style={styles.subBox}>
-              <Text style={styles.stepTitle}>Pembayaran nota</Text>
+              <Text style={styles.stepTitle}>Pembayaran nota {notaDrafts.length + 1}</Text>
               <Text style={styles.fieldLabel}>Ringkasan barang</Text>
               <Text style={styles.totalText}>{notaItems.length} produk · {formatRupiah(hasilNota.grandTotal)}</Text>
               <Text style={styles.hintText}>Toko: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Tanpa toko"}</Text>
               {notaItems.map((it, i) => <Text key={i} style={styles.confirmItem}>{it.produkNama} · {it.jumlahKemasan} {it.jenisKemasan}</Text>)}
+            </View>
+            <View style={styles.productCard}>
+              <Text style={styles.productTitle}>Biaya nota {notaDrafts.length + 1}</Text>
+              <Text style={styles.fieldLabel}>Ongkir nota (Rp)</Text>
+              <TextInput style={styles.input} value={ongkirStr} onChangeText={(t) => setOngkirStr(formatInputRibuan(t))} placeholder="0" keyboardType="numeric" />
+              <Text style={styles.stepHelp}>Ongkir dibagi ke barang dalam nota ini.</Text>
+              <Text style={styles.fieldLabel}>Biaya admin pembayaran (Rp)</Text>
+              <TextInput style={styles.input} value={adminStr} onChangeText={(t) => setAdminStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="0" />
+              <Text style={styles.stepHelp}>Admin dicatat terpisah menggunakan akun pembayaran nota.</Text>
             </View>
             <Text style={styles.label}>Metode Pembayaran Nota Ini</Text>
             <Text style={styles.hintText}>
@@ -1589,7 +1596,7 @@ export function FormBeliModal({
             ) : null}
             </>}
 
-            <Text style={styles.label}>5. Bukti Foto Nota (opsional)</Text>
+            <Text style={styles.fieldLabel}>Foto nota {notaDrafts.length + 1} (opsional)</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
               <TouchableOpacity
                 style={[styles.outlineBtn, { marginTop: 0, flex: 1 }]}
@@ -1608,8 +1615,8 @@ export function FormBeliModal({
             </View>
             <Text style={[styles.hintText, { marginTop: 4 }]}>
               {buktiRef
-                ? `Foto nota ini tersimpan di Telegram (ID: ${buktiRef})`
-                : "Foto langsung dikirim ke grup Bukti Lapangan Telegram."}
+                ? `Foto nota ini tertaut ke pesan Telegram (ID: ${buktiRef}).`
+                : "Foto dikirim ke grup Bukti Lapangan Telegram dan ID pesan ditautkan ke nota ini."}
             </Text>
             <TextInput
               style={[styles.input, { marginTop: 6 }]}
@@ -1668,6 +1675,7 @@ export function FormBeliModal({
                     <Text style={[styles.confirmItem, { fontWeight: "700" }]}>
                       Total nota {notaIdx + 1}: {formatRupiah(hasil.grandTotal + n.admin)} (admin {formatRupiah(n.admin)})
                     </Text>
+                    <Text style={styles.confirmItem}>Foto nota · {n.buktiRef ? `Tertaut ke Telegram (${n.buktiRef})` : "Belum ada"}</Text>
                   </View>
                 );
               })}

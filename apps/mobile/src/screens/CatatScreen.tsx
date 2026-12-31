@@ -20,6 +20,7 @@ import {
   hitungStokProduk,
   bagiPembayaran,
   hitungTotalPembelian,
+  normalisasiNamaProduk,
   validasiPemakaianStok,
 } from "@cabai/core";
 import { hitungSemuaSaldoAkun, validasiSaldoAkun, type AkunDana, type SaldoAkun } from "../lib/akun";
@@ -201,6 +202,7 @@ export default function CatatScreen({
     Array<{ tanggal: string; tokoNama: string; jumlah: number; satuan: string; harga_satuan: number }>
   >([]);
   const [tokoBaruKelola, setTokoBaruKelola] = useState("");
+  const [cariKelolaToko, setCariKelolaToko] = useState("");
   const [petakList, setPetakList] = useState<PetakRow[]>([]);
   const [pekerjaList, setPekerjaList] = useState<PekerjaRow[]>([]);
   const [stokMap, setStokMap] = useState<Record<string, number>>({});
@@ -2065,9 +2067,9 @@ export default function CatatScreen({
   }
 
   async function tambahTokoKelola() {
-    const nama = tokoBaruKelola.trim();
+    const nama = tokoBaruKelola.trim().replace(/\s+/g, " ");
     if (!nama) return;
-    if (tokoList.some((t) => t.nama.toLowerCase() === nama.toLowerCase())) {
+    if (tokoList.some((t) => normalisasiNamaProduk(t.nama) === normalisasiNamaProduk(nama))) {
       Alert.alert("Sudah ada", `Toko "${nama}" sudah terdaftar.`);
       return;
     }
@@ -4632,8 +4634,9 @@ export default function CatatScreen({
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Kelola Toko / Supplier</Text>
             <Text style={styles.muted}>
-              Toko dipakai saat input nota pembelian — pilih per item produk.
+              Cari toko dan buka riwayat pembeliannya. Satu toko dapat digunakan pada banyak nota.
             </Text>
+            <TextInput style={styles.input} value={cariKelolaToko} onChangeText={setCariKelolaToko} placeholder="Cari toko terdaftar" />
             <TextInput
               style={styles.input}
               value={tokoBaruKelola}
@@ -4643,14 +4646,18 @@ export default function CatatScreen({
             <TouchableOpacity
               style={[styles.primaryBtn, { marginTop: 8 }]}
               onPress={tambahTokoKelola}
+              disabled={!tokoBaruKelola.trim() || tokoList.some((t) => normalisasiNamaProduk(t.nama) === normalisasiNamaProduk(tokoBaruKelola))}
             >
               <Text style={styles.primaryBtnText}>+ Tambah Toko</Text>
             </TouchableOpacity>
+            {tokoBaruKelola.trim() && tokoList.some((t) => normalisasiNamaProduk(t.nama).includes(normalisasiNamaProduk(tokoBaruKelola))) ? (
+              <Text style={styles.muted}>Nama serupa sudah ada. Periksa daftar toko sebelum menambahkan.</Text>
+            ) : null}
             <ScrollView style={{ maxHeight: 320, marginTop: 10 }} nestedScrollEnabled>
               {tokoList.length === 0 ? (
                 <Text style={styles.muted}>Belum ada toko terdaftar.</Text>
               ) : (
-                tokoList.map((t) => (
+                tokoList.filter((t) => normalisasiNamaProduk(t.nama).includes(normalisasiNamaProduk(cariKelolaToko))).map((t) => (
                   <View key={t.id} style={styles.card}>
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                       <Text style={styles.value}>{t.nama}</Text>
@@ -4658,6 +4665,9 @@ export default function CatatScreen({
                         <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>Nonaktifkan</Text>
                       </TouchableOpacity>
                     </View>
+                    <TouchableOpacity style={styles.chip} onPress={() => { void bukaRiwayatBeli(); setRiwayatTokoId(t.id); }}>
+                      <Text style={styles.chipText}>Lihat riwayat pembelian toko</Text>
+                    </TouchableOpacity>
                   </View>
                 ))
               )}
