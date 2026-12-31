@@ -281,13 +281,27 @@ export function FormBeliModal({
   }, [jumlahKemasan, isiPerKemasan, hargaKemasan]);
 
   async function simpanProdukBaru() {
-    const nama = namaBaru.trim();
+    const nama = namaBaru.trim().replace(/\s+/g, " ");
     if (!nama) {
       Alert.alert("Validasi", "Nama produk baru wajib diisi.");
       return;
     }
     setSaving(true);
     try {
+      const { data: produkSama, error: cekError } = await supabase
+        .from("produk")
+        .select("id, nama")
+        .ilike("nama", nama)
+        .is("deleted_at", null)
+        .limit(1);
+      if (cekError) throw cekError;
+      if (produkSama?.[0]) {
+        Alert.alert("Produk sudah ada", `Produk "${produkSama[0].nama}" sudah terdaftar. Gunakan produk tersebut agar riwayat dan stok tidak terpecah.`);
+        setProdukId(String(produkSama[0].id));
+        setCariProduk(String(produkSama[0].nama));
+        setShowProdukBaru(false);
+        return;
+      }
       const id = makeUuid();
       const satuanStok = konversiIsiKeSatuanStok(1, satuanBaru).satuan;
       const { error } = await supabase.from("produk").insert({
@@ -359,10 +373,14 @@ export function FormBeliModal({
 
   /** Daftarkan toko baru langsung dari form beli, lalu langsung memilihnya. */
   async function tambahTokoInline() {
-    const nama = tokoKelolaNama.trim();
+    const nama = tokoKelolaNama.trim().replace(/\s+/g, " ");
     if (!nama) return;
-    if (tokoList.some((t) => t.nama.toLowerCase() === nama.toLowerCase())) {
-      Alert.alert("Sudah ada", `Toko "${nama}" sudah terdaftar.`);
+    const tokoSama = tokoList.find((t) => t.nama.trim().replace(/\s+/g, " ").toLowerCase() === nama.toLowerCase());
+    if (tokoSama) {
+      Alert.alert("Toko sudah ada", `Toko "${tokoSama.nama}" sudah terdaftar dan akan dipilih.`);
+      setItemTokoId(tokoSama.id);
+      setNotaTokoId(tokoSama.id);
+      setShowKelolaToko(false);
       return;
     }
     setSaving(true);
