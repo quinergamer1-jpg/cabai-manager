@@ -92,6 +92,11 @@ export function FormBeliModal({
   const [showProdukBaru, setShowProdukBaru] = useState(false);
   const [showBanyakProduk, setShowBanyakProduk] = useState(true);
   const [barisProduk, setBarisProduk] = useState([{ ...BARIS_BARU }]);
+  const [riwayatTerakhir, setRiwayatTerakhir] = useState<Record<string, {
+    tanggal: string; toko_id: string | null; supplier: string | null;
+    harga_per_kemasan: number | null; isi_per_kemasan: number | null;
+    satuan_isi: string | null; jenis_kemasan: string | null;
+  }>>({});
   const [namaBaru, setNamaBaru] = useState("");
   const [satuanBaru, setSatuanBaru] = useState<string>("ml");
   const [jenisBaru, setJenisBaru] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
@@ -174,6 +179,32 @@ export function FormBeliModal({
   );
 
   const produkTerpilih = produkList.find((p) => p.id === produkId) ?? null;
+  const idProdukTerisi = [...new Set(barisProduk.flatMap((b) => {
+    const p = produkList.find((x) => normalisasiNamaProduk(x.nama) === normalisasiNamaProduk(b.nama));
+    return p ? [p.id] : [];
+  }))].sort().join(",");
+  useEffect(() => {
+    if (!visible || !idProdukTerisi) { setRiwayatTerakhir({}); return; }
+    let batal = false;
+    void (async () => {
+      const { data, error } = await supabase.from("pembelian")
+        .select("produk_id, tanggal, toko_id, supplier, harga_per_kemasan, isi_per_kemasan, satuan_isi, jenis_kemasan")
+        .in("produk_id", idProdukTerisi.split(","))
+        .gt("jumlah", 0).order("tanggal", { ascending: false }).order("created_at", { ascending: false }).limit(500);
+      if (batal || error) return;
+      const terbaru: typeof riwayatTerakhir = {};
+      for (const r of data ?? []) if (!terbaru[r.produk_id]) {
+        terbaru[r.produk_id] = {
+          tanggal: r.tanggal, toko_id: r.toko_id, supplier: r.supplier,
+          harga_per_kemasan: r.harga_per_kemasan == null ? null : Number(r.harga_per_kemasan),
+          isi_per_kemasan: r.isi_per_kemasan == null ? null : Number(r.isi_per_kemasan),
+          satuan_isi: r.satuan_isi, jenis_kemasan: r.jenis_kemasan,
+        };
+      }
+      setRiwayatTerakhir(terbaru);
+    })();
+    return () => { batal = true; };
+  }, [visible, idProdukTerisi]);
   const produkMirip = useMemo(() => {
     const q = cariProduk.trim().toLowerCase();
     if (!q) return [];
@@ -910,6 +941,12 @@ export function FormBeliModal({
                   const kata = normalisasiNamaProduk(b.nama);
                   const sama = kata ? produkList.find((p) => normalisasiNamaProduk(p.nama) === kata) : undefined;
                   const saran = kata && !sama ? produkList.filter((p) => normalisasiNamaProduk(p.nama).includes(kata)).slice(0, 5) : [];
+                  const terakhir = sama ? riwayatTerakhir[sama.id] : undefined;
+                  const jumlahPratinjau = Number(b.jumlah.replace(",", "."));
+                  const isiPratinjau = Number(b.isi.replace(",", "."));
+                  const hargaPratinjau = Number(b.harga.replace(/\D/g, ""));
+                  const pratinjau = jumlahPratinjau > 0 && isiPratinjau > 0 && b.harga.trim() && Number.isFinite(hargaPratinjau)
+                    ? hitungNotaPembelianProporsional([{ jumlahKemasan: jumlahPratinjau, isiPerKemasan: isiPratinjau, hargaPerKemasan: hargaPratinjau }], 0).items[0] : null;
                   return (
                     <View key={i} style={styles.productCard}>
                       <Text style={styles.productTitle}>Barang {i + 1}</Text>
@@ -925,6 +962,24 @@ export function FormBeliModal({
                       ) : kata ? (
                         <Text style={styles.newBadge}>Produk baru · Akan didaftarkan</Text>
                       ) : null}
+                      {terakhir ? <View style={{ backgroundColor: "#E0F2FE", borderRadius: 10, padding: 10, gap: 4 }}>
+                        <Text style={{ color: "#075985", fontWeight: "700" }}>Pembelian terakhir</Text>
+                        <Text style={{ color: "#164E63", fontSize: 13 }}>
+                          {terakhir.tanggal} · {tokoList.find((t) => t.id === terakhir.toko_id)?.nama ?? terakhir.supplier ?? "Toko tidak tercatat"}
+                        </Text>
+                        <Text style={{ color: "#164E63", fontSize: 13 }}>
+                          {terakhir.harga_per_kemasan == null ? "Harga kemasan tidak tercatat" : formatRupiah(terakhir.harga_per_kemasan)}
+                          {" / "}{terakhir.jenis_kemasan ?? "kemasan"} · {terakhir.isi_per_kemasan ?? "?"} {terakhir.satuan_isi ?? ""}
+                        </Text>
+                        {terakhir.isi_per_kemasan && terakhir.satuan_isi === b.satuan && terakhir.harga_per_kemasan != null ? (
+                          <TouchableOpacity style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => prev.map((r, j) => j === i ? {
+                            ...r, isi: String(terakhir.isi_per_kemasan), harga: formatInputRibuan(String(terakhir.harga_per_kemasan)),
+                            jenisKemasan: terakhir.jenis_kemasan ?? r.jenisKemasan,
+                          } : r))}>
+                            <Text style={styles.outlineBtnText}>Pakai isi dan harga terakhir</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </View> : null}
                       {kata && !sama ? <>
                         <Text style={styles.fieldLabel}>Kategori produk baru</Text>
                         <View style={styles.chipRow}>
@@ -967,6 +1022,7 @@ export function FormBeliModal({
                       </View>
                       <Text style={styles.fieldLabel}>Harga per kemasan (Rp)</Text>
                       <TextInput style={styles.input} placeholder="Harga per kemasan (Rp)" keyboardType="numeric" value={b.harga} onChangeText={(v) => ubah("harga", formatInputRibuan(v))} />
+                      {pratinjau ? <Text style={styles.existingBadge}>Subtotal {formatRupiah(pratinjau.subtotal)} · Stok masuk {pratinjau.totalIsi} {b.satuan}</Text> : null}
                       {barisProduk.length > 1 ? <TouchableOpacity onPress={() => setBarisProduk((prev) => prev.filter((_, j) => j !== i))}><Text style={{ color: "#B91C1C", fontWeight: "700" }}>Hapus baris</Text></TouchableOpacity> : null}
                     </View>
                   );
@@ -1532,8 +1588,9 @@ export function FormBeliModal({
               placeholder="Atau isi ID pesan / https://t.me/... manual"
             />
             <TouchableOpacity style={[styles.outlineBtn, { marginTop: 12 }]} onPress={() => { if (tambahNotaBerikutnya()) setLangkah(0); }}>
-              <Text style={styles.outlineBtnText}>Siapkan nota berikutnya</Text>
+              <Text style={styles.outlineBtnText}>Simpan sementara & tambah nota lain</Text>
             </TouchableOpacity>
+            <Text style={styles.stepHelp}>Nota sementara belum masuk riwayat atau stok. Periksa semua nota sebelum menyimpan akhir.</Text>
             </> : null}
           </ScrollView>
 
@@ -1550,7 +1607,7 @@ export function FormBeliModal({
               }}
               disabled={saving || perluPemeriksaan}
             >
-              <Text style={styles.primaryBtnText}>{perluPemeriksaan ? "Perlu pemeriksaan" : saving ? "Menyimpan..." : langkah === 0 ? "Lanjut ke produk" : langkah === 1 ? "Lanjut ke pembayaran" : "Periksa sebelum simpan"}</Text>
+              <Text style={styles.primaryBtnText}>{perluPemeriksaan ? "Perlu pemeriksaan" : saving ? "Menyimpan..." : langkah === 0 ? "Lanjut ke produk" : langkah === 1 ? "Lanjut ke pembayaran" : "Lihat konfirmasi nota"}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1560,7 +1617,8 @@ export function FormBeliModal({
       <Modal visible={showConfirm} animationType="fade" transparent>
         <View style={styles.backdrop}>
           <View style={styles.card}>
-            <Text style={styles.title}>Konfirmasi {semuaNota.length} Nota Pembelian</Text>
+            <Text style={styles.title}>Periksa {semuaNota.length} nota pembelian</Text>
+            <Text style={styles.stepHelp}>Periksa toko, barang, jumlah, biaya dan akun. Nota dan stok dicatat setelah Anda menekan Simpan akhir.</Text>
             <ScrollView style={{ maxHeight: 280 }}>
               {semuaNota.map((n, notaIdx) => {
                 const hasil = hitungNotaPembelianProporsional(n.items, n.ongkir);
@@ -1601,7 +1659,7 @@ export function FormBeliModal({
                 onPress={simpanNota}
                 disabled={saving || perluPemeriksaan}
               >
-                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Ya, Simpan"}</Text>
+                <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Simpan akhir"}</Text>
               </TouchableOpacity>
             </View>
           </View>
