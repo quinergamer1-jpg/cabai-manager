@@ -149,6 +149,10 @@ export function FormBeliModal({
       ),
     [akunList],
   );
+  const kasList = useMemo(
+    () => akunList.filter((a) => (a.jenis as string) === "kas"),
+    [akunList],
+  );
 
   const produkTerpilih = produkList.find((p) => p.id === produkId) ?? null;
   const produkMirip = useMemo(() => {
@@ -243,8 +247,10 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
     }
-    if (metode === "transfer" && !akunId) {
-      Alert.alert("Validasi", "Pilih rekening untuk nota ini sebelum pindah ke nota berikutnya.");
+    if ((metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
+      Alert.alert("Validasi", metode === "transfer"
+        ? "Pilih rekening untuk nota ini sebelum pindah ke nota berikutnya."
+        : "Pilih akun kas untuk nota ini sebelum pindah ke nota berikutnya.");
       return;
     }
     setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef }]);
@@ -384,8 +390,10 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
       return;
     }
-    if (metode === "transfer" && !akunId) {
-      Alert.alert("Validasi", "Pilih rekening tujuan untuk pembayaran transfer.");
+    if ((metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
+      Alert.alert("Validasi", metode === "transfer"
+        ? "Pilih rekening tujuan untuk pembayaran transfer."
+        : "Pilih akun kas yang membayar nota ini.");
       return;
     }
     // Hitung nomor nota berikutnya untuk ditampilkan di konfirmasi
@@ -1069,6 +1077,22 @@ export function FormBeliModal({
                 </TouchableOpacity>
               ))}
             </View>
+            {metode === "tunai" && kasList.length > 1 && (
+              <View style={[styles.chipRow, { marginTop: 6 }]}>
+                <Text style={[styles.hintText, { width: "100%" }]}>Pilih akun kas:</Text>
+                {kasList.map((ak) => (
+                  <TouchableOpacity
+                    key={ak.id}
+                    style={[styles.chip, akunId === ak.id && styles.chipActive]}
+                    onPress={() => setAkunId(ak.id)}
+                  >
+                    <Text style={[styles.chipText, akunId === ak.id && styles.chipTextActive]}>
+                      {ak.nama} ({formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))})
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
             {metode === "transfer" && (
               <View style={[styles.chipRow, { marginTop: 6 }]}>
                 {rekeningList.map((ak) => (
