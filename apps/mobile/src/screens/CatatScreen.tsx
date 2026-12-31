@@ -355,6 +355,7 @@ export default function CatatScreen({
   const [editProdSatuan, setEditProdSatuan] = useState("");
   const [editProdStokMin, setEditProdStokMin] = useState("");
   const [filterJenisApp, setFilterJenisApp] = useState<"semua" | "semprot" | "kocor" | "pupuk">("semua");
+  const [filterKelompokBarang, setFilterKelompokBarang] = useState<"semua" | "persediaan" | "aset">("semua");
   const [editProdJenis, setEditProdJenis] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
   const [editProdUnsur, setEditProdUnsur] = useState("");
   const [editProdBahan, setEditProdBahan] = useState("");
@@ -2518,6 +2519,19 @@ export default function CatatScreen({
       {tabDaftar === "stok" && (
         <>
       <Text style={styles.sectionTitle}>Persediaan & Aset ({produkList.length})</Text>
+      <View style={styles.chipRow}>
+        {(["semua", "persediaan", "aset"] as const).map((kelompok) => (
+          <TouchableOpacity
+            key={kelompok}
+            style={[styles.chip, filterKelompokBarang === kelompok && styles.chipActive]}
+            onPress={() => setFilterKelompokBarang(kelompok)}
+          >
+            <Text style={[styles.chipText, filterKelompokBarang === kelompok && styles.chipTextActive]}>
+              {kelompok === "semua" ? "Semua" : kelompok === "aset" ? "Aset" : "Persediaan"}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
       {produkList.length > 3 ? (
         <TextInput
           style={styles.input}
@@ -2533,6 +2547,7 @@ export default function CatatScreen({
       ) : (
         produkList
           .filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase()))
+          .filter((p) => filterKelompokBarang === "semua" || (p.kelompok_barang ?? "persediaan") === filterKelompokBarang)
           .map((p) => (
           <TouchableOpacity
             key={p.id}
