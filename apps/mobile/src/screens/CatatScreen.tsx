@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -203,8 +203,11 @@ export default function CatatScreen({
   const [riwayatProdukId, setRiwayatProdukId] = useState<string>("");
   const [riwayatBulan, setRiwayatBulan] = useState<string>("");
   const [riwayatSemuaSiklus, setRiwayatSemuaSiklus] = useState(false);
+  const [filterRiwayatTerbuka, setFilterRiwayatTerbuka] = useState(false);
   const [notaRiwayatTerbuka, setNotaRiwayatTerbuka] = useState<string[]>([]);
   const [riwayatLoading, setRiwayatLoading] = useState(false);
+  const [riwayatGagal, setRiwayatGagal] = useState("");
+  const permintaanRiwayat = useRef(0);
   const [prodRiwayat, setProdRiwayat] = useState<
     Array<{ id: string; tanggal: string; tokoNama: string; siklusNama: string; nomor: number | null; jumlah: number; satuan: string; kemasan: number | null; jenisKemasan: string | null; isi: number | null; satuanIsi: string | null; hargaKemasan: number | null; harga_satuan: number; ongkir: number; total: number; bukti: string | null; koreksi: boolean; catatanHarga: number | null; catatanToko: string | null }>
   >([]);
@@ -1809,16 +1812,32 @@ export default function CatatScreen({
     setRiwayatProdukId("");
     setRiwayatBulan("");
     setRiwayatSemuaSiklus(false);
+    setFilterRiwayatTerbuka(false);
     setNotaRiwayatTerbuka([]);
-    if (!siklusId) return;
+    await muatRiwayatBeli(false);
+  }
+
+  function ubahCakupanRiwayat(semua: boolean) {
+    setRiwayatSemuaSiklus(semua);
+    setNotaRiwayatTerbuka([]);
+    void muatRiwayatBeli(semua);
+  }
+
+  async function muatRiwayatBeli(semua: boolean) {
+    if (!siklusId && !semua) return;
+    const permintaan = ++permintaanRiwayat.current;
+    setRiwayatGagal("");
     setRiwayatLoading(true);
     try {
-      const { data, error } = await supabase
+      let query = supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, jenis_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, produk_id, kelompok_id, sumber_dana, metode, akun_id, bukti_ref, siklus_id, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama), siklus:siklus_id(nama)")
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, jenis_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, produk_id, kelompok_id, sumber_dana, metode, akun_id, bukti_ref, siklus_id, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama), siklus:siklus_id(nama)");
+      if (!semua) query = query.eq("siklus_id", siklusId!);
+      const { data, error } = await query
         .order("tanggal", { ascending: false })
         .limit(300);
       if (error) throw error;
+      if (permintaan !== permintaanRiwayat.current) return;
       setRiwayatBeli(
         ((data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => ({
           id: String(r.id),
@@ -1858,6 +1877,7 @@ export default function CatatScreen({
           supabase.from("pembelian_bayar").select("kelompok_id, sumber_dana, metode, akun_id, jumlah").in("kelompok_id", kelompok).is("deleted_at", null),
           supabase.from("pengeluaran").select("kegiatan, total").in("kegiatan", kelompok.map((id) => `Nota pembelian ${id}`)),
         ]);
+        if (permintaan !== permintaanRiwayat.current) return;
         const bayar: typeof riwayatBayar = {};
         for (const b of bagian ?? []) (bayar[b.kelompok_id] ??= []).push({ sumber: b.sumber_dana, metode: b.metode, akunId: b.akun_id, jumlah: Number(b.jumlah) });
         setRiwayatBayar(bayar);
@@ -1869,9 +1889,9 @@ export default function CatatScreen({
         setRiwayatAdmin(biaya);
       }
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal memuat riwayat pembelian."));
+      if (permintaan === permintaanRiwayat.current) setRiwayatGagal(getErrMsg(e, "Gagal memuat riwayat pembelian."));
     } finally {
-      setRiwayatLoading(false);
+      if (permintaan === permintaanRiwayat.current) setRiwayatLoading(false);
     }
   }
 
@@ -4788,28 +4808,36 @@ export default function CatatScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Riwayat Pembelian</Text>
-            <Text style={styles.muted}>Maksimal 300 baris pembelian terakhir</Text>
-            <View style={styles.chipRow}>
-              <TouchableOpacity style={[styles.chip, !riwayatSemuaSiklus && styles.chipActive]} onPress={() => setRiwayatSemuaSiklus(false)}>
-                <Text style={[styles.chipText, !riwayatSemuaSiklus && styles.chipTextActive]}>{siklusNama || "Siklus aktif"}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.chip, riwayatSemuaSiklus && styles.chipActive]} onPress={() => setRiwayatSemuaSiklus(true)}>
-                <Text style={[styles.chipText, riwayatSemuaSiklus && styles.chipTextActive]}>Semua siklus</Text>
-              </TouchableOpacity>
-            </View>
+            <Text style={styles.muted}>Cari dan buka rincian nota pembelian.</Text>
             <TextInput
               style={styles.input}
               value={riwayatCari}
               onChangeText={setRiwayatCari}
-              placeholder="Cari produk / toko..."
+              placeholder="Cari nama produk atau toko"
             />
+            <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 8 }]} onPress={() => setFilterRiwayatTerbuka((v) => !v)}>
+              <Text style={styles.secondaryBtnText}>Filter riwayat {filterRiwayatTerbuka ? "−" : "+"}</Text>
+            </TouchableOpacity>
+            <ScrollView style={{ flexShrink: 1, minHeight: 0 }} keyboardShouldPersistTaps="handled">
+            {filterRiwayatTerbuka ? <View style={{ backgroundColor: "#F1F5F4", borderRadius: 12, padding: 12, gap: 6 }}>
+            <Text style={styles.label}>Cakupan siklus</Text>
+            <View style={styles.chipRow}>
+              <TouchableOpacity style={[styles.chip, !riwayatSemuaSiklus && styles.chipActive]} onPress={() => ubahCakupanRiwayat(false)}>
+                <Text style={[styles.chipText, !riwayatSemuaSiklus && styles.chipTextActive]}>Siklus aktif</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.chip, riwayatSemuaSiklus && styles.chipActive]} onPress={() => ubahCakupanRiwayat(true)}>
+                <Text style={[styles.chipText, riwayatSemuaSiklus && styles.chipTextActive]}>Semua siklus</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.label}>Bulan (opsional)</Text>
             <TextInput
               style={styles.input}
               value={riwayatBulan}
               onChangeText={setRiwayatBulan}
-              placeholder="Filter bulan (YYYY-MM), kosongkan untuk semua"
+              placeholder="YYYY-MM, misalnya 2026-12"
               autoCapitalize="none"
             />
+            <Text style={styles.label}>Sumber dana</Text>
             <View style={styles.chipRow}>
               {["", "kas", "cadangan", "hutang", "pengelola", "pribadi", "campuran"].map((s) => (
                 <TouchableOpacity key={s} style={[styles.chip, riwayatSumberDana === s && styles.chipActive]} onPress={() => setRiwayatSumberDana(s)}>
@@ -4817,6 +4845,7 @@ export default function CatatScreen({
                 </TouchableOpacity>
               ))}
             </View>
+            <Text style={styles.label}>Akun pembayaran</Text>
             <View style={styles.chipRow}>
               <TouchableOpacity style={[styles.chip, !riwayatAkunId && styles.chipActive]} onPress={() => setRiwayatAkunId("")}>
                 <Text style={[styles.chipText, !riwayatAkunId && styles.chipTextActive]}>Semua akun</Text>
@@ -4825,6 +4854,7 @@ export default function CatatScreen({
                 <Text style={[styles.chipText, riwayatAkunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
               </TouchableOpacity>)}
             </View>
+            <Text style={styles.label}>Produk</Text>
             <View style={styles.chipRow}>
               <TouchableOpacity style={[styles.chip, riwayatProdukId === "" && styles.chipActive]} onPress={() => setRiwayatProdukId("")}>
                 <Text style={[styles.chipText, riwayatProdukId === "" && styles.chipTextActive]}>Semua Produk</Text>
@@ -4835,6 +4865,7 @@ export default function CatatScreen({
                 </TouchableOpacity>
               ))}
             </View>
+            <Text style={styles.label}>Toko</Text>
             <View style={styles.chipRow}>
               <TouchableOpacity
                 style={[styles.chip, riwayatTokoId === "" && styles.chipActive]}
@@ -4852,10 +4883,19 @@ export default function CatatScreen({
                 </TouchableOpacity>
               ))}
             </View>
-            {riwayatLoading ? (
+            <TouchableOpacity style={styles.secondaryBtn} onPress={() => {
+              ubahCakupanRiwayat(false); setRiwayatBulan(""); setRiwayatSumberDana("");
+              setRiwayatAkunId(""); setRiwayatProdukId(""); setRiwayatTokoId(""); setRiwayatCari("");
+            }}><Text style={styles.secondaryBtnText}>Atur ulang filter</Text></TouchableOpacity>
+            </View> : null}
+            <Text style={[styles.muted, { marginVertical: 8 }]}>{riwayatSemuaSiklus ? "Semua siklus" : `Siklus aktif · ${siklusNama || "-"}`} · Maks. 300 baris terbaru</Text>
+            {riwayatGagal ? <View style={styles.card}>
+              <Text style={{ color: "#B91C1C" }}>{riwayatGagal}</Text>
+              <TouchableOpacity style={styles.secondaryBtn} onPress={() => void muatRiwayatBeli(riwayatSemuaSiklus)}><Text style={styles.secondaryBtnText}>Coba lagi</Text></TouchableOpacity>
+            </View> : riwayatLoading ? (
               <Text style={styles.muted}>Memuat...</Text>
             ) : (
-              <ScrollView style={{ maxHeight: 380 }} nestedScrollEnabled>
+              <View>
                 {(() => {
                   const q = riwayatCari.trim().toLowerCase();
                   const lolosFilter = (r: (typeof riwayatBeli)[number]) => {
@@ -4915,6 +4955,7 @@ export default function CatatScreen({
                       <Text style={styles.muted}>Tidak ada pembelian sesuai filter pada siklus ini.</Text>
                       <TouchableOpacity style={styles.chip} onPress={() => {
                         setRiwayatProdukId(""); setRiwayatTokoId(""); setRiwayatCari(""); setRiwayatBulan("");
+                        setRiwayatSumberDana(""); setRiwayatAkunId(""); ubahCakupanRiwayat(true);
                       }}><Text style={styles.chipText}>Tampilkan semua nota</Text></TouchableOpacity>
                       {riwayatProdukId ? <TouchableOpacity style={styles.chip} onPress={() => void muatProdRiwayat(riwayatProdukId).then(() => {
                         const p = produkList.find((x) => x.id === riwayatProdukId);
@@ -4934,7 +4975,7 @@ export default function CatatScreen({
                     : 0;
                   return (
                     <>
-                      {produkTerlihat.size === 1 ? <View style={[styles.card, { backgroundColor: "#F1F8E9" }]}>
+                      {produkTerlihat.size === 1 && hargaDasar.length > 0 ? <View style={[styles.card, { backgroundColor: "#F1F8E9" }]}>
                         <Text style={styles.value}>Ringkasan harga dasar</Text>
                         <Text style={styles.muted}>
                           Terakhir {formatRupiah(hargaTerakhir)} · Termurah {formatRupiah(hargaTermurah)} · Rata-rata {formatRupiah(hargaRata)} per satuan
@@ -4948,35 +4989,16 @@ export default function CatatScreen({
                         })}
                       </View> : null}
                       {daftar.map((g) => (
-                    <View key={g.key} style={styles.card}>
-                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                        <Text style={styles.value}>
-                          {g.nomorNota ? `Nota #${g.nomorNota}` : "Nota"} — {g.tanggal}
-                          {g.sudahVoid ? "  (DIBATALKAN)" : ""}
-                        </Text>
-                        {!g.sudahVoid ? (
-                          <TouchableOpacity
-                            disabled={saving}
-                            onPress={() =>
-                              konfirmasiVoidNota(g.key, g.isKelompok, g.nomorNota, g.total)
-                            }
-                          >
-                            <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>
-                              Batalkan
-                            </Text>
-                          </TouchableOpacity>
-                        ) : null}
-                      </View>
-                      <Text style={styles.muted}>
-                        {g.rows[0].siklus_nama} · {g.rows[0].toko?.nama ?? g.rows[0].supplier ?? "Tanpa toko"}
-                      </Text>
-                      <Text style={styles.muted}>
-                        {g.rows.length} barang · Total termasuk admin {formatRupiah(g.total + (riwayatAdmin[g.key] ?? 0))}
-                      </Text>
-                      <TouchableOpacity style={styles.chip} onPress={() => setNotaRiwayatTerbuka((prev) => prev.includes(g.key) ? prev.filter((k) => k !== g.key) : [...prev, g.key])}>
-                        <Text style={styles.chipText}>{notaRiwayatTerbuka.includes(g.key) ? "Tutup detail nota" : "Buka detail nota"}</Text>
+                    <View key={g.key} style={[styles.card, { marginBottom: 10, padding: 14, borderWidth: 1, borderColor: "#D6E3DC" }]}>
+                      <TouchableOpacity onPress={() => setNotaRiwayatTerbuka((prev) => prev.includes(g.key) ? prev.filter((k) => k !== g.key) : [...prev, g.key])}>
+                        <Text style={[styles.muted, { fontSize: 12 }]}>{g.tanggal} · {g.nomorNota ? `Nota #${g.nomorNota}` : "Nota"}{g.sudahVoid ? " · Dibatalkan" : ""}</Text>
+                        <Text style={[styles.value, { color: "#174D2B", marginTop: 4 }]}>{g.rows[0].toko?.nama ?? g.rows[0].supplier ?? "Tanpa toko"}</Text>
+                        <Text style={styles.muted}>{g.rows.map((r) => r.produk?.nama ?? "Produk").join(", ")}</Text>
+                        <Text style={[styles.value, { marginTop: 8 }]}>{formatRupiah(g.total + (riwayatAdmin[g.key] ?? 0))}</Text>
+                        <Text style={styles.linkText}>{notaRiwayatTerbuka.includes(g.key) ? "Tutup detail ▴" : "Lihat detail ▾"} · {g.rows.length} barang</Text>
                       </TouchableOpacity>
                       {notaRiwayatTerbuka.includes(g.key) ? <>
+                      <Text style={styles.muted}>{g.rows[0].siklus_nama}</Text>
                       {g.rows.map((r) => (
                         <View key={r.id} style={{ backgroundColor: "#F1F5F4", borderRadius: 8, padding: 8, marginTop: 6 }}>
                           <Text style={styles.value}>{r.produk?.nama ?? "Produk"}</Text>
@@ -5004,14 +5026,18 @@ export default function CatatScreen({
                         <Text key={i} style={styles.muted}>{b.metode ?? b.sumber} · {akunList.find((a) => a.id === b.akunId)?.nama ?? b.sumber} · {formatRupiah(b.jumlah)}</Text>
                       )) : <Text style={styles.muted}>{g.rows[0].sumber_dana ?? "kas"} · {g.rows[0].metode ?? "-"} · {akunList.find((a) => a.id === g.rows[0].akun_id)?.nama ?? "-"}</Text>}
                       <Text style={styles.muted}>Ongkir nota {formatRupiah(g.rows.reduce((a, r) => a + r.ongkir, 0))} · Admin {formatRupiah(riwayatAdmin[g.key] ?? 0)}</Text>
+                      {!g.sudahVoid ? <TouchableOpacity style={{ marginTop: 10 }} disabled={saving} onPress={() => konfirmasiVoidNota(g.key, g.isKelompok, g.nomorNota, g.total)}>
+                        <Text style={{ color: "#B91C1C", fontWeight: "700" }}>Batalkan nota</Text>
+                      </TouchableOpacity> : null}
                       </> : null}
                     </View>
                       ))}
                     </>
                   );
                 })()}
-              </ScrollView>
+              </View>
             )}
+            </ScrollView>
             <View style={styles.rowBtns}>
               <TouchableOpacity style={[styles.cancelBtn, styles.flexBtn]} onPress={() => setMode(null)}>
                 <Text style={styles.cancelBtnText}>Tutup</Text>
