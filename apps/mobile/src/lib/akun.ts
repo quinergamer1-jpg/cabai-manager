@@ -21,6 +21,25 @@ export interface RincianTransaksi {
   metode: string | null;
 }
 
+/** Validasi pengeluaran dari satu akun dana sebelum transaksi disimpan. */
+export function validasiSaldoAkun(
+  akun: Pick<SaldoAkun, "id" | "nama" | "saldo"> | null | undefined,
+  nominal: number,
+): { ok: true } | { ok: false; pesan: string } {
+  if (!akun) return { ok: false, pesan: "Akun sumber dana belum dipilih." };
+  if (!Number.isFinite(nominal) || nominal < 0) {
+    return { ok: false, pesan: "Nominal transaksi tidak valid." };
+  }
+  const saldo = Number(akun.saldo ?? 0);
+  if (nominal > saldo) {
+    return {
+      ok: false,
+      pesan: `${akun.nama}: kebutuhan Rp${Math.round(nominal).toLocaleString("id-ID")}, saldo tersedia Rp${Math.round(saldo).toLocaleString("id-ID")}.`,
+    };
+  }
+  return { ok: true };
+}
+
 export async function fetchAkunDana(onlyAktif = true): Promise<AkunDana[]> {
   let q = supabase
     .from("akun_dana")

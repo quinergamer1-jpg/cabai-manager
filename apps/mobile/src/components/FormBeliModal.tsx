@@ -11,7 +11,7 @@ import {
   View,
 } from "react-native";
 import { hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok } from "@cabai/core";
-import { type AkunDana } from "../lib/akun";
+import { type AkunDana, validasiSaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
@@ -426,11 +426,11 @@ export function FormBeliModal({
     }
     for (const [idAkun, total] of totalPerAkun) {
       const akun = akunList.find((a) => a.id === idAkun);
-      const saldo = Number((akun as { saldo?: number } | undefined)?.saldo ?? 0);
-      if (akun && total > saldo) {
+      const cekSaldo = validasiSaldoAkun(akun, total);
+      if (!cekSaldo.ok) {
         Alert.alert(
           "Saldo tidak cukup",
-          `${akun.nama}: kebutuhan ${formatRupiah(total)}, saldo tersedia ${formatRupiah(saldo)}. Pilih akun lain atau kurangi nominal nota.`,
+          `${cekSaldo.pesan} Pilih akun lain atau kurangi nominal nota.`,
         );
         return;
       }
