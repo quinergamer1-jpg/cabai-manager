@@ -11,12 +11,14 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { hitungKeluarCadangan, hitungPorsiPihak, hitungPosisiLabaInvestor } from "@cabai/core";
+import { hitungPorsiPihak, hitungPosisiLabaInvestor, hitungSisaHakModal } from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
 import { hitungSemuaSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { muatLokasiCadangan } from "../lib/cadangan";
+import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
 
 interface InvestorRow {
   id: string;
@@ -84,6 +86,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
   const [bayarSumber, setBayarSumber] = useState<"kas" | "cadangan">("kas");
   const [bayarMetode, setBayarMetode] = useState<"tunai" | "transfer">("tunai");
   const [bayarAkunId, setBayarAkunId] = useState<string | null>(null);
+  const [bagianBayar, setBagianBayar] = useState<BagianAkunInput[]>([]);
   const [saving, setSaving] = useState(false);
   const [kuitansiBayar, setKuitansiBayar] = useState<Record<string, any>>({});
   const [pengelolaNama, setPengelolaNama] = useState("");
@@ -190,7 +193,8 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       const perInvPorsi = new Map<string, any>();
       for (const p of porsiRows as any[]) perInvPorsi.set(p.investor_id, p);
 
-      const sisaModal = Number((perRows as any[])?.[0]?.sisa_modal ?? sik.kebutuhan_modal ?? 0);
+      const sisaModal = hitungSisaHakModal(Number(sik.aset_nilai ?? 0) + totalSetoran,
+        (perRows as any[]).reduce((a, r) => a + Number(r.pengembalian_modal ?? 0), 0));
       setSisaModalProyek(sisaModal);
       setTotalLabaPeriode((perRows as any[]).reduce((a, r) => a + Number(r.laba_periode ?? 0), 0));
       setSaldoCadangan(Number((cadRows as any[])?.[0]?.saldo_sesudah ?? 0));
@@ -299,6 +303,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
     : Math.round((totalLabaPeriode * 6000) / 10000);
 
   function bukaBayar(st: InvestorStat, jenis: "modal" | "laba") {
+    setBagianBayar([]);
     setBayarInv(st);
     setBayarJenis(jenis);
     const sisa = jenis === "modal" ? st.sisaKewajiban : st.sisaKewajibanLaba;
@@ -429,7 +434,7 @@ ${(function () {
     cetakHtml(`Laporan Kinerja & Bagi Hasil — ${siklus?.nama ?? ""}`, isi);
   }
 
-  function simpanBayar() {
+  async function simpanBayar() {
     if (!siklus || !bayarInv) return;
     const jumlah = Number(bayarJumlahStr.replace(/\D/g, "") || "0");
     const sisa = bayarJenis === "modal" ? bayarInv.sisaKewajiban : bayarInv.sisaKewajibanLaba;
@@ -441,13 +446,32 @@ ${(function () {
       Alert.alert("Validasi", `Melebihi sisa kewajiban (${formatRupiah(sisa)}).`);
       return;
     }
-    if (bayarSumber === "kas" && !bayarAkunId) {
+    const bagian = bagianBayar.length ? angkaBagian(bagianBayar).map(b => ({ ...b, sumber: b.sumber ?? "kas" }))
+      : [{ jumlah, metode: bayarMetode, akunId: bayarAkunId, sumber: bayarSumber }];
+    if (bagian.reduce((a,b) => a+b.jumlah,0) !== jumlah || bagian.some(b => b.jumlah <= 0 || !akunList.some(a => a.id === b.akunId && a.aktif))) {
+      Alert.alert("Validasi", "Jumlah bagian harus sama dengan pembayaran dan setiap akun wajib dipilih.");
+      return;
+    }
+    if (!bagianBayar.length && !bayarAkunId) {
       Alert.alert("Validasi", "Pilih akun sumber dana terlebih dahulu.");
       return;
     }
     if (bayarSumber === "cadangan" && jumlah > saldoCadangan) {
       Alert.alert("Validasi", `Saldo cadangan tidak cukup (${formatRupiah(saldoCadangan)}).`);
       return;
+    }
+    if (bayarSumber === "cadangan" && bayarAkunId) {
+      try {
+        const { ringkasan } = await muatLokasiCadangan(siklus.id);
+        if (!ringkasan.lengkap || (ringkasan.perAkun[bayarAkunId] ?? 0) < jumlah
+          || (akunList.find((a) => a.id === bayarAkunId)?.saldo ?? 0) < jumlah) {
+          Alert.alert("Periksa cadangan", "Lengkapi lokasi cadangan dan pilih akun dengan saldo cadangan yang cukup.");
+          return;
+        }
+      } catch (e) {
+        Alert.alert("Gagal memeriksa lokasi", getErrMsg(e, "Muat ulang lokasi cadangan."));
+        return;
+      }
     }
 
     const invNama = bayarInv.inv.nama;
@@ -463,71 +487,13 @@ ${(function () {
         try {
           const penggunaId = await getPenggunaId();
           const tgl = todayIso();
-          const { data: bayarBaru, error: errBayar } = await supabase
-            .from("pembayaran_investor")
-            .insert({
-              id: makeUuid(),
-              siklus_id: siklus.id,
-              investor_id: bayarInv.inv.id,
-              jenis: bayarJenis,
-              jumlah,
-              sumber: bayarSumber,
-              metode: bayarSumber === "kas" ? bayarMetode : "cadangan",
-              akun_id: bayarSumber === "kas" ? bayarAkunId : null,
-              tanggal: tgl,
-              keterangan: ket,
-              created_by: penggunaId,
-            })
-            .select("id")
-            .single();
-          if (errBayar) throw errBayar;
-
-          const { data: kk, error: errKk } = await supabase
-            .from("kas_keluar")
-            .insert({
-              id: makeUuid(),
-              siklus_id: siklus.id,
-              tanggal: tgl,
-              tujuan: bayarJenis === "modal" ? "investor_modal" : "investor_laba",
-              referensi_id: bayarBaru.id,
-              jumlah,
-              metode: bayarSumber === "kas" ? bayarMetode : "cadangan",
-              akun_id: bayarSumber === "kas" ? bayarAkunId : null,
-              keterangan: ket,
-              created_by: penggunaId,
-            })
-            .select("id")
-            .single();
-          if (errKk) throw errKk;
-
-          await supabase
-            .from("pembayaran_investor")
-            .update({ kas_keluar_id: kk.id })
-            .eq("id", bayarBaru.id);
-
-          if (bayarSumber === "cadangan") {
-            const { data: cadTerakhir } = await supabase
-              .from("cadangan_mutasi")
-              .select("saldo_sesudah")
-              .eq("siklus_id", siklus.id)
-              .order("created_at", { ascending: false })
-              .limit(1)
-              .maybeSingle();
-            const saldoCad = Number(cadTerakhir?.saldo_sesudah ?? 0);
-            const h = hitungKeluarCadangan(jumlah, saldoCad);
-            const { error: errCad } = await supabase.from("cadangan_mutasi").insert({
-              id: makeUuid(),
-              siklus_id: siklus.id,
-              tanggal: tgl,
-              jenis: "keluar",
-              jumlah: h.keluar,
-              saldo_sesudah: h.saldoSesudah,
-              keterangan: ket,
-              created_by: penggunaId,
-            });
-            if (errCad) throw errCad;
-          }
-
+          const { data: id, error } = await supabase.rpc("bayar_investor_terpadu", {
+            p_siklus: siklus.id, p_investor: bayarInv.inv.id, p_jenis: bayarJenis,
+            p_tanggal: tgl, p_pengguna: penggunaId,
+            p_bagian: bagian.map(b => ({ jumlah: b.jumlah, sumber: b.sumber, akun_id: b.akunId,
+              metode: b.sumber === "cadangan" ? "cadangan" : b.metode })),
+          });
+          if (error) throw error;
           setShowBayar(false);
           Alert.alert(
             "Pembayaran Tercatat",
@@ -536,7 +502,7 @@ ${(function () {
               { text: "Nanti", style: "cancel" },
               {
                 text: "TTD sebagai Pengelola",
-                onPress: () => void ttdPengelolaKuitansi(bayarBaru.id),
+                onPress: () => void ttdPengelolaKuitansi(id as string),
               },
             ],
           );
@@ -770,13 +736,19 @@ ${(function () {
               placeholder="0"
             />
 
+            <TouchableOpacity style={styles.chip} onPress={() => {
+              setBayarSumber("kas");
+              setBagianBayar(v => v.length ? [] : [bagianBaru(Number(bayarJumlahStr.replace(/\D/g, "") || "0")), bagianBaru()]);
+            }}><Text style={styles.chipText}>{bagianBayar.length ? "Gunakan satu akun" : "Bagi pembayaran ke beberapa akun"}</Text></TouchableOpacity>
+            {bagianBayar.length ? <BagianAkun value={bagianBayar} onChange={setBagianBayar} akun={akunList} izinkanCadangan
+              total={Number(bayarJumlahStr.replace(/\D/g, "") || "0")} /> : <>
             <Text style={styles.fieldLabel}>Sumber dana</Text>
             <View style={{ flexDirection: "row", gap: 8 }}>
               {(["kas", "cadangan"] as const).map((s) => (
                 <TouchableOpacity
                   key={s}
                   style={[styles.chip, bayarSumber === s && styles.chipActive]}
-                  onPress={() => setBayarSumber(s)}
+                  onPress={() => { setBayarSumber(s); setBayarAkunId(null); }}
                 >
                   <Text style={[styles.chipText, bayarSumber === s && styles.chipTextActive]}>
                     {s === "kas" ? "Kas / Rekening" : `Cadangan (${formatRupiah(saldoCadangan)})`}
@@ -785,6 +757,17 @@ ${(function () {
               ))}
             </View>
 
+            {bayarSumber === "cadangan" ? <>
+              <Text style={styles.fieldLabel}>Akun tempat cadangan disimpan</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {akunList.filter((a) => a.aktif).map((a) => <TouchableOpacity key={a.id}
+                  style={[styles.chip, bayarAkunId === a.id && styles.chipActive]}
+                  onPress={() => setBayarAkunId(a.id)}>
+                  <Text style={[styles.chipText, bayarAkunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
+                </TouchableOpacity>)}
+              </View>
+              <Text style={styles.fieldLabel}>Lokasi harus sudah tercatat di Periode → Lokasi dana cadangan.</Text>
+            </> : null}
             {bayarSumber === "kas" ? (
               <>
                 <Text style={styles.fieldLabel}>Akun</Text>
@@ -818,6 +801,7 @@ ${(function () {
               </>
             ) : null}
 
+            </>}
             <View style={{ flexDirection: "row", gap: 8, marginTop: 16 }}>
               <TouchableOpacity style={[styles.bayarBtn, { flex: 1, backgroundColor: "#757575" }]} onPress={() => setShowBayar(false)}>
                 <Text style={styles.bayarBtnText}>Batal</Text>

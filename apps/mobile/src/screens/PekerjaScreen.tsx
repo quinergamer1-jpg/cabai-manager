@@ -552,12 +552,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   }
 
   async function cetakPdfPekerja() {
-    if (!detailPekerjaTarget) return;
+    if (!detailPekerjaTarget || !siklusId) return;
     try {
       const { data } = await supabase
         .from("absensi")
         .select("tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
         .eq("pekerja_id", detailPekerjaTarget.id)
+        .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: true })
         .limit(500);
       cetakLaporanPekerja({
@@ -635,6 +636,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       let q = supabase
         .from("absensi")
         .select("pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
+        .eq("siklus_id", siklusId)
         .gte("tanggal", dari)
         .lte("tanggal", sampai)
         .order("tanggal", { ascending: true });

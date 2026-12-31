@@ -16,6 +16,9 @@ import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
 import { hitungBiayaAdmin, hitungSelisihSaldo } from "@cabai/core";
+import LokasiCadangan from "../components/LokasiCadangan";
+import { muatLokasiCadangan } from "../lib/cadangan";
+import BukuDanaSiklus from "../components/BukuDanaSiklus";
 
 const JENIS_LABEL: Record<"kas" | "bank" | "ewallet", string> = {
   kas: "Kas Tunai",
@@ -188,6 +191,20 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
       return;
     }
     const akun = daftar.find((a) => a.id === setorAkunId);
+    if (!akun || jumlah > akun.saldo) {
+      Alert.alert("Saldo tidak cukup", "Nominal melebihi saldo akun yang dipilih.");
+      return;
+    }
+    try {
+      const { ringkasan } = await muatLokasiCadangan(siklusId);
+      if (!ringkasan.lengkap || (ringkasan.perAkun[akun.id] ?? 0) + jumlah > akun.saldo) {
+        Alert.alert("Periksa lokasi", "Lengkapi lokasi cadangan dan pilih akun dengan saldo fisik yang cukup.");
+        return;
+      }
+    } catch (e) {
+      Alert.alert("Gagal memeriksa lokasi", getErrMsg(e, "Muat ulang lokasi cadangan."));
+      return;
+    }
     konfirmasiSimpan(
       "Setor ke Dana Cadangan",
       `Nominal: ${formatRupiah(jumlah)}\nDari akun: ${akun?.nama ?? "-"}\nSaldo cadangan: ${formatRupiah(cadangan.saldo)} → ${formatRupiah(cadangan.saldo + jumlah)}\n${setorKet.trim() ? `Catatan: ${setorKet.trim()}` : ""}`,
@@ -195,23 +212,13 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
         setSaving(true);
         try {
           const penggunaId = await getPenggunaId();
-          const { error: errK } = await supabase.from("kas_keluar").insert({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal: todayIso(),
-            tujuan: "setor_cadangan",
-            jumlah,
-            akun_id: setorAkunId,
-            keterangan: `Setor ke cadangan${setorKet.trim() ? `: ${setorKet.trim()}` : ""}`,
-            created_by: penggunaId,
-          });
-          if (errK) throw errK;
           const { error: errC } = await supabase.from("cadangan_mutasi").insert({
             id: makeUuid(),
             siklus_id: siklusId,
             tanggal: todayIso(),
             jenis: "masuk",
             jumlah,
+            akun_id: setorAkunId,
             saldo_sesudah: cadangan.saldo + jumlah,
             keterangan: `Setoran manual dari ${akun?.nama ?? "akun"}`,
             created_by: penggunaId,
@@ -309,6 +316,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
             <Text style={styles.muted}>Total Saldo Semua Akun Aktif</Text>
             <Text style={styles.totalSaldo}>{formatRupiah(totalKas)}</Text>
           </View>
+          <BukuDanaSiklus key={daftar.map((a) => `${a.id}:${a.saldo}`).join("|")} siklusId={siklusId} />
           <TouchableOpacity style={[styles.secondaryBtn, { marginBottom: 10 }]} onPress={() => { setTransferDariId(daftar.find((a) => a.aktif)?.id ?? null); setTransferKeId(null); setTransferJumlahStr(""); setTransferKet(""); setShowTransfer(true); }}>
             <Text style={styles.secondaryBtnText}>⇄ Transfer Antar-Akun</Text>
           </TouchableOpacity>
@@ -329,7 +337,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
               <TouchableOpacity
                 style={[styles.secondaryBtn, { marginTop: 8 }]}
                 onPress={() => {
-                  setSetorAkunId(daftar.find((a) => a.aktif)?.id ?? null);
+                  setSetorAkunId(null);
                   setSetorJumlahStr("");
                   setSetorKet("");
                   setShowSetor(true);
@@ -339,6 +347,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
               </TouchableOpacity>
             </View>
           ) : null}
+          {siklusId ? <LokasiCadangan siklusId={siklusId} versi={cadangan?.masuk ?? 0} /> : null}
 
           {daftar.map((a) => (
             <View key={a.id} style={[styles.card, !a.aktif && { opacity: 0.55 }]}>
@@ -476,8 +485,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
           <ScrollView contentContainerStyle={styles.modalCard}>
             <Text style={styles.sectionTitle}>Setor ke Dana Cadangan</Text>
             <Text style={styles.muted}>
-              Pindahkan dana dari akun ke brankas cadangan. Top-up otomatis MoU tetap jalan —
-              setoran manual ini mengurangi porsi yang diisi otomatis (tidak dobel).
+              Tandai sebagian saldo akun sebagai cadangan untuk siklus ini. Uang tetap berada di akun tersebut.
             </Text>
             <Text style={[styles.label, { marginTop: 10 }]}>Dari Akun</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>

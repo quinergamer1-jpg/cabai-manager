@@ -10,10 +10,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { hitungKeluarCadangan } from "@cabai/core";
 import { hitungSemuaSaldoAkun, validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
+import { muatLokasiCadangan } from "../lib/cadangan";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 
@@ -160,9 +160,15 @@ function PartEditor({
             </View>
           ) : null}
           {(part.sumber ?? "akun") === "cadangan" ? (
-            <Text style={[styles.muted, { color: "#8D6E63" }]}>
-              Dipotong dari saldo cadangan siklus — tidak mengurangi akun mana pun.
-            </Text>
+            <View>
+              <Text style={styles.muted}>Pilih akun tempat cadangan disimpan.</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {akunList.map((a) => <TouchableOpacity key={a.id} style={styles.secondaryBtn}
+                  onPress={() => onChange(parts.map((p, i) => i === idx ? { ...p, akunId: a.id } : p))}>
+                  <Text style={styles.secondaryBtnText}>{part.akunId === a.id ? "✓ " : ""}{a.nama}</Text>
+                </TouchableOpacity>)}
+              </View>
+            </View>
           ) : (
             <>
               <View style={{ flexDirection: "row", gap: 8 }}>
@@ -460,36 +466,33 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     return Number(data?.saldo_sesudah ?? 0);
   }
 
-  async function catatKeluarCadangan(sid: string, jumlah: number, keterangan: string, penggunaId: string | null) {
-    const saldoCad = await saldoCadanganTerakhir(sid);
-    const h = hitungKeluarCadangan(jumlah, saldoCad);
-    if (h.keluar <= 0) return h;
-    const { error } = await supabase.from("cadangan_mutasi").insert({
-      id: makeUuid(),
-      siklus_id: sid,
-      tanggal: todayIso(),
-      jenis: "keluar",
-      jumlah: h.keluar,
-      saldo_sesudah: h.saldoSesudah,
-      keterangan:
-        h.kurang > 0
-          ? `${keterangan} (kurang ${formatRupiah(h.kurang)} tidak tertutup cadangan)`
-          : keterangan,
-      created_by: penggunaId,
+  async function catatKeluarCadangan(sid: string, jumlah: number, keterangan: string, penggunaId: string | null, akunId: string) {
+    const { error } = await supabase.rpc("catat_penarikan_cadangan", {
+      p_siklus: sid, p_akun: akunId, p_jumlah: jumlah, p_tanggal: todayIso(),
+      p_periode: null, p_keterangan: keterangan, p_pengguna: penggunaId,
     });
     if (error) throw error;
-    return h;
   }
 
   /** Validasi bagian 'cadangan' butuh siklus & saldo mencukupi. Mengembalikan pesan error atau null. */
   async function validasiBagianCadangan(
-    parts: { jumlah: number; sumber?: string }[],
+    parts: { jumlah: number; sumber?: string; akunId?: string | null }[],
     sid: string | null,
   ): Promise<string | null> {
     const totalCad = parts.filter((p) => p.sumber === "cadangan").reduce((a, p) => a + p.jumlah, 0);
     if (totalCad <= 0) return null;
     if (!sid) {
       return "Pembayaran dari cadangan membutuhkan data siklus — catatan ini tidak tertaut ke siklus.";
+    }
+    const perAkun = new Map<string, number>();
+    for (const p of parts.filter((p) => p.sumber === "cadangan")) {
+      if (!p.akunId) return "Pilih akun tempat cadangan disimpan.";
+      perAkun.set(p.akunId, (perAkun.get(p.akunId) ?? 0) + p.jumlah);
+    }
+    const { ringkasan } = await muatLokasiCadangan(sid);
+    if (!ringkasan.lengkap || [...perAkun].some(([id, nilai]) => (ringkasan.perAkun[id] ?? 0) < nilai
+      || (akunList.find((a) => a.id === id)?.saldo ?? 0) < nilai)) {
+      return "Lengkapi lokasi cadangan di Periode dan pilih akun dengan saldo yang cukup.";
     }
     const saldoCad = await saldoCadanganTerakhir(sid);
     if (totalCad > saldoCad) {
@@ -529,46 +532,11 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       async () => {
     try {
       const penggunaId = await getPenggunaId();
-      const sidKas = piuTarget.siklus_id ?? siklusId ?? null;
-      for (const [idx, part] of parts.entries()) {
-        const pelunasanId = makeUuid();
-        const { error } = await supabase.from("penjualan_piutang_pelunasan").insert({
-          id: pelunasanId,
-          piutang_id: piuTarget.id,
-          tanggal: todayIso(),
-          jumlah: part.jumlah,
-          metode: part.metode,
-          keterangan:
-            parts.length > 1
-              ? `Pelunasan piutang ${piuTarget.pembeli} (bagian ${idx + 1}/${parts.length})`
-              : `Pelunasan piutang ${piuTarget.pembeli}`,
-          created_by: penggunaId,
-        });
-        if (error) throw error;
-
-        const { error: errKas } = await supabase.from("kas_masuk").insert({
-          id: makeUuid(),
-          siklus_id: sidKas,
-          tanggal: todayIso(),
-          sumber: "piutang",
-          referensi_id: pelunasanId,
-          jumlah: part.jumlah,
-          metode: part.metode,
-          akun_id: part.akunId,
-          keterangan: `Pelunasan piutang ${piuTarget.pembeli}`,
-          created_by: penggunaId,
-        });
-        if (errKas) console.warn("kas_masuk gagal:", errKas.message);
-      }
-
-      if (sisa - totalBayar <= 0) {
-        const { error: errUpd } = await supabase
-          .from("penjualan_piutang")
-          .update({ status: "lunas", tanggal_bayar: todayIso() })
-          .eq("id", piuTarget.id);
-        if (errUpd) throw errUpd;
-      }
-
+      const { error } = await supabase.rpc("catat_pelunasan_piutang_akun", {
+        p_piutang: piuTarget.id, p_tanggal: todayIso(), p_pengguna: penggunaId,
+        p_bagian: parts.map(p => ({ jumlah: p.jumlah, metode: p.metode, akun_id: p.akunId })),
+      });
+      if (error) throw error;
       setPiuTarget(null);
       await muatData();
     } catch (e) {
@@ -594,6 +562,30 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       return;
     }
     const totalBayarSlip = bayarPerItem.reduce((a, b) => a + b.bayar, 0);
+    if (sumberDana === "cadangan") {
+      if (!slipAkunId || bayarPerItem.some((b) => !b.item.siklusId)) {
+        Alert.alert("Validasi", "Pilih akun cadangan dan pastikan semua upah terkait siklus.");
+        return;
+      }
+      const perSiklus = new Map<string, number>();
+      for (const b of bayarPerItem) {
+        const id = b.item.siklusId!;
+        perSiklus.set(id, (perSiklus.get(id) ?? 0) + b.bayar);
+      }
+      try {
+        for (const [id, jumlah] of perSiklus) {
+          const pesan = await validasiBagianCadangan([{ sumber: "cadangan", akunId: slipAkunId, jumlah }], id);
+          if (pesan) { Alert.alert("Periksa cadangan", pesan); return; }
+        }
+        if ((akunList.find((a) => a.id === slipAkunId)?.saldo ?? 0) < totalBayarSlip) {
+          Alert.alert("Saldo tidak cukup", "Saldo akun tidak cukup untuk seluruh slip.");
+          return;
+        }
+      } catch (e) {
+        Alert.alert("Gagal memeriksa cadangan", getErrMsg(e, "Muat ulang lokasi cadangan."));
+        return;
+      }
+    }
     const adaParsial = bayarPerItem.some((b) => b.bayar < sisaUpah(b.item));
     const rincianRingkas = bayarPerItem
       .map(
@@ -677,7 +669,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       // Sumber cadangan: potong saldo cadangan per siklus (pola sama seperti CatatScreen)
       if (sumberDana === "cadangan") {
         for (const [sid, total] of perSiklus) {
-          await catatKeluarCadangan(sid, total, `Pelunasan upah ${targets[0].pekerjaNama} (slip)`, penggunaId);
+          await catatKeluarCadangan(sid, total, `Pelunasan upah ${targets[0].pekerjaNama} (slip)`, penggunaId, slipAkunId!);
         }
       }
 
@@ -766,33 +758,12 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const sidCad = t.siklusId ?? siklusId ?? null;
-      for (const part of parts) {
-        const dariCad = part.sumber === "cadangan";
-        const { error: errK } = await supabase.from("kas_keluar").insert({
-          id: makeUuid(),
-          siklus_id: t.siklusId,
-          tanggal: todayIso(),
-          tujuan: "talangan",
-          referensi_id: t.id,
-          jumlah: part.jumlah,
-          metode: dariCad ? "cadangan" : part.metode,
-          akun_id: dariCad ? null : part.akunId,
-          keterangan: `Pelunasan talangan ${t.pemberi}${parts.length > 1 ? " (multi-bayar)" : ""}${dariCad ? " [cadangan]" : ""}`,
-          created_by: penggunaId,
-        });
-        if (errK) throw errK;
-        if (dariCad && sidCad) {
-          await catatKeluarCadangan(sidCad, part.jumlah, `Pelunasan talangan ${t.pemberi}`, penggunaId);
-        }
-      }
-      if (totalBayar >= sisa) {
-        const { error } = await supabase
-          .from("talangan")
-          .update({ status: "lunas", tanggal_lunas: todayIso() })
-          .eq("id", t.id);
-        if (error) throw error;
-      }
+      const { error } = await supabase.rpc("bayar_talangan_terpadu", {
+        p_talangan: t.id, p_tanggal: todayIso(), p_pengguna: penggunaId,
+        p_bagian: parts.map(p => ({ jumlah: p.jumlah, sumber: p.sumber ?? "kas",
+          metode: p.metode, akun_id: p.akunId })),
+      });
+      if (error) throw error;
       setTalTarget(null);
       await muatData();
     } catch (e) {
@@ -885,7 +856,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           // Untuk jenis non-pembelian, biaya tetap dicatat sebagai pengeluaran
           // bersumber cadangan (pola sama seperti CatatScreen).
           if (sid) {
-            await catatKeluarCadangan(sid, part.jumlah, `Pelunasan utang ${u.pihak} (${labelJenis})`, penggunaId);
+            await catatKeluarCadangan(sid, part.jumlah, `Pelunasan utang ${u.pihak} (${labelJenis})`, penggunaId, part.akunId!);
           }
           if (!lewatKasKeluar && sid) {
             const { error: errPg } = await supabase.from("pengeluaran").insert({

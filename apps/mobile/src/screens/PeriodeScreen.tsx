@@ -12,15 +12,22 @@ import {
 import {
   hitungKasTersedia,
   hitungKeluarCadangan,
-  hitungMasukCadangan,
-  hitungPorsiPihak,
+  hitungCadanganRekap,
+  hitungSisaHakModal,
+  bolehMasukRekapBiaya,
+  hitungAlokasiLaba,
+  bagiRupiahProporsional,
 } from "@cabai/core";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
 import { cetakMutasiArusKas, cetakRekapPeriode } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
-import { getErrMsg, makeUuid, todayIso } from "../lib/utils";
+import { getErrMsg, getPenggunaId, todayIso } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { fetchAkunDana, type AkunDana } from "../lib/akun";
+import LokasiCadangan from "../components/LokasiCadangan";
+import { muatLokasiCadangan } from "../lib/cadangan";
+import BukuDanaSiklus from "../components/BukuDanaSiklus";
 
 interface SiklusRow {
   id: string;
@@ -29,6 +36,7 @@ interface SiklusRow {
   aset_nilai: number;
   pct_cadangan: number;
   batas_cadangan: number;
+  cadangan_setelah_modal: number | null;
   batas_status_dana?: string | null;
 }
 
@@ -82,8 +90,13 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   const [bagianList, setBagianList] = useState<BagianRow[]>([]);
   const [cadanganList, setCadanganList] = useState<CadanganRow[]>([]);
   const [talanganBelumList, setTalanganBelumList] = useState<TalanganBelumRow[]>([]);
-  const [selectedTalanganId, setSelectedTalanganId] = useState<string | null>(null);
   const [saldoCadangan, setSaldoCadangan] = useState(0);
+  const [modalAktual, setModalAktual] = useState(0);
+  const [sumberPetik, setSumberPetik] = useState<Record<string, number>>({});
+  const [sumberBiaya, setSumberBiaya] = useState<Record<string, number>>({});
+  const [akunCadangan, setAkunCadangan] = useState<AkunDana[]>([]);
+  const [lokasiAkunId, setLokasiAkunId] = useState<string | null>(null);
+  const [versiLokasi, setVersiLokasi] = useState(0);
   const [autoOmzet, setAutoOmzet] = useState(0);
   const [autoBiaya, setAutoBiaya] = useState(0);
   const [autoKewajiban, setAutoKewajiban] = useState(0);
@@ -114,7 +127,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   const muatData = useCallback(async () => {
     setLoading(true);
     try {
-      const kolomSiklus = "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, batas_status_dana";
+      const kolomSiklus = "id, nama, kebutuhan_modal, aset_nilai, pct_cadangan, batas_cadangan, cadangan_setelah_modal, batas_status_dana";
       let aktif: SiklusRow | null = null;
       if (siklusIdProp) {
         const { data: list } = await supabase
@@ -130,8 +143,9 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       }
       setSiklus(aktif);
       if (!aktif) return;
+      setAkunCadangan(await fetchAkunDana());
 
-      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }, { data: utangData }, { data: beliData }] = await Promise.all([
+      const hasilMuat = await Promise.all([
         supabase
           .from("periode")
           .select(
@@ -151,12 +165,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           .eq("siklus_id", aktif.id)
           .eq("status", "belum_lunas"),
         supabase
-          .from("petikan")
-          .select("omzet, periode_id")
+          .from("penerimaan_panen_tersedia")
+          .select("id, omzet, periode_id")
           .eq("siklus_id", aktif.id),
         supabase
           .from("pengeluaran")
-          .select("total, periode_id")
+          .select("id, total, periode_id, status_anggaran")
           .eq("siklus_id", aktif.id),
         supabase
           .from("utang")
@@ -169,15 +183,18 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           .select("total")
           .eq("siklus_id", aktif.id),
       ]);
+      for (const hasil of hasilMuat) if (hasil.error) throw hasil.error;
+      const [{ data: perData }, { data: cadData }, { data: talData }, { data: petikData }, { data: keluarData }, { data: utangData }, { data: beliData }] = hasilMuat;
 
       // Saran kewajiban jatuh tempo = upah belum dibayar + utang belum lunas.
       // (pekerja kini master global — filter absensi lewat siklus_id)
       let upahTerutang = 0;
       {
-        const { data: absData } = await supabase
+        const { data: absData, error: errAbsensi } = await supabase
           .from("absensi")
           .select("upah, terbayar, status_bayar")
           .eq("siklus_id", aktif.id);
+        if (errAbsensi) throw errAbsensi;
         for (const a of absData ?? []) {
           const sisa = Number(a.upah ?? 0) - Number(a.terbayar ?? 0);
           if (a.status_bayar !== "lunas" && sisa > 0) upahTerutang += sisa;
@@ -192,12 +209,22 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       const totalPetikAll = (petikData ?? []).reduce((a, r) => a + Number(r.omzet ?? 0), 0);
       const totalKeluarAll = (keluarData ?? []).reduce((a, r) => a + Number(r.total ?? 0), 0);
       const omzetBelumRekap = (petikData ?? []).filter(belumRekap).reduce((a, r) => a + Number(r.omzet ?? 0), 0);
-      const biayaBelumRekap = (keluarData ?? []).filter(belumRekap).reduce((a, r) => a + Number(r.total ?? 0), 0);
+      const biayaLayakRekap = (keluarData ?? []).filter((r) => belumRekap(r) && bolehMasukRekapBiaya(r.status_anggaran));
+      setSumberPetik(Object.fromEntries((petikData ?? []).filter(belumRekap).map((r) => [r.id, Number(r.omzet)])));
+      setSumberBiaya(Object.fromEntries(biayaLayakRekap.map((r) => [r.id, Number(r.total)])));
+      const { data: inv, error: errInv } = await supabase.from("investor").select("id")
+        .eq("siklus_id", aktif.id).is("deleted_at", null);
+      if (errInv) throw errInv;
+      const ids = (inv ?? []).map((i) => i.id);
+      const setoran = ids.length ? await supabase.from("setoran").select("jumlah").in("investor_id", ids) : { data: [], error: null };
+      if (setoran.error) throw setoran.error;
+      setModalAktual(Number(aktif.aset_nilai) + (setoran.data ?? []).reduce((a, r) => a + Number(r.jumlah), 0));
+      const biayaBelumRekap = biayaLayakRekap.reduce((a, r) => a + Number(r.total ?? 0), 0);
       setAutoOmzet(omzetBelumRekap);
       setAutoBiaya(biayaBelumRekap);
       setJmlBelumRekap({
         petikan: (petikData ?? []).filter(belumRekap).length,
-        pengeluaran: (keluarData ?? []).filter(belumRekap).length,
+        pengeluaran: biayaLayakRekap.length,
       });
       setTotalPembelian(
         (beliData ?? []).reduce((a, r) => a + Number((r as any).total ?? 0), 0),
@@ -210,7 +237,9 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       setPeriodeList(perData ?? []);
       setCadanganList(cadData ?? []);
       setTalanganBelumList(talData ?? []);
-      setSaldoCadangan(Number(cadData?.[0]?.saldo_sesudah ?? 0));
+      const lokasi = await muatLokasiCadangan(aktif.id);
+      setSaldoCadangan(lokasi.ringkasan.saldo);
+      setVersiLokasi((v) => v + 1);
 
       const perIds = (perData ?? []).map((p) => p.id);
       if (perIds.length > 0) {
@@ -234,192 +263,70 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   }, [muatData]);
 
   async function simpanRekap() {
-    if (!siklus) return;
+    if (!siklus || saving) return;
     const omzet = Number(omzetStr.replace(/\D/g, "") || "0");
     const biaya = Number(biayaStr.replace(/\D/g, "") || "0");
-    const talanganDipilih = talanganBelumList.find((t) => t.id === selectedTalanganId);
-    const kewajiban =
-      Number(kewajibanStr.replace(/\D/g, "") || "0") +
-      (talanganDipilih ? Number(talanganDipilih.jumlah) : 0);
-
-    if (ditunda && (!alasanTunda.trim() || !buktiTunda.trim())) {
-      Alert.alert("Validasi", "Penundaan wajib mengisi alasan DAN ID bukti Telegram (MoU Pasal 6 ayat 3).");
+    const kewajiban = Number(kewajibanStr.replace(/\D/g, "") || "0");
+    if (omzet !== autoOmzet || biaya !== autoBiaya) {
+      Alert.alert("Periksa sumber", "Omzet dan biaya harus sesuai petikan dan pengeluaran yang tercatat. Koreksi melalui catatan sumber.");
       return;
     }
-
-    const nomorBaru = (periodeList[0]?.nomor ?? 0) + 1;
-    const sisaModalSebelum =
-      periodeList.length > 0 ? Number(periodeList[0].sisa_modal) : Number(siklus.kebutuhan_modal);
-
-    const kasTersedia = hitungKasTersedia(omzet, biaya, kewajiban);
-    const cadanganMasuk = hitungMasukCadangan(
-      kasTersedia,
-      siklus.pct_cadangan,
-      siklus.batas_cadangan,
-      saldoCadangan,
-    );
-    const cicilan = kasTersedia - cadanganMasuk;
-    const pengembalian = ditunda ? 0 : Math.min(cicilan, Math.max(0, sisaModalSebelum));
-    const labaPeriode = ditunda ? 0 : cicilan - pengembalian;
-    const sisaModalSesudah = Math.max(0, sisaModalSebelum - pengembalian);
-
-    konfirmasiSimpan(
-      `Tutup Rekap Periode #${nomorBaru}`,
-      `Omzet: ${formatRupiah(omzet)}\nBiaya: ${formatRupiah(biaya)}\nKewajiban: ${formatRupiah(kewajiban)}${talanganDipilih ? `\n+ Talangan dilunasi: ${talanganDipilih.pemberi} ${formatRupiah(Number(talanganDipilih.jumlah))}` : ""}\nKas tersedia: ${formatRupiah(kasTersedia)}\nMasuk cadangan: ${formatRupiah(cadanganMasuk)}\nPengembalian modal: ${formatRupiah(pengembalian)}\nLaba periode: ${formatRupiah(labaPeriode)}${ditunda ? `\n⚠️ DITUNDA: ${alasanTunda.trim()}` : ""}`,
+    if (ditunda && (!alasanTunda.trim() || !buktiTunda.trim())) {
+      Alert.alert("Validasi", "Penundaan wajib memiliki alasan dan ID bukti.");
+      return;
+    }
+    const hakSebelum = periodeList.reduce((a, p) => a + Number(p.pengembalian_modal), 0);
+    const sisaSebelum = hitungSisaHakModal(modalAktual, hakSebelum);
+    const kas = hitungKasTersedia(omzet, biaya, kewajiban);
+    const cadangan = hitungCadanganRekap(kas, siklus.pct_cadangan, siklus.batas_cadangan,
+      saldoCadangan, sisaSebelum, siklus.cadangan_setelah_modal);
+    if (cadangan > 0 && !lokasiAkunId) {
+      Alert.alert("Pilih lokasi", "Pilih akun tempat cadangan disimpan.");
+      return;
+    }
+    const modal = ditunda ? 0 : Math.min(kas - cadangan, sisaSebelum);
+    const laba = ditunda ? 0 : kas - cadangan - modal;
+    const nomor = (periodeList[0]?.nomor ?? 0) + 1;
+    konfirmasiSimpan(`Buat Rekap #${nomor}`,
+      `Kas tersedia: ${formatRupiah(kas)}\nCadangan: ${formatRupiah(cadangan)}\nHak modal: ${formatRupiah(modal)}\nHak laba: ${formatRupiah(laba)}\nPembayaran nyata dicatat terpisah.`,
       async () => {
         setSaving(true);
         try {
-      const { data: perBaru, error: errP } = await supabase
-        .from("periode")
-        .insert({
-          siklus_id: siklus.id,
-          nomor: nomorBaru,
-          tanggal: todayIso(),
-          kas_tersedia: kasTersedia,
-          omzet,
-          biaya,
-          cadangan_masuk: cadanganMasuk,
-          pengeluaran_cadangan: 0,
-          pengembalian_modal: pengembalian,
-          laba_periode: labaPeriode,
-          sisa_modal: sisaModalSesudah,
-          status: "draft",
-          alasan_tunda: ditunda ? alasanTunda.trim() : null,
-          bukti_tunda_ref: ditunda ? buktiTunda.trim() : null,
-        })
-        .select("id")
-        .single();
-      if (errP) throw errP;
-
-      if (cadanganMasuk > 0) {
-        const { error: errC } = await supabase.from("cadangan_mutasi").insert({
-          id: makeUuid(),
-          siklus_id: siklus.id,
-          periode_id: perBaru.id,
-          tanggal: todayIso(),
-          jenis: "masuk",
-          jumlah: cadanganMasuk,
-          saldo_sesudah: saldoCadangan + cadanganMasuk,
-          keterangan: `Masuk otomatis dari periode #${nomorBaru}`,
-        });
-        if (errC) throw errC;
-      }
-
-      // Tandai semua petikan & pengeluaran yang belum direkap sebagai bagian
-      // periode ini — muncul sebagai "sudah direkap" di riwayat Catat.
-      await supabase
-        .from("petikan")
-        .update({ periode_id: perBaru.id })
-        .eq("siklus_id", siklus.id)
-        .is("periode_id", null);
-      await supabase
-        .from("pengeluaran")
-        .update({ periode_id: perBaru.id })
-        .eq("siklus_id", siklus.id)
-        .is("periode_id", null);
-
-      // Porsi per investor untuk pembagian modal & laba berjalan.
-      const { data: invs } = await supabase
-        .from("investor")
-        .select("id, nama")
-        .eq("siklus_id", siklus.id)
-        .is("deleted_at", null);
-      const invIds = (invs ?? []).map((i) => i.id);
-      const { data: sets } =
-        invIds.length > 0
-          ? await supabase.from("setoran").select("investor_id, jumlah").in("investor_id", invIds)
-          : { data: [] };
-
-      const setoranPerInv: Record<string, number> = {};
-      let totalSetor = 0;
-      for (const s of sets ?? []) {
-        const j = Number(s.jumlah);
-        setoranPerInv[s.investor_id] = (setoranPerInv[s.investor_id] ?? 0) + j;
-        totalSetor += j;
-      }
-      const modalAktual = Number(siklus.aset_nilai) + totalSetor;
-
-      // Laba periode (setelah modal kembali penuh): 40% pool investor dibagi
-      // per porsi, 60% ke pengelola — selaras keputusan laba berjalan.
-      const poolLabaInvestor = Math.round((labaPeriode * 4000) / 10000);
-      const poolLabaPengelola = labaPeriode - poolLabaInvestor;
-      const hariRekap = todayIso();
-
-      const bagianRows: Array<Record<string, unknown>> = [];
-      if (pengembalian > 0 && modalAktual > 0) {
-        bagianRows.push({
-          periode_id: perBaru.id,
-          pihak: "Aset Pengelola",
-          pembayaran: Math.round((pengembalian * Number(siklus.aset_nilai)) / modalAktual),
-        });
-      }
-      for (const inv of invs ?? []) {
-        const setoranInv = setoranPerInv[inv.id] ?? 0;
-        const porsi = hitungPorsiPihak({
-          kebutuhanModal: Number(siklus.kebutuhan_modal ?? 0),
-          asetNilai: Number(siklus.aset_nilai ?? 0),
-          totalSetoranDiterima: totalSetor,
-          setoranPihak: setoranInv,
-          tanggal: hariRekap,
-          tanggalBatasSetoran: siklus.batas_status_dana ?? undefined,
-        });
-        const pembayaran =
-          pengembalian > 0 && modalAktual > 0
-            ? Math.round((pengembalian * setoranInv) / modalAktual)
-            : 0;
-        const bagianLaba =
-          poolLabaInvestor > 0 ? Math.round((poolLabaInvestor * porsi.porsiBps) / 10000) : 0;
-        if (pembayaran > 0 || bagianLaba > 0) {
-          bagianRows.push({
-            periode_id: perBaru.id,
-            pihak: inv.nama,
-            investor_id: inv.id,
-            pembayaran,
-            bagian_laba: bagianLaba,
+          const { data: invs, error: errInv } = await supabase.from("investor").select("id,nama")
+            .eq("siklus_id", siklus.id).is("deleted_at", null).order("id");
+          if (errInv) throw errInv;
+          const ids = (invs ?? []).map(i => i.id);
+          const hasil = ids.length ? await supabase.from("setoran").select("investor_id,jumlah").in("investor_id", ids)
+            : { data: [], error: null };
+          if (hasil.error) throw hasil.error;
+          const setoran: Record<string, number> = {};
+          for (const s of hasil.data ?? []) setoran[s.investor_id] = (setoran[s.investor_id] ?? 0) + Number(s.jumlah);
+          const bobot = [Number(siklus.aset_nilai), ...(invs ?? []).map(i => setoran[i.id] ?? 0)];
+          if (bobot.reduce((a,b) => a+b, 0) !== modalAktual) throw new Error("Modal berubah. Muat ulang data.");
+          const hak = bagiRupiahProporsional(modal, bobot);
+          const alokasi = hitungAlokasiLaba(laba, bobot);
+          const bagian = [
+            { pihak: "Aset Pengelola", pembayaran: hak[0], bagian_laba: alokasi.pemilik[0] },
+            ...(invs ?? []).map((i, n) => ({ pihak: i.nama, investor_id: i.id, pembayaran: hak[n+1], bagian_laba: alokasi.pemilik[n+1] })),
+            { pihak: "pengelola", pembayaran: 0, bagian_laba: alokasi.pengelola },
+          ].filter(b => b.pembayaran > 0 || b.bagian_laba > 0);
+          const { error } = await supabase.rpc("simpan_rekap_periode_terpadu", {
+            p_siklus: siklus.id, p_periode: { nomor, tanggal: todayIso(), kas_tersedia: kas,
+              omzet, biaya, cadangan_masuk: cadangan, pengembalian_modal: modal, laba_periode: laba,
+              sisa_modal: sisaSebelum - modal, alasan_tunda: ditunda ? alasanTunda.trim() : null,
+              bukti_tunda_ref: ditunda ? buktiTunda.trim() : null },
+            p_bagian: bagian, p_petik: sumberPetik, p_biaya: sumberBiaya,
+            p_modal_aktual: modalAktual, p_hak_sebelum: hakSebelum,
+            p_saldo_cadangan: saldoCadangan, p_akun: lokasiAkunId,
           });
-        }
-      }
-      if (poolLabaPengelola > 0) {
-        bagianRows.push({
-          periode_id: perBaru.id,
-          pihak: "pengelola",
-          pembayaran: 0,
-          bagian_laba: poolLabaPengelola,
-        });
-      }
-      if (bagianRows.length > 0) {
-        await supabase.from("periode_bagian").insert(bagianRows);
-      }
-
-      if (talanganDipilih) {
-        await supabase.from("talangan_pelunasan").insert({
-          id: makeUuid(),
-          talangan_id: talanganDipilih.id,
-          periode_id: perBaru.id,
-          jumlah: Number(talanganDipilih.jumlah),
-        });
-        await supabase
-          .from("talangan")
-          .update({ status: "lunas", tanggal_lunas: todayIso() })
-          .eq("id", talanganDipilih.id);
-      }
-
-      setOmzetStr("");
-      setBiayaStr("");
-      setKewajibanStr("");
-      setSelectedTalanganId(null);
-      setDitunda(false);
-      setAlasanTunda("");
-      setBuktiTunda("");
-      setShowRekap(false);
-      await muatData();
+          if (error) throw error;
+          setOmzetStr(""); setBiayaStr(""); setKewajibanStr("");
+          setDitunda(false); setAlasanTunda(""); setBuktiTunda(""); setShowRekap(false);
+          await muatData();
         } catch (e) {
-          Alert.alert("Gagal", getErrMsg(e, "Gagal menyimpan rekap periode."));
-        } finally {
-          setSaving(false);
-        }
-      },
-    );
+          Alert.alert("Gagal", getErrMsg(e, "Rekap belum disimpan. Muat ulang sebelum mencoba lagi."));
+        } finally { setSaving(false); }
+      });
   }
 
   async function simpanKeluarCadangan() {
@@ -427,6 +334,10 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
     const jumlah = Number(keluarStr.replace(/\D/g, "") || "0");
     if (jumlah <= 0) {
       Alert.alert("Validasi", "Jumlah pengeluaran harus lebih dari 0.");
+      return;
+    }
+    if (!lokasiAkunId) {
+      Alert.alert("Pilih lokasi", "Pilih akun tempat uang cadangan akan diambil.");
       return;
     }
     const hasil = hitungKeluarCadangan(jumlah, saldoCadangan);
@@ -446,15 +357,10 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           ? `${keluarKet.trim() || "Pengeluaran cadangan"} (kurang tertutup ${formatRupiah(hasil.kurang)})`
           : keluarKet.trim() || "Pengeluaran cadangan";
 
-      const { error } = await supabase.from("cadangan_mutasi").insert({
-        id: makeUuid(),
-        siklus_id: siklus.id,
-        periode_id: periodeList[0]?.id ?? null,
-        tanggal: todayIso(),
-        jenis: "keluar",
-        jumlah: hasil.keluar,
-        saldo_sesudah: hasil.saldoSesudah,
-        keterangan: ket,
+      const { error } = await supabase.rpc("catat_penarikan_cadangan", {
+        p_siklus: siklus.id, p_akun: lokasiAkunId, p_jumlah: hasil.keluar,
+        p_tanggal: todayIso(), p_periode: periodeList[0]?.id ?? null,
+        p_keterangan: ket, p_pengguna: await getPenggunaId(),
       });
       if (error) throw error;
 
@@ -472,7 +378,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   }
 
   async function ambilDetailPeriode(id: string) {
-    const [{ data: petik }, { data: keluar }] = await Promise.all([
+    const [{ data: petik, error: errPetik }, { data: keluar, error: errKeluar }, { data: terima, error: errTerima }] = await Promise.all([
       supabase
         .from("petikan")
         .select("tanggal, kg, grade, omzet, pembeli")
@@ -483,8 +389,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         .select("tanggal, kategori, barang_jasa, total")
         .eq("periode_id", id)
         .order("tanggal"),
+      supabase.from("penerimaan_panen_tersedia").select("tanggal, jumlah")
+        .eq("periode_id", id).order("tanggal"),
     ]);
+    if (errPetik || errKeluar || errTerima) throw errPetik || errKeluar || errTerima;
     return [
+      ...(terima ?? []).map((r: any) => ({ tanggal: r.tanggal, jenis: "Penerimaan panen", keterangan: "Uang penjualan diterima", jumlah: Number(r.jumlah) })),
       ...(petik ?? []).map((r: any) => ({
         tanggal: r.tanggal,
         jenis: "Petikan",
@@ -590,20 +500,19 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   // memakai fungsi core yang sama dengan simpanRekap.
   const omzetDraft = Number(omzetStr.replace(/\D/g, "")) || 0;
   const biayaDraft = Number(biayaStr.replace(/\D/g, "")) || 0;
-  const talanganDraft = talanganBelumList.find((t) => t.id === selectedTalanganId);
-  const kewajibanDraft =
-    Number(kewajibanStr.replace(/\D/g, "") || "0") +
-    (talanganDraft ? Number(talanganDraft.jumlah) : 0);
+  const kewajibanDraft = Number(kewajibanStr.replace(/\D/g, "") || "0");
   const kasTersediaDraft = hitungKasTersedia(omzetDraft, biayaDraft, kewajibanDraft);
-  const cadanganMasukDraft = hitungMasukCadangan(
+  const sisaModalSebelumDraft = hitungSisaHakModal(modalAktual,
+    periodeList.reduce((a, p) => a + Number(p.pengembalian_modal), 0));
+  const cadanganMasukDraft = hitungCadanganRekap(
     kasTersediaDraft,
     siklus.pct_cadangan,
     siklus.batas_cadangan,
     saldoCadangan,
+    sisaModalSebelumDraft,
+    siklus.cadangan_setelah_modal,
   );
   const cicilanDraft = kasTersediaDraft - cadanganMasukDraft;
-  const sisaModalSebelumDraft =
-    periodeList.length > 0 ? Number(periodeList[0].sisa_modal) : Number(siklus.kebutuhan_modal);
   const pengembalianDraft = ditunda ? 0 : Math.min(cicilanDraft, Math.max(0, sisaModalSebelumDraft));
   const labaDraft = ditunda ? 0 : cicilanDraft - pengembalianDraft;
   const sisaModalDraft = Math.max(0, sisaModalSebelumDraft - pengembalianDraft);
@@ -622,11 +531,14 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
         </Text>
         <Text style={styles.valueBig}>{formatRupiah(saldoCadangan)}</Text>
       </View>
+      <LokasiCadangan siklusId={siklus.id} versi={versiLokasi} />
+      <BukuDanaSiklus siklusId={siklus.id} versi={versiLokasi} />
 
       <View style={styles.rowBtns}>
         <TouchableOpacity
           style={[styles.primaryBtn, styles.flexBtn]}
           onPress={() => {
+            setLokasiAkunId(null);
             setOmzetStr(autoOmzet > 0 ? formatInputRibuan(String(autoOmzet)) : "");
             setBiayaStr(autoBiaya > 0 ? formatInputRibuan(String(autoBiaya)) : "");
             setKewajibanStr(autoKewajiban > 0 ? formatInputRibuan(String(autoKewajiban)) : "");
@@ -642,6 +554,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               Alert.alert("Saldo Cadangan Kosong", "Saldo dana cadangan saat ini Rp0 sehingga tidak dapat ditarik.");
               return;
             }
+            setLokasiAkunId(null);
             setShowKeluar(true);
           }}
           disabled={saldoCadangan <= 0}
@@ -654,7 +567,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
 
       {(jmlBelumRekap.petikan > 0 || jmlBelumRekap.pengeluaran > 0) ? (
         <Text style={[styles.muted, { fontSize: 12 }]}>
-          Belum direkap: {jmlBelumRekap.petikan} petikan · {jmlBelumRekap.pengeluaran} pengeluaran — akan masuk rekap berikutnya.
+          Belum direkap: {jmlBelumRekap.petikan} penerimaan panen · {jmlBelumRekap.pengeluaran} pengeluaran — akan masuk rekap berikutnya.
           {totalPembelian > 0
             ? ` Pembelian produk ${formatRupiah(totalPembelian)} di luar rekap (masuk persediaan/aset).`
             : ""}
@@ -958,6 +871,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
             <TextInput
               style={styles.input}
               value={omzetStr}
+              editable={false}
               onChangeText={(t) => setOmzetStr(formatInputRibuan(t))}
               placeholder="Contoh: 1.200.000"
               keyboardType="numeric"
@@ -969,6 +883,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
             <TextInput
               style={styles.input}
               value={biayaStr}
+              editable={false}
               onChangeText={(t) => setBiayaStr(formatInputRibuan(t))}
               placeholder="Contoh: 400.000"
               keyboardType="numeric"
@@ -1004,33 +919,24 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               </Text>
             </View>
 
+            {cadanganMasukDraft > 0 ? <>
+              <Text style={styles.label}>Akun penyimpan cadangan</Text>
+              <Text style={styles.muted}>Pilih kas atau rekening tempat uang ini benar-benar disimpan. Uang tidak dipindahkan otomatis.</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {akunCadangan.map((a) => <TouchableOpacity key={a.id}
+                  style={[styles.chip, lokasiAkunId === a.id && styles.chipActive]}
+                  onPress={() => setLokasiAkunId(a.id)}>
+                  <Text style={[styles.chipText, lokasiAkunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
+                </TouchableOpacity>)}
+              </View>
+              {akunCadangan.length === 0 ? <Text style={styles.muted}>Tambahkan akun di Modal → Akun Dana terlebih dahulu.</Text> : null}
+            </> : null}
+
             {talanganBelumList.length > 0 ? (
-              <>
-                <Text style={styles.label}>Lunasi Talangan dari Kas Panen (opsional)</Text>
-                {talanganBelumList.map((t) => (
-                  <TouchableOpacity
-                    key={t.id}
-                    style={[
-                      styles.chip,
-                      selectedTalanganId === t.id && styles.chipActive,
-                      { marginBottom: 4 },
-                    ]}
-                    onPress={() =>
-                      setSelectedTalanganId((prev) => (prev === t.id ? null : t.id))
-                    }
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        selectedTalanganId === t.id && styles.chipTextActive,
-                      ]}
-                    >
-                      {selectedTalanganId === t.id ? "✓ " : ""}
-                      {t.pemberi}: {formatRupiah(Number(t.jumlah))} ({t.tujuan})
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </>
+              <View style={styles.subBox}>
+                <Text style={styles.label}>Talangan belum lunas</Text>
+                <Text style={styles.muted}>Catat pembayaran melalui Utang & Piutang → Talangan terlebih dahulu, lalu masukkan kewajiban yang dibayar dari hasil panen. Rekap tidak melunasi talangan otomatis.</Text>
+              </View>
             ) : null}
             <TouchableOpacity
               style={[styles.chip, ditunda && styles.chipActive, { marginTop: 8 }]}
@@ -1096,6 +1002,15 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               </TouchableOpacity>
             </View>
             <Text style={styles.label}>Saldo saat ini: {formatRupiah(saldoCadangan)}</Text>
+            <Text style={styles.label}>Akun tempat uang diambil</Text>
+            <Text style={styles.muted}>Penarikan langsung ini mencatat uang keluar dari akun. Jangan catat ulang sebagai pengeluaran.</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {akunCadangan.map((a) => <TouchableOpacity key={a.id}
+                style={[styles.chip, lokasiAkunId === a.id && styles.chipActive]}
+                onPress={() => setLokasiAkunId(a.id)}>
+                <Text style={[styles.chipText, lokasiAkunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
+              </TouchableOpacity>)}
+            </View>
             <Text style={styles.label}>Jumlah pengeluaran (Rp)</Text>
             <TextInput
               style={styles.input}

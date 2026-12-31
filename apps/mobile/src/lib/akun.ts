@@ -79,7 +79,7 @@ export async function hitungSemuaSaldoAkun(): Promise<SaldoAkun[]> {
   }
   const [masukKas, keluarKas, setoran, talangan, pengeluaran, pembelian, beliBayar] = await Promise.all([
     semuaBaris((a, b) => supabase.from("kas_masuk").select("akun_id, jumlah").is("deleted_at", null).order("id").range(a, b)),
-    semuaBaris((a, b) => supabase.from("kas_keluar").select("akun_id, jumlah").is("deleted_at", null).order("id").range(a, b)),
+    semuaBaris((a, b) => supabase.from("kas_keluar").select("akun_id, jumlah, tujuan").is("deleted_at", null).order("id").range(a, b)),
     semuaBaris((a, b) => supabase.from("setoran").select("akun_id, jumlah").order("id").range(a, b)),
     semuaBaris((a, b) => supabase.from("talangan").select("akun_id, jumlah").order("id").range(a, b)),
     semuaBaris((a, b) => supabase.from("pengeluaran").select("akun_id, total, sumber_dana").order("id").range(a, b)),
@@ -102,7 +102,10 @@ export async function hitungSemuaSaldoAkun(): Promise<SaldoAkun[]> {
     if (!id) return;
     mapKeluar.set(id, (mapKeluar.get(id) ?? 0) + jumlah);
   };
-  for (const k of keluarKas ?? []) tambahKeluar(k.akun_id, Number(k.jumlah));
+  // Setoran cadangan lama hanya menandai alokasi, tidak memindahkan uang fisik.
+  for (const k of keluarKas ?? []) {
+    if (k.tujuan !== "setor_cadangan") tambahKeluar(k.akun_id, Number(k.jumlah));
+  }
   for (const p of pengeluaran ?? []) {
     if (p.sumber_dana && p.sumber_dana !== "kas") continue;
     tambahKeluar(p.akun_id, Number(p.total));
@@ -214,8 +217,10 @@ export async function fetchRincianAkun(akunId: string): Promise<RincianTransaksi
   for (const k of kk ?? []) {
     rows.push({
       tanggal: k.tanggal,
-      keterangan: `Kas keluar · ${k.keterangan ?? k.tujuan}`,
-      jumlah: -Number(k.jumlah),
+      keterangan: k.tujuan === "setor_cadangan"
+        ? `Alokasi cadangan · ${k.keterangan ?? ""}`
+        : `Kas keluar · ${k.keterangan ?? k.tujuan}`,
+      jumlah: k.tujuan === "setor_cadangan" ? 0 : -Number(k.jumlah),
       metode: k.metode,
     });
   }

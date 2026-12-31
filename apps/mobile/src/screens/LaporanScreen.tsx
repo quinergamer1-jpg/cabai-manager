@@ -304,7 +304,7 @@ export default function LaporanScreen({
             supabase
               .from("penjualan_piutang")
               .select("id, pembeli, jumlah, jatuh_tempo, status, created_at")
-              .or(`siklus_id.is.null,siklus_id.eq.${siklus.id}`),
+              .eq("siklus_id", siklus.id),
             supabase
               .from("penjualan_piutang_pelunasan")
               .select("piutang_id, jumlah")
@@ -401,9 +401,9 @@ export default function LaporanScreen({
       } else if (jenis === "kas") {
         const { data: akun } = await supabase
           .from("akun_dana")
-          .select("id, nama, jenis, saldo_awal, aktif")
-          .eq("aktif", true);
+          .select("id, nama, jenis, saldo_awal, aktif");
         const akunIds = (akun ?? []).map((a: any) => a.id);
+        const hariIni = todayIso();
         const invIds = await (async () => {
           const { data: invs } = await supabase
             .from("investor")
@@ -412,26 +412,31 @@ export default function LaporanScreen({
             .is("deleted_at", null);
           return (invs ?? []).map((i: any) => i.id);
         })();
-        const [km, kk, set, tal, kel, pb, pby] = await Promise.all([
-          supabase.from("kas_masuk").select("tanggal, sumber, keterangan, jumlah, akun_id").in("akun_id", akunIds).gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
-          supabase.from("kas_keluar").select("tanggal, tujuan, keterangan, jumlah, akun_id").in("akun_id", akunIds).gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+        const [km, kk, set, tal, kel, pb, pby, alokasi, saldoSiklus] = await Promise.all([
+          supabase.from("kas_masuk").select("tanggal, sumber, keterangan, jumlah, akun_id").eq("siklus_id", siklus.id).in("akun_id", akunIds).gte("tanggal", dari).lte("tanggal", hariIni).is("deleted_at", null),
+          supabase.from("kas_keluar").select("tanggal, tujuan, keterangan, jumlah, akun_id").eq("siklus_id", siklus.id).in("akun_id", akunIds).gte("tanggal", dari).lte("tanggal", hariIni).is("deleted_at", null),
           invIds.length
-            ? supabase.from("setoran").select("tanggal, jumlah, akun_id").in("investor_id", invIds).gte("tanggal", dari).lte("tanggal", sampai)
-            : Promise.resolve({ data: [] }),
-          supabase.from("talangan").select("tanggal, jumlah, tujuan, akun_id").eq("siklus_id", siklus.id).gte("tanggal", dari).lte("tanggal", sampai),
-          supabase.from("pengeluaran").select("tanggal, barang_jasa, total, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai),
-          supabase.from("pembelian").select("tanggal, total, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai),
-          supabase.from("pembelian_bayar").select("tanggal, jumlah, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", sampai).is("deleted_at", null),
+            ? supabase.from("setoran").select("tanggal, jumlah, akun_id").in("investor_id", invIds).gte("tanggal", dari).lte("tanggal", hariIni)
+            : Promise.resolve({ data: [], error: null }),
+          supabase.from("talangan").select("tanggal, jumlah, tujuan, akun_id").eq("siklus_id", siklus.id).gte("tanggal", dari).lte("tanggal", hariIni),
+          supabase.from("pengeluaran").select("tanggal, barang_jasa, total, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", hariIni).is("deleted_at", null),
+          supabase.from("pembelian").select("tanggal, total, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", hariIni).is("deleted_at", null),
+          supabase.from("pembelian_bayar").select("tanggal, jumlah, akun_id, sumber_dana").eq("siklus_id", siklus.id).eq("sumber_dana", "kas").gte("tanggal", dari).lte("tanggal", hariIni).is("deleted_at", null),
+          supabase.from("alokasi_dana_siklus").select("created_at, jumlah, akun_id, keterangan").eq("siklus_id", siklus.id).gte("created_at", `${dari}T00:00:00.000Z`).lte("created_at", `${hariIni}T23:59:59.999Z`),
+          supabase.from("saldo_dana_siklus").select("akun_id, saldo").eq("siklus_id", siklus.id),
         ]);
-        const perAkun = new Map<string, { masuk: number; keluar: number; mutasi: { tanggal: string; keterangan: string; jumlah: number; arah: "masuk" | "keluar" }[] }>();
+        for (const hasil of [km, kk, set, tal, kel, pb, pby, alokasi, saldoSiklus]) if (hasil.error) throw hasil.error;
+        const perAkun = new Map<string, { netSejakAwalRentang: number; masuk: number; keluar: number; mutasi: { tanggal: string; keterangan: string; jumlah: number; arah: "masuk" | "keluar" }[] }>();
         const acc = (id: string | null) => {
           if (!id) return null;
-          if (!perAkun.has(id)) perAkun.set(id, { masuk: 0, keluar: 0, mutasi: [] });
+          if (!perAkun.has(id)) perAkun.set(id, { netSejakAwalRentang: 0, masuk: 0, keluar: 0, mutasi: [] });
           return perAkun.get(id)!;
         };
         const push = (id: string | null, tanggal: string, ket: string, jumlah: number, arah: "masuk" | "keluar") => {
           const a = acc(id);
           if (!a) return;
+          a.netSejakAwalRentang += arah === "masuk" ? jumlah : -jumlah;
+          if (tanggal > sampai) return;
           if (arah === "masuk") a.masuk += jumlah; else a.keluar += jumlah;
           a.mutasi.push({ tanggal, keterangan: ket, jumlah, arah });
         };
@@ -442,6 +447,8 @@ export default function LaporanScreen({
         for (const k of kel.data ?? []) push(k.akun_id, k.tanggal, `Pengeluaran · ${k.barang_jasa}`, Number(k.total), "keluar");
         for (const p of pb.data ?? []) push(p.akun_id, p.tanggal, `Pembelian produk`, Number(p.total), "keluar");
         for (const p of pby.data ?? []) push(p.akun_id, p.tanggal, "Pelunasan pembelian", Number(p.jumlah), "keluar");
+        for (const a of alokasi.data ?? []) push(a.akun_id, String(a.created_at).slice(0, 10), `Alokasi siklus · ${a.keterangan}`, Math.abs(Number(a.jumlah)), Number(a.jumlah) < 0 ? "keluar" : "masuk");
+        const saldoSekarang = new Map((saldoSiklus.data ?? []).map((r: any) => [r.akun_id, Number(r.saldo)]));
         cetakLaporanArusKasAkun({
           siklusNama: siklus.nama,
           dari,
@@ -449,10 +456,11 @@ export default function LaporanScreen({
           akun: (akun ?? []).map((a: any) => {
             const m = perAkun.get(a.id);
             const mutasi = (m?.mutasi ?? []).sort((x, y) => x.tanggal.localeCompare(y.tanggal));
+            const saldoAkhirRentang = (saldoSekarang.get(a.id) ?? 0) - (m?.netSejakAwalRentang ?? 0) + (m?.masuk ?? 0) - (m?.keluar ?? 0);
             return {
               nama: a.nama,
               jenis: a.jenis,
-              saldoAwal: Number(a.saldo_awal ?? 0),
+              saldoAwal: saldoAkhirRentang - (m?.masuk ?? 0) + (m?.keluar ?? 0),
               masuk: m?.masuk ?? 0,
               keluar: m?.keluar ?? 0,
               mutasi,

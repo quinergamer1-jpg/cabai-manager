@@ -31,3 +31,5 @@ Format: tanggal · topik · keputusan · rujukan.
 | 25 | Sumber pembayaran investor | Kas/rekening (akun_dana + kas_keluar) atau cadangan (cadangan_mutasi keluar). Keduanya wajib mencatat mutasi agar saldo sinkron. | Keputusan pengelola |
 | 26 | Ambang status dana | Default 75% untuk siklus baru; dapat dikoreksi per siklus berdasarkan kesepakatan tertulis kerja sama terkait. Disimpan dalam basis 10.000. | Keputusan pengelola |
 | 27 | Jadwal pengingat panen | Interval bawaan 5 hari, dapat diatur per siklus. Dihitung dari petikan terakhir; tidak ada pengingat sebelum petikan pertama. Badge di Catat muncul saat interval tercapai dan menunjukkan hari keterlambatan. | Keputusan pengelola, 26 Des 2026 |
+| 28 | Dana antarsiklus | Dana satu siklus tidak boleh digunakan otomatis untuk siklus lain. Talangan wajib mengikuti persetujuan tertulis sesuai MoU 14. | Pilihan 1 dari pengelola |
+| 29 | Cadangan setelah alokasi modal | Pengaturan per siklus. Bawaan nominal maksimal Rp1.000.000 per periode, tetap dibatasi ruang saldo. Dapat memilih persentase yang sama dengan sebelum alokasi modal. | Keputusan pengelola |

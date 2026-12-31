@@ -963,7 +963,7 @@ export function cetakLaporanArusKasAkun(params: {
       )
       .join("");
     htmlAkun += `
-      <h3 style="text-align:left;font-size:14px">${a.nama} (${a.jenis}) — saldo awal ${formatRupiah(a.saldoAwal)} · masuk ${formatRupiah(a.masuk)} · keluar ${formatRupiah(a.keluar)} · estimasi akhir ${formatRupiah(a.saldoAwal + a.masuk - a.keluar)}</h3>
+      <h3 style="text-align:left;font-size:14px">${a.nama} (${a.jenis}) — saldo awal siklus pada rentang ${formatRupiah(a.saldoAwal)} · masuk ${formatRupiah(a.masuk)} · keluar ${formatRupiah(a.keluar)} · saldo akhir rentang ${formatRupiah(a.saldoAwal + a.masuk - a.keluar)}</h3>
       <table>
         <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Jumlah</th></tr></thead>
         <tbody>${rowsMut || "<tr><td colspan='3'>Tidak ada mutasi pada periode ini.</td></tr>"}</tbody>

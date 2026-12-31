@@ -12,7 +12,6 @@ import {
   View,
 } from "react-native";
 import {
-  hitungKeluarCadangan,
   hitungBadgePanen,
   hitungOmzetPetikan,
   hitungNotaPembelianProporsional,
@@ -41,7 +40,9 @@ import {
   type JenisAktivitasLahan,
 } from "../components/FormAktivitasLahanModal";
 import { FormBeliModal } from "../components/FormBeliModal";
+import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
 import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
+import { muatLokasiCadangan } from "../lib/cadangan";
 
 type ModeForm = null | "beli" | "aplikasi" | "pilih_aplikasi" | "petik" | "pengamatan" | "produk_detail" | "pengeluaran" | "aktivitas_lahan" | "riwayat_beli" | "kelola_toko";
 type JenisAplikasi = "semprot" | "kocor" | "pupuk_dasar" | "pupuk_susulan" | "pupuk_daun" | "penaburan";
@@ -121,6 +122,7 @@ interface PiuPart {
   jumlahStr: string;
   metode: "tunai" | "transfer";
   akunId: string | null;
+  sumber?: "kas" | "cadangan";
 }
 
 interface AplikasiRow {
@@ -334,6 +336,7 @@ export default function CatatScreen({
   const [petikUpahStatus, setPetikUpahStatus] = useState<"sudah" | "belum">("belum");
   const [petikPiutang, setPetikPiutang] = useState(false);
   const [petikTerimaParts, setPetikTerimaParts] = useState<PiuPart[]>([]);
+  const [petikBayarParts, setPetikBayarParts] = useState<BagianAkunInput[]>([]);
   const [petikAdminStr, setPetikAdminStr] = useState("");
   const [petikAdminAkun, setPetikAdminAkun] = useState<string | null>(null);
   const [petikTanggal, setPetikTanggal] = useState(todayIso());
@@ -341,6 +344,7 @@ export default function CatatScreen({
   const [piuBayar, setPiuBayar] = useState<PiutangRow | null>(null);
   const [piuParts, setPiuParts] = useState<PiuPart[]>([]);
   const [akunList, setAkunList] = useState<SaldoAkun[]>([]);
+  const [cadanganAkunId, setCadanganAkunId] = useState<string | null>(null);
 
   // Form Pengamatan
   const [obsJenis, setObsJenis] = useState<"pertumbuhan" | "hama" | "penyakit" | "cuaca">("hama");
@@ -784,6 +788,8 @@ export default function CatatScreen({
       );
       return;
     }
+    const bagianCadangan = parts.filter((p) => p.sumber === "cadangan").reduce((n, p) => n + p.jumlah, 0);
+    if (!(await periksaCadangan(bagianCadangan))) return;
 
     const multi = parts.length > 1;
     const kelompokId = makeUuid();
@@ -1025,6 +1031,12 @@ export default function CatatScreen({
       Alert.alert("Validasi", "Lama kerja upah harus lebih dari 0 hari.");
       return;
     }
+    const kebutuhanCadangan = (appBiayaStatusBayar === "sudah"
+      ? [appBiayaLainStr, appBiayaKopiStr, appBiayaRokokStr, appBiayaMakanStr, appBiayaBbmStr]
+        .reduce((n, t) => n + Number(t.replace(/\D/g, "") || "0"), 0) : 0)
+      + (appUpahStatus === "sudah" ? appUpahPekerjaIds.reduce((n, id) =>
+        n + Number((appUpahNilai[id] ?? "").replace(/\D/g, "") || "0"), 0) : 0);
+    if (appSumber === "cadangan" && !(await periksaCadangan(kebutuhanCadangan))) return;
 
     setSaving(true);
     try {
@@ -1299,7 +1311,18 @@ export default function CatatScreen({
       ? [petikBiayaPetik, petikBiayaSortir, petikBiayaPikul, petikBiayaKirim, petikBiayaKopi, petikBiayaRokok, petikBiayaMakan, petikBiayaBbm]
           .reduce((sum, nilai) => sum + Number(nilai.replace(/\D/g, "") || "0"), 0)
       : 0;
-    if (petikSumberDana === "kas" && !cekSaldoKeluar(totalBiayaPanenDibayar, akunFields().akun_id)) return;
+    const bagianBiaya = petikBiayaStatusBayar === "sudah" && petikBayarParts.length
+      ? angkaBagian(petikBayarParts) : [];
+    if (bagianBiaya.length) {
+      if (bagianBiaya.reduce((a,b) => a+b.jumlah,0) !== totalBiayaPanenDibayar || bagianBiaya.some(b => b.jumlah <= 0 || !b.akunId || !(b.sumber === "cadangan" ? akunList : akunUntukMetode(b.metode)).some(a => a.id === b.akunId))) {
+        Alert.alert("Validasi", "Jumlah bagian harus sama dengan biaya panen dan setiap akun wajib sesuai metode."); return;
+      }
+      const perAkun = new Map<string, number>();
+      for (const b of bagianBiaya) if (b.akunId && b.sumber !== "cadangan") perAkun.set(b.akunId, (perAkun.get(b.akunId) ?? 0) + b.jumlah);
+      for (const [id, jumlah] of perAkun) if (!cekSaldoKeluar(jumlah, id)) return;
+      for (const b of bagianBiaya.filter(p => p.sumber === "cadangan")) if (!(await periksaCadangan(b.jumlah, b.akunId ?? undefined))) return;
+    } else if (petikSumberDana === "kas" && !cekSaldoKeluar(totalBiayaPanenDibayar, akunFields().akun_id)) return;
+    if (petikSumberDana === "cadangan" && !(await periksaCadangan(totalBiayaPanenDibayar))) return;
 
     setSaving(true);
     try {
@@ -1373,21 +1396,22 @@ export default function CatatScreen({
 
       if (biayaPanenItems.length > 0 && petikBiayaStatusBayar === "sudah") {
         const tanggal = petikTanggal;
-        const { error: errBiaya } = await supabase.from("pengeluaran").insert(
-          biayaPanenItems.map((b) => ({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal,
-            kategori: b.kat,
-            barang_jasa: `${b.nama} (Panen ${petikKg} kg)`,
-            kegiatan: `Petik/Panen — ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "Semua Petak"} (${petikKg} kg)`,
-            total: b.nilai,
-            sumber_dana: petikSumberDana,
-            status_anggaran: "dalam_pagu",
-            ...(petikSumberDana === "kas" ? akunFields() : {}),
-            created_by: penggunaId,
-          })),
-        );
+        const alokasi = bagianBiaya.length ? bagiPembayaran(biayaPanenItems.map(b => b.nilai), bagianBiaya.map(b => b.jumlah)) : [];
+        const rows: Record<string, unknown>[] = biayaPanenItems.flatMap((item, index): Record<string, unknown>[] => {
+          const row = {
+            id: makeUuid(), siklus_id: siklusId, tanggal, kategori: item.kat,
+            barang_jasa: item.nama + " (Panen " + petikKg + " kg)",
+            kegiatan: "Petik/Panen — " + (petakList.find((p) => p.id === petikPetakId)?.nama ?? "Semua Petak") + " (" + petikKg + " kg)",
+            total: item.nilai, sumber_dana: petikSumberDana, status_anggaran: "dalam_pagu",
+            ...(petikSumberDana === "kas" ? akunFields() : { akun_id: cadanganAkunId, metode: null }), created_by: penggunaId,
+          };
+          return alokasi.length ? bagianBiaya.flatMap((part, i) => alokasi[index][i] > 0
+            ? [{ ...row, id: makeUuid(), total: alokasi[index][i], akun_id: part.akunId, metode: part.sumber === "cadangan" ? null : part.metode, sumber_dana: part.sumber === "cadangan" ? "cadangan" : "kas" }]
+            : []) : [row];
+        });
+        const { error: errBiaya } = bagianBiaya.length || petikSumberDana === "cadangan"
+          ? await supabase.rpc("simpan_pengeluaran_akun", { p_baris: rows })
+          : await supabase.from("pengeluaran").insert(rows);
         if (errBiaya) throw errBiaya;
       }
       const totalBiayaPanen = biayaPanenItems.reduce((sum, item) => sum + item.nilai, 0);
@@ -1433,12 +1457,9 @@ export default function CatatScreen({
         if (errAbs) throw errAbs;
       }
 
-      if (petikSumberDana === "cadangan" && petikBiayaStatusBayar === "sudah") {
-        await catatMutasiKeluarCadangan(totalBiayaPanen, `Biaya panen ${petikKg} kg`);
-      }
-
       setPetikKg("");
       setPetikTerimaParts([]);
+      setPetikBayarParts([]);
       setPetikAdminStr("");
       setPetikAdminAkun(null);
       setPetikNomor("");
@@ -1491,31 +1512,46 @@ export default function CatatScreen({
 
   async function catatMutasiKeluarCadangan(jumlah: number, keterangan: string) {
     if (!siklusId || jumlah <= 0) return;
-    const penggunaId = await getPenggunaId();
-    const { data: cadLast } = await supabase
-      .from("cadangan_mutasi")
-      .select("saldo_sesudah")
-      .eq("siklus_id", siklusId)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    const saldoCad = Number(cadLast?.saldo_sesudah ?? 0);
-    const hasil = hitungKeluarCadangan(jumlah, saldoCad);
-    if (hasil.keluar <= 0) return;
-    const { error } = await supabase.from("cadangan_mutasi").insert({
-      id: makeUuid(),
-      siklus_id: siklusId,
-      tanggal: todayIso(),
-      jenis: "keluar",
-      jumlah: hasil.keluar,
-      saldo_sesudah: hasil.saldoSesudah,
-      keterangan:
-        hasil.kurang > 0
-          ? `${keterangan} (kurang ${formatRupiah(hasil.kurang)} tidak tertutup cadangan)`
-          : keterangan,
-      created_by: penggunaId,
+    if (!cadanganAkunId) throw new Error("Pilih akun penyimpan cadangan.");
+    const { error } = await supabase.rpc("catat_penarikan_cadangan", {
+      p_siklus: siklusId, p_akun: cadanganAkunId, p_jumlah: jumlah,
+      p_tanggal: todayIso(), p_periode: null, p_keterangan: keterangan,
+      p_pengguna: await getPenggunaId(),
     });
     if (error) throw error;
+    setCadanganAkunId(null);
+  }
+
+  async function periksaCadangan(jumlah: number, akunPilihan = cadanganAkunId ?? undefined): Promise<boolean> {
+    if (jumlah <= 0) return true;
+    if (!siklusId || !akunPilihan) {
+      Alert.alert("Pilih akun", "Pilih akun tempat cadangan disimpan.");
+      return false;
+    }
+    try {
+      const { ringkasan } = await muatLokasiCadangan(siklusId);
+      const cek = validasiSaldoAkun(akunList.find((a) => a.id === akunPilihan), jumlah);
+      if (!ringkasan.lengkap || (ringkasan.perAkun[akunPilihan] ?? 0) < jumlah || !cek.ok) {
+        Alert.alert("Periksa cadangan", "Lengkapi lokasi di Periode dan pilih akun dengan cadangan yang cukup.");
+        return false;
+      }
+      return true;
+    } catch (e) {
+      Alert.alert("Gagal memeriksa cadangan", getErrMsg(e, "Muat ulang lokasi cadangan."));
+      return false;
+    }
+  }
+
+  function renderAkunCadangan() {
+    return <View>
+      <Text style={styles.label}>Akun tempat cadangan disimpan</Text>
+      <Text style={styles.muted}>Uang akan diambil dari akun ini.</Text>
+      <View style={styles.chipRow}>{akunList.map((a) => <TouchableOpacity key={a.id}
+        style={[styles.chip, cadanganAkunId === a.id && styles.chipActive]}
+        onPress={() => setCadanganAkunId(a.id)}>
+        <Text style={[styles.chipText, cadanganAkunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
+      </TouchableOpacity>)}</View>
+    </View>;
   }
 
   function akunUntukMetode(metode: "tunai" | "transfer"): AkunDana[] {
@@ -1653,7 +1689,7 @@ export default function CatatScreen({
             )}
           </>
         ) : (
-          <Text style={styles.muted}>Dipotong langsung dari saldo cadangan dana.</Text>
+          renderAkunCadangan()
         )}
       </View>
     );
@@ -1708,45 +1744,17 @@ export default function CatatScreen({
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      for (const [idx, part] of parts.entries()) {
-        const pelunasanId = makeUuid();
-        const { error } = await supabase.from("penjualan_piutang_pelunasan").insert({
-          id: pelunasanId,
-          piutang_id: piuBayar.id,
-          tanggal: todayIso(),
-          jumlah: part.jumlah,
-          metode: part.metode,
-          keterangan:
-            parts.length > 1
-              ? `Pelunasan piutang ${piuBayar.pembeli} (bagian ${idx + 1}/${parts.length})`
-              : `Pelunasan piutang ${piuBayar.pembeli}`,
-          created_by: penggunaId,
-        });
-        if (error) throw error;
-
-        // Catat uang masuk per bagian (non-fatal bila migration 0008 belum jalan)
-        const { error: errKas } = await supabase.from("kas_masuk").insert({
-          id: makeUuid(),
-          siklus_id: siklusId,
-          tanggal: todayIso(),
-          sumber: "piutang",
-          referensi_id: pelunasanId,
+      const { error } = await supabase.rpc("catat_pelunasan_piutang_akun", {
+        p_piutang: piuBayar.id,
+        p_tanggal: todayIso(),
+        p_pengguna: penggunaId,
+        p_bagian: parts.map((part) => ({
           jumlah: part.jumlah,
           metode: part.metode,
           akun_id: part.akunId,
-          keterangan: `Pelunasan piutang ${piuBayar.pembeli}`,
-          created_by: penggunaId,
-        });
-        if (errKas) console.warn("kas_masuk gagal:", errKas.message);
-      }
-
-      if (sisa - totalBayar <= 0) {
-        const { error: errUpd } = await supabase
-          .from("penjualan_piutang")
-          .update({ status: "lunas", tanggal_bayar: todayIso() })
-          .eq("id", piuBayar.id);
-        if (errUpd) throw errUpd;
-      }
+        })),
+      });
+      if (error) throw error;
 
       setPiuBayar(null);
       await muatData();
@@ -2043,6 +2051,11 @@ export default function CatatScreen({
           .reduce((a, r) => a + Math.abs(Number(r.total)), 0);
       }
       if (totalCadangan > 0) {
+        const { data: arusCadangan, error: errArus } = kelompokAsli
+          ? await supabase.from("kas_keluar").select("akun_id, jumlah")
+            .eq("tujuan", "pembelian_cadangan").eq("referensi_id", kelompokAsli).is("deleted_at", null)
+          : { data: [], error: null };
+        if (errArus) throw errArus;
         const { data: cadLast } = await supabase
           .from("cadangan_mutasi")
           .select("saldo_sesudah")
@@ -2057,11 +2070,21 @@ export default function CatatScreen({
           tanggal,
           jenis: "masuk",
           jumlah: totalCadangan,
+          akun_id: arusCadangan?.length === 1 ? arusCadangan[0].akun_id : null,
+          pembelian_kelompok_id: kelompokAsli,
           saldo_sesudah: saldoCad + totalCadangan,
           keterangan: `Refund void ${params.label}`,
           created_by: penggunaId,
         });
         if (errCad) throw errCad;
+        if (arusCadangan?.length) {
+          const { error: errKas } = await supabase.from("kas_masuk").insert(arusCadangan.map((a) => ({
+            id: makeUuid(), siklus_id: siklusId, tanggal, sumber: "void_pembelian_cadangan",
+            referensi_id: kelompokAsli, jumlah: Number(a.jumlah), akun_id: a.akun_id,
+            keterangan: `Refund void ${params.label}`, created_by: penggunaId,
+          })));
+          if (errKas) throw errKas;
+        }
       }
 
       Alert.alert("Berhasil", `${params.label} telah dibatalkan. Stok & saldo otomatis dikembalikan.`);
@@ -2252,6 +2275,7 @@ export default function CatatScreen({
       ? Number(opsAdminStr.replace(/\D/g, "") || "0") : 0;
     const totalDibayar = (keluarStatusBayarUpah === "sudah" ? rincian.totalUpah : 0)
       + (keluarBiayaStatusBayar === "sudah" ? rincian.biayaTambahan + totalManual : 0) + adminOps;
+    if (keluarSumber === "cadangan" && !(await periksaCadangan(totalDibayar))) return;
     const biayaOps = [
       keluarStatusBayarUpah === "sudah" ? rincian.totalUpah : 0,
       keluarBiayaStatusBayar === "sudah" && jmlPekerja > 0 ? rincian.biayaTambahan : 0,
@@ -2259,7 +2283,7 @@ export default function CatatScreen({
       adminOps,
     ];
     const bagianOps = keluarSumber === "kas" && opsParts.length
-      ? opsParts.map((p) => ({ ...p, jumlah: Number(p.jumlahStr.replace(/\D/g, "") || "0") })).filter((p) => p.jumlah > 0)
+      ? opsParts.map((p) => ({ ...p, sumber: p.sumber ?? "kas", jumlah: Number(p.jumlahStr.replace(/\D/g, "") || "0") })).filter((p) => p.jumlah > 0)
       : [];
     let alokasiOps: number[][] = [];
     if (keluarSumber === "kas" && opsParts.length) {
@@ -2267,18 +2291,23 @@ export default function CatatScreen({
       catch { Alert.alert("Validasi", "Total bagian pembayaran harus sama dengan total biaya yang dibayar."); return; }
       const perAkun = new Map<string, number>();
       for (const p of bagianOps) {
-        if (!p.akunId || !akunUntukMetode(p.metode).some((a) => a.id === p.akunId)) {
+        if (!p.akunId || !(p.sumber === "cadangan" ? akunList : akunUntukMetode(p.metode)).some((a) => a.id === p.akunId)) {
           Alert.alert("Validasi", "Pilih akun yang sesuai untuk setiap bagian."); return;
         }
-        perAkun.set(p.akunId, (perAkun.get(p.akunId) ?? 0) + p.jumlah);
+        if (p.sumber === "cadangan") {
+          const cek = await periksaCadangan(p.jumlah);
+          if (!cek) return;
+        } else perAkun.set(p.akunId, (perAkun.get(p.akunId) ?? 0) + p.jumlah);
       }
       for (const [id, jumlah] of perAkun) if (!cekSaldoKeluar(jumlah, id)) return;
     } else if (keluarSumber === "kas" && !cekSaldoKeluar(totalDibayar, akunFields().akun_id)) return;
     const simpanBagianOps = async (row: Record<string, unknown>, index: number) => {
       const rows = alokasiOps.length
-        ? bagianOps.flatMap((p, i) => alokasiOps[index][i] > 0 ? [{ ...row, id: makeUuid(), total: alokasiOps[index][i], akun_id: p.akunId, metode: p.metode }] : [])
+        ? bagianOps.flatMap((p, i) => alokasiOps[index][i] > 0 ? [{ ...row, id: makeUuid(), total: alokasiOps[index][i], akun_id: p.akunId, metode: p.sumber === "cadangan" ? null : p.metode, sumber_dana: p.sumber === "cadangan" ? "cadangan" : "kas" }] : [])
         : [row];
-      const { error } = await supabase.from("pengeluaran").insert(rows);
+      const { error } = bagianOps.some(p => p.sumber === "cadangan")
+        ? await supabase.rpc("simpan_pengeluaran_akun", { p_baris: rows })
+        : await supabase.from("pengeluaran").insert(rows);
       if (error) throw error;
     };
     setSaving(true);
@@ -3231,6 +3260,7 @@ export default function CatatScreen({
                       </TouchableOpacity>
                     ))}
                   </View>
+                  {part.sumber === "cadangan" ? renderAkunCadangan() : null}
                   {part.sumber === "kas" ? (
                     <>
                       <View style={styles.chipRow}>
@@ -4308,7 +4338,13 @@ export default function CatatScreen({
                   </TouchableOpacity>
                 ))}
               </View>
-              {petikSumberDana === "kas" ? renderAkunPicker() : null}
+              {petikBiayaStatusBayar === "sudah" ? <>
+                <TouchableOpacity style={styles.chip} onPress={() => setPetikBayarParts(v => v.length ? [] : [bagianBaru(), bagianBaru()])}>
+                  <Text style={styles.chipText}>{petikBayarParts.length ? "Gunakan satu akun" : "Bagi biaya panen ke beberapa akun"}</Text>
+                </TouchableOpacity>
+                {petikBayarParts.length ? <BagianAkun value={petikBayarParts} onChange={setPetikBayarParts} akun={akunList} izinkanCadangan
+                  total={[petikBiayaPetik,petikBiayaSortir,petikBiayaPikul,petikBiayaKirim,petikBiayaKopi,petikBiayaRokok,petikBiayaMakan,petikBiayaBbm].reduce((a,t) => a+Number(t.replace(/\D/g, "") || "0"),0)} /> : renderAkunPicker()}
+              </> : petikSumberDana === "cadangan" ? renderAkunCadangan() : null}
             </View>
             <View style={styles.rowBtns}>
               <TouchableOpacity
@@ -5303,6 +5339,7 @@ export default function CatatScreen({
                   </TouchableOpacity>
                 ))}
               </View>
+              {keluarSumber === "cadangan" ? renderAkunCadangan() : null}
               {keluarSumber === "kas" && keluarBiayaStatusBayar === "sudah" && (
                 <>
                   <Text style={styles.label}>Biaya admin (Rp, opsional)</Text>
@@ -5313,23 +5350,18 @@ export default function CatatScreen({
               {keluarSumber === "kas" ? (
                 opsParts.length === 0 ? (
                   <>{renderAkunPicker()}
-                    <TouchableOpacity style={styles.chip} onPress={() => setOpsParts([{ jumlahStr: "", metode: "tunai", akunId: null }, { jumlahStr: "", metode: "transfer", akunId: null }])}>
+                    <TouchableOpacity style={styles.chip} onPress={() => setOpsParts([bagianBaru(), bagianBaru()])}>
                       <Text style={styles.chipText}>Bagi pembayaran ke beberapa akun</Text>
                     </TouchableOpacity>
                   </>
                 ) : (
                   <View style={styles.subBox}>
-                    {opsParts.map((p, idx) => (
-                      <View key={idx}>
-                        <Text style={styles.label}>Bagian {idx + 1}</Text>
-                        <TextInput style={styles.input} value={p.jumlahStr} keyboardType="numeric" onChangeText={(t) => setOpsParts((prev) => prev.map((x, i) => i === idx ? { ...x, jumlahStr: formatInputRibuan(t) } : x))} />
-                        <View style={styles.chipRow}>
-                          {(["tunai", "transfer"] as const).map((m) => <TouchableOpacity key={m} style={[styles.chip, p.metode === m && styles.chipActive]} onPress={() => setOpsParts((prev) => prev.map((x, i) => i === idx ? { ...x, metode: m, akunId: null } : x))}><Text style={styles.chipText}>{m === "tunai" ? "Tunai" : "Transfer"}</Text></TouchableOpacity>)}
-                        </View>
-                        <View style={styles.chipRow}>{akunUntukMetode(p.metode).map((a) => <TouchableOpacity key={a.id} style={[styles.chip, p.akunId === a.id && styles.chipActive]} onPress={() => setOpsParts((prev) => prev.map((x, i) => i === idx ? { ...x, akunId: a.id } : x))}><Text style={styles.chipText}>{a.nama} ({formatRupiah(akunList.find((x) => x.id === a.id)?.saldo ?? 0)})</Text></TouchableOpacity>)}</View>
-                      </View>
-                    ))}
-                    <TouchableOpacity style={styles.chip} onPress={() => setOpsParts((prev) => [...prev, { jumlahStr: "", metode: "tunai", akunId: null }])}><Text style={styles.chipText}>Tambah bagian</Text></TouchableOpacity>
+                    <BagianAkun value={opsParts} onChange={setOpsParts} akun={akunList} izinkanCadangan
+                      total={(keluarBiayaStatusBayar === "sudah" ? Number(keluarTotalStr.replace(/\D/g, "") || 0) : 0) +
+                        (keluarPekerjaIds.length ? (keluarStatusBayarUpah === "sudah" ? hitungRincianPengeluaranOps({
+                          jumlahPekerja: keluarPekerjaIds.length, lamaHari: Number(keluarLamaHari.replace(",", ".") || 0),
+                          upahPerOrang: Number(keluarUpahPerOrang.replace(/\D/g, "") || 0), biayaTambahan: 0,
+                        }).totalUpah : 0) + (keluarBiayaStatusBayar === "sudah" ? Number(keluarBiayaTambahan.replace(/\D/g, "") || 0) : 0) : 0) + Number(opsAdminStr.replace(/\D/g, "") || 0)} />
                     <TouchableOpacity style={styles.chip} onPress={() => setOpsParts([])}><Text style={styles.chipText}>Gunakan satu akun</Text></TouchableOpacity>
                   </View>
                 )

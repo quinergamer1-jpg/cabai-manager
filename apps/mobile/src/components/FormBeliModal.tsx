@@ -20,6 +20,7 @@ import { tampilkanError } from "../lib/konfirmasi";
 import { formatTanggalNota, tanggalHariIniWib, tanggalNotaValid } from "../lib/tanggalNota";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid } from "../lib/utils";
+import { muatLokasiCadangan } from "../lib/cadangan";
 
 function beriPesan(judul: string, pesan: string) {
   if (Platform.OS === "web" && typeof window !== "undefined") {
@@ -54,7 +55,7 @@ const PILIHAN_SATUAN_ISI = ["ml", "cl", "dl", "liter", "mg", "gram", "dag", "hg"
 const BARIS_BARU = { nama: "", merek: "", jumlah: "", isi: "", harga: "", satuan: "ml", satuanIsi: "ml", jenisKemasan: "pcs", kategori: "lainnya", kelompok: "persediaan", asal: "" };
 
 type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang" | "pengelola" | "pribadi";
-type BagianBayar = { metode: "tunai" | "transfer"; akunId: string; nominal: string };
+type BagianBayar = { metode: "tunai" | "transfer" | "cadangan"; akunId: string; nominal: string };
 
 export interface FormBeliModalProps {
   visible: boolean;
@@ -364,7 +365,7 @@ export function FormBeliModal({
     if (bagian.length < 2 || bagian.some((p) => !p.akunId) || nominal.some((n) => !Number.isSafeInteger(n) || n <= 0)) {
       return "Pilih akun dan isi nominal positif untuk setiap bagian pembayaran.";
     }
-    if (bagian.some((p) => !daftarAkun.some((a) => a.id === p.akunId && (p.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas")))) {
+    if (bagian.some((p) => !daftarAkun.some((a) => a.id === p.akunId && (p.metode === "cadangan" || (p.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"))))) {
       return "Akun pembayaran tidak sesuai metode.";
     }
     const total = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal + nota.admin;
@@ -391,9 +392,10 @@ export function FormBeliModal({
     }
     const pesanBagian = validasiBagian({ tanggal: tanggalNota, items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama, metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined });
     if (pesanBagian) { beriPesan("Periksa pembayaran", pesanBagian); return; }
-    if (!bayarGabungan && (metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
+    if (!bayarGabungan && (metode === "transfer" || metode === "cadangan" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
       beriPesan("Validasi", metode === "transfer"
         ? "Pilih rekening untuk nota ini sebelum pindah ke nota berikutnya."
+        : metode === "cadangan" ? "Pilih akun tempat cadangan disimpan."
         : "Pilih akun kas untuk nota ini sebelum pindah ke nota berikutnya.");
       return;
     }
@@ -689,9 +691,10 @@ export function FormBeliModal({
       beriPesan("Validasi", "Tambahkan minimal 1 produk ke dalam nota.");
       return false;
     }
-    if (notaItems.length > 0 && !bayarGabungan && (metode === "transfer" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
+    if (notaItems.length > 0 && !bayarGabungan && (metode === "transfer" || metode === "cadangan" || (metode === "tunai" && kasList.length > 1)) && !akunId) {
       beriPesan("Validasi", metode === "transfer"
         ? "Pilih rekening tujuan untuk pembayaran transfer."
+        : metode === "cadangan" ? "Pilih akun tempat cadangan disimpan."
         : "Pilih akun kas yang membayar nota ini.");
       return false;
     }
@@ -703,12 +706,20 @@ export function FormBeliModal({
     const saldoCadangan = Number(cadanganTerakhir?.saldo_sesudah ?? 0);
     const akunKasDefault = akunList.find((a) => a.jenis === "kas")?.id ?? null;
     const totalPerAkun = new Map<string, number>();
+    const cadanganPerAkun = new Map<string, number>();
     let totalCadangan = 0;
     for (const nota of semuaNota) {
       const pesanBagian = validasiBagian(nota, akunList);
       if (pesanBagian) { beriPesan("Periksa pembayaran", pesanBagian); return false; }
       if (nota.bagianBayar) {
-        for (const p of nota.bagianBayar) totalPerAkun.set(p.akunId, (totalPerAkun.get(p.akunId) ?? 0) + Number(p.nominal.replace(/\D/g, "")));
+        for (const p of nota.bagianBayar) {
+          const n = Number(p.nominal.replace(/\D/g, ""));
+          totalPerAkun.set(p.akunId, (totalPerAkun.get(p.akunId) ?? 0) + n);
+          if (p.metode === "cadangan") {
+            totalCadangan += n;
+            cadanganPerAkun.set(p.akunId, (cadanganPerAkun.get(p.akunId) ?? 0) + n);
+          }
+        }
         continue;
       }
       if (nota.admin > 0 && nota.metode !== "tunai" && nota.metode !== "transfer") {
@@ -719,7 +730,16 @@ export function FormBeliModal({
         beriPesan("Periksa hutang", "Nota hutang harus memiliki total lebih dari nol.");
         return false;
       }
-      if (nota.metode === "cadangan") totalCadangan += hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
+      if (nota.metode === "cadangan") {
+        const jumlah = hitungNotaPembelianProporsional(nota.items, nota.ongkir).grandTotal;
+        if (!nota.akunId || !akunList.some((a) => a.id === nota.akunId)) {
+          beriPesan("Lokasi belum dipilih", "Pilih akun tempat cadangan disimpan untuk setiap nota.");
+          return false;
+        }
+        totalCadangan += jumlah;
+        cadanganPerAkun.set(nota.akunId, (cadanganPerAkun.get(nota.akunId) ?? 0) + jumlah);
+        totalPerAkun.set(nota.akunId, (totalPerAkun.get(nota.akunId) ?? 0) + jumlah);
+      }
       if (nota.metode !== "tunai" && nota.metode !== "transfer") continue;
       const idAkun = nota.akunId || (nota.metode === "tunai" ? akunKasDefault : null);
       if (!idAkun || !akunList.some((a) => a.id === idAkun && (nota.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"))) {
@@ -732,6 +752,13 @@ export function FormBeliModal({
     if (totalCadangan > saldoCadangan) {
       beriPesan("Cadangan belum cukup", "Periksa saldo cadangan atau pilih sumber dana lain.");
       return false;
+    }
+    if (totalCadangan > 0) {
+      const { ringkasan } = await muatLokasiCadangan(siklusId);
+      if (!ringkasan.lengkap || [...cadanganPerAkun].some(([id, jumlah]) => (ringkasan.perAkun[id] ?? 0) < jumlah)) {
+        beriPesan("Periksa lokasi cadangan", "Lengkapi lokasi di Periode dan pilih akun dengan cadangan yang cukup.");
+        return false;
+      }
     }
     for (const [idAkun, total] of totalPerAkun) {
       const akun = akunList.find((a) => a.id === idAkun);
@@ -972,7 +999,7 @@ export function FormBeliModal({
       const cadangan: Record<string, unknown>[] = [];
       const utang: Record<string, unknown>[] = [];
       let saldoCadanganBaru: number | null = null;
-      if (semuaNota.some((n) => !n.bagianBayar && n.metode === "cadangan")) {
+      if (semuaNota.some((n) => (!n.bagianBayar && n.metode === "cadangan") || n.bagianBayar?.some(p => p.metode === "cadangan"))) {
         const { data, error } = await supabase.from("cadangan_mutasi").select("saldo_sesudah")
           .eq("siklus_id", siklusId).order("created_at", { ascending: false }).limit(1).maybeSingle();
         if (error) throw error;
@@ -988,16 +1015,24 @@ export function FormBeliModal({
           for (const [i, p] of bagian.entries()) {
             if (alokasi[0][i] > 0) pembayaran.push({
               kelompok_id: kelompokIds[idx], siklus_id: siklusId, tanggal,
-              sumber_dana: "kas", metode: p.metode, akun_id: p.akunId,
+              sumber_dana: p.metode === "cadangan" ? "cadangan" : "kas", metode: p.metode === "cadangan" ? null : p.metode, akun_id: p.akunId,
               jumlah: alokasi[0][i], created_by: penggunaId,
             });
             if (alokasi[1][i] > 0) pengeluaran.push({
               id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "lain",
               barang_jasa: `Biaya admin nota pembelian #${nomorNota + idx}`,
               kegiatan: `Nota pembelian ${kelompokIds[idx]}`, total: alokasi[1][i],
-              sumber_dana: "kas", akun_id: p.akunId, metode: p.metode,
+              sumber_dana: p.metode === "cadangan" ? "cadangan" : "kas", akun_id: p.akunId, metode: p.metode === "cadangan" ? null : p.metode,
               status_anggaran: "dalam_pagu", created_by: penggunaId,
             });
+            if (p.metode === "cadangan" && nominal[i] > 0) {
+              const h = hitungKeluarCadangan(nominal[i], saldoCadanganBaru ?? 0);
+              if (h.kurang > 0) throw new Error("Saldo cadangan tidak cukup.");
+              saldoCadanganBaru = h.saldoSesudah;
+              cadangan.push({ id: makeUuid(), siklus_id: siklusId, tanggal, jenis: "keluar",
+                jumlah: h.keluar, saldo_sesudah: h.saldoSesudah, akun_id: p.akunId,
+                pembelian_kelompok_id: kelompokIds[idx], keterangan: `Pembelian dan admin nota #${nomorNota + idx}`, created_by: penggunaId });
+            }
           }
           continue;
         }
@@ -1014,7 +1049,8 @@ export function FormBeliModal({
           saldoCadanganBaru = h.saldoSesudah;
           if (h.keluar > 0) cadangan.push({
             id: makeUuid(), siklus_id: siklusId, tanggal, jenis: "keluar",
-            jumlah: h.keluar, saldo_sesudah: h.saldoSesudah,
+            jumlah: h.keluar, saldo_sesudah: h.saldoSesudah, akun_id: nota.akunId,
+            pembelian_kelompok_id: kelompokIds[idx],
             keterangan: `Pembelian Nota #${nomorNota + idx}`, created_by: penggunaId,
           });
         }
@@ -1725,13 +1761,13 @@ export function FormBeliModal({
                     <View key={i} style={{ marginBottom: 10 }}>
                       <Text style={styles.label}>Pembayaran {i + 1}</Text>
                       <View style={styles.chipRow}>
-                        {(["tunai", "transfer"] as const).map((m) => <TouchableOpacity key={m} style={[styles.chip, p.metode === m && styles.chipActive]} onPress={() => ubah({ metode: m, akunId: "" })}>
-                          <Text style={[styles.chipText, p.metode === m && styles.chipTextActive]}>{m === "tunai" ? "Tunai" : "Transfer"}</Text>
+                        {(["tunai", "transfer", "cadangan"] as const).map((m) => <TouchableOpacity key={m} style={[styles.chip, p.metode === m && styles.chipActive]} onPress={() => ubah({ metode: m, akunId: "" })}>
+                          <Text style={[styles.chipText, p.metode === m && styles.chipTextActive]}>{m === "tunai" ? "Tunai" : m === "transfer" ? "Transfer" : "Cadangan"}</Text>
                         </TouchableOpacity>)}
                       </View>
                       <Text style={styles.label}>Akun sumber</Text>
                       <View style={styles.chipRow}>
-                        {(p.metode === "tunai" ? kasList : rekeningList).map((a) => <TouchableOpacity key={a.id} style={[styles.chip, p.akunId === a.id && styles.chipActive]} onPress={() => ubah({ akunId: a.id })}>
+                        {(p.metode === "cadangan" ? akunList : p.metode === "tunai" ? kasList : rekeningList).map((a) => <TouchableOpacity key={a.id} style={[styles.chip, p.akunId === a.id && styles.chipActive]} onPress={() => ubah({ akunId: a.id })}>
                           <Text style={[styles.chipText, p.akunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
                         </TouchableOpacity>)}
                       </View>
@@ -1806,6 +1842,18 @@ export function FormBeliModal({
                 {metode === "pengelola" ? " Catat sebagai kontribusi pengelola." : " Catat sebagai dana pribadi."}
               </Text>
             )}
+            {sudahPilihPembayaran && metode === "cadangan" ? (
+              <View>
+                <Text style={styles.hintText}>Pilih akun tempat cadangan disimpan</Text>
+                <View style={styles.chipRow}>
+                  {akunList.map((ak) => <TouchableOpacity key={ak.id}
+                    style={[styles.chip, akunId === ak.id && styles.chipActive]}
+                    onPress={() => setAkunId(ak.id)}>
+                    <Text style={[styles.chipText, akunId === ak.id && styles.chipTextActive]}>{ak.nama}</Text>
+                  </TouchableOpacity>)}
+                </View>
+              </View>
+            ) : null}
             {sudahPilihPembayaran && metode === "cadangan" ? (
               <Text
                 style={[

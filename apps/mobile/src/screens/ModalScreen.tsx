@@ -22,7 +22,9 @@ import { cetakBeritaAcaraPorsi, cetakKuitansiSetoran } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { hitungProyeksiBerjalan, type ProyeksiBerjalan } from "../lib/proyeksi";
-import { waLink } from "../lib/utils";
+import { waLink, getPenggunaId } from "../lib/utils";
+import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
+import KontribusiNonTunai from "../components/KontribusiNonTunai";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 
 interface SiklusRow {
@@ -135,6 +137,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
   const [caraBayar, setCaraBayar] = useState<"tunai" | "transfer">("transfer");
   const [buktiRef, setBuktiRef] = useState("");
   const [akunId, setAkunId] = useState<string | null>(null);
+  const [bagianSetoran, setBagianSetoran] = useState<BagianAkunInput[]>([]);
   const [akunList, setAkunList] = useState<AkunDana[]>([]);
   const [savingSetoran, setSavingSetoran] = useState(false);
 
@@ -237,13 +240,17 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
     const nama = siklusNamaBaru.trim();
     const tanggalMulai = siklusTanggalMulai.trim() || todayIso();
     const kebutuhanModal = Number(siklusModalStr.replace(/\D/g, "") || "0");
-    const asetNilai = Number(siklusAsetStr.replace(/\D/g, "") || "0");
+    const asetNilai = editingSiklus ? Number(siklus?.aset_nilai ?? 0) : 0;
     const targetKg = siklusTargetKgStr.trim() ? Number(siklusTargetKgStr.replace(/\D/g, "")) : null;
     const targetOmzet = siklusTargetOmzetStr.trim()
       ? Number(siklusTargetOmzetStr.replace(/\D/g, ""))
       : null;
     if (!nama || kebutuhanModal <= 0) {
       setSiklusError("Nama siklus dan kebutuhan modal wajib diisi.");
+      return;
+    }
+    if (asetNilai > kebutuhanModal) {
+      setSiklusError("Kontribusi non-tunai tidak boleh melebihi total kebutuhan modal.");
       return;
     }
     konfirmasiSimpan(
@@ -260,7 +267,6 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
             nama,
             tanggal_mulai: tanggalMulai,
             kebutuhan_modal: kebutuhanModal,
-            aset_nilai: asetNilai,
             varietas: siklusVarietas.trim() || null,
             target_kg: targetKg,
             target_omzet: targetOmzet,
@@ -273,7 +279,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           nama,
           tanggal_mulai: tanggalMulai,
           kebutuhan_modal: kebutuhanModal,
-          aset_nilai: asetNilai,
+          aset_nilai: 0,
           varietas: siklusVarietas.trim() || null,
           target_kg: targetKg,
           target_omzet: targetOmzet,
@@ -444,32 +450,37 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
     }
 
     const invNama = investors.find((i) => i.id === selectedInvestorId)?.nama ?? "Investor";
+    const bagian = bagianSetoran.length ? angkaBagian(bagianSetoran) : [{ jumlah, metode: caraBayar, akunId }];
+    if (bagian.some(b => b.jumlah <= 0 || !akunList.some(a => a.id === b.akunId && a.aktif && (b.metode === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"))) || bagian.reduce((a,b) => a+b.jumlah,0) !== jumlah) {
+      Alert.alert("Validasi", "Pilih akun yang sesuai dan pastikan total bagian sama dengan jumlah setoran.");
+      return;
+    }
     const akunNama = akunList.find((a) => a.id === akunId)?.nama ?? "-";
     const tanggalSimpan = tanggalSetor.trim() || todayIso();
     konfirmasiSimpan(
       "Catat Setoran Investor",
-      `Investor: ${invNama}\nJumlah: ${formatRupiah(jumlah)}\nTahap: ${tahap}\nTanggal: ${tanggalSimpan}\nCara bayar: ${caraBayar === "transfer" ? "Transfer" : "Tunai"}\nAkun: ${akunNama}\n\nSisa kebutuhan setelah setoran ini: ${formatRupiah(cek.sisaKebutuhan)}${cek.sisaKebutuhan === 0 ? "\n⚠️ SETORAN INI MELUNASI SELURUH KEBUTUHAN DANA." : ""}`,
+      `Investor: ${invNama}\nJumlah: ${formatRupiah(jumlah)}\nTahap: ${tahap}\nTanggal: ${tanggalSimpan}\nPembayaran: ${bagian.map(b => formatRupiah(b.jumlah) + " " + b.metode + " " + (akunList.find(a => a.id === b.akunId)?.nama ?? "-")).join(", ")}\n\nSisa kebutuhan setelah setoran ini: ${formatRupiah(cek.sisaKebutuhan)}${cek.sisaKebutuhan === 0 ? "\n⚠️ SETORAN INI MELUNASI SELURUH KEBUTUHAN DANA." : ""}`,
       async () => {
         setSavingSetoran(true);
         try {
       const setoranId = makeUuid();
-      const { error: err } = await supabase.from("setoran").insert({
-        id: setoranId,
-        investor_id: selectedInvestorId,
-        tahap,
-        tanggal: tanggalSimpan,
-        jumlah,
-        cara_bayar: caraBayar,
-        akun_id: akunId,
-        bukti_ref: buktiRef.trim() || null,
+      const { error: err } = await supabase.rpc("catat_setoran_akun", {
+        p_kelompok: setoranId, p_investor: selectedInvestorId, p_tahap: tahap,
+        p_tanggal: tanggalSimpan, p_bukti: buktiRef.trim() || null, p_pengguna: await getPenggunaId(),
+        p_bagian: bagian.map(b => ({ jumlah: b.jumlah, metode: b.metode, akun_id: b.akunId })),
       });
       if (err) throw err;
           setJumlahStr("");
+          setBagianSetoran([]);
           setBuktiRef("");
           setShowSetoranModal(false);
           await muatData();
           // Kuitansi digital terbit otomatis via trigger DB — investor bisa
           // TTD lewat tautan baca-saja. Tawarkan juga cetak PDF di sini.
+          if (bagian.length > 1) {
+            Alert.alert("Setoran tercatat", "Setoran dibagi ke beberapa akun. Kuitansi diterbitkan per bagian.");
+            return;
+          }
           Alert.alert(
             "Setoran Tercatat",
             `Kuitansi digital untuk ${invNama} sudah terbit — investor dapat menandatanganinya lewat tautan laporan.`,
@@ -548,13 +559,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
             onChangeText={(t) => setSiklusModalStr(formatInputRibuan(t))}
             keyboardType="numeric"
           />
-          <Text style={styles.label}>Nilai aset non-tunai (Rp, 0 jika per pihak)</Text>
-          <TextInput
-            style={styles.input}
-            value={siklusAsetStr}
-            onChangeText={(t) => setSiklusAsetStr(formatInputRibuan(t))}
-            keyboardType="numeric"
-          />
+          <Text style={styles.muted}>Rincian kontribusi non-tunai dicatat satu per satu setelah siklus dibuat.</Text>
           {siklusError ? (
             <Text style={{ color: "#C62828", fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
           ) : null}
@@ -655,8 +660,10 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.label}>Aset Pengelola (non-tunai)</Text>
+        <Text style={styles.label}>Kontribusi modal non-tunai pengelola</Text>
         <Text style={styles.value}>{formatRupiah(siklus.aset_nilai)}</Text>
+        <Text style={styles.muted}>Nilai olah lahan, mulsa, ajir atau aset lain yang disepakati sebagai modal. Masuk porsi pemilik modal. Jangan dicatat dua kali sebagai pengeluaran tunai.</Text>
+        <KontribusiNonTunai siklusId={siklus.id} totalAset={Number(siklus.aset_nilai)} onChanged={() => void muatData()} />
       </View>
 
       <View style={[styles.card, styles.readonlyCard]}>
@@ -987,6 +994,10 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               onChangeText={setTanggalSetor}
             />
 
+            <TouchableOpacity style={styles.chip} onPress={() => setBagianSetoran(v => v.length ? [] : [bagianBaru(jumlahDraftSetoran), bagianBaru()])}>
+              <Text style={styles.chipText}>{bagianSetoran.length ? "Gunakan satu akun" : "Bagi ke beberapa akun"}</Text>
+            </TouchableOpacity>
+            {bagianSetoran.length ? <BagianAkun value={bagianSetoran} onChange={setBagianSetoran} akun={akunList} total={jumlahDraftSetoran} /> : <>
             <Text style={styles.label}>Cara bayar</Text>
             <View style={styles.chipRow}>
               {(["transfer", "tunai"] as const).map((cb) => (
@@ -1025,6 +1036,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               </>
             ) : null}
 
+            </>}
             <Text style={styles.label}>ID pesan Telegram bukti (opsional)</Text>
             <TextInput
               style={styles.input}
@@ -1283,13 +1295,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
               onChangeText={(t) => setSiklusModalStr(formatInputRibuan(t))}
               keyboardType="numeric"
             />
-            <Text style={styles.label}>Nilai aset non-tunai (Rp, 0 jika dihitung per pihak)</Text>
-            <TextInput
-              style={styles.input}
-              value={siklusAsetStr}
-              onChangeText={(t) => setSiklusAsetStr(formatInputRibuan(t))}
-              keyboardType="numeric"
-            />
+            <Text style={styles.muted}>Nilai kontribusi non-tunai dikelola dari rincian kontribusi pada halaman siklus.</Text>
             <Text style={styles.label}>Varietas cabai (opsional)</Text>
             <TextInput
               style={styles.input}

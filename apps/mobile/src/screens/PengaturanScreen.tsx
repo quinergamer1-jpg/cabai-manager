@@ -20,6 +20,8 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [pctCadangan, setPctCadangan] = useState("70");
   const [batasCadanganStr, setBatasCadanganStr] = useState("1.000.000");
+  const [cadanganNominal, setCadanganNominal] = useState(true);
+  const [cadanganSetelahStr, setCadanganSetelahStr] = useState("1.000.000");
 
   // Pengaturan jadwal
   const [jadwalKocor, setJadwalKocor] = useState("7");
@@ -36,6 +38,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         id: string;
         pct_cadangan: number;
         batas_cadangan: number;
+        cadangan_setelah_modal: number | null;
         jadwal_kocor_hari: number | null;
         jadwal_semprot_darurat_hari: number | null;
         jadwal_semprot_nutrisi_hari: number | null;
@@ -43,12 +46,14 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         jadwal_petik_hari: number;
         jadwal_penyiraman_hari: number | null;
       }>(
-        "id, pct_cadangan, batas_cadangan, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari, jadwal_penyiraman_hari",
+        "id, pct_cadangan, batas_cadangan, cadangan_setelah_modal, jadwal_kocor_hari, jadwal_semprot_darurat_hari, jadwal_semprot_nutrisi_hari, jadwal_pupuk_susulan_hari, jadwal_petik_hari, jadwal_penyiraman_hari",
       );
       if (s) {
         setSiklusId(s.id);
         setPctCadangan(String(Math.round(Number(s.pct_cadangan) / 100)));
         setBatasCadanganStr(formatInputRibuan(String(s.batas_cadangan)));
+        setCadanganNominal(s.cadangan_setelah_modal !== null);
+        setCadanganSetelahStr(formatInputRibuan(String(s.cadangan_setelah_modal ?? s.batas_cadangan)));
         setJadwalKocor(s.jadwal_kocor_hari ? String(s.jadwal_kocor_hari) : "7");
         setJadwalSemprotDarurat(s.jadwal_semprot_darurat_hari ? String(s.jadwal_semprot_darurat_hari) : "3");
         setJadwalSemprotNutrisi(s.jadwal_semprot_nutrisi_hari ? String(s.jadwal_semprot_nutrisi_hari) : "10");
@@ -92,6 +97,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
         .update({
           pct_cadangan: pct * 100,
           batas_cadangan: batas,
+          cadangan_setelah_modal: cadanganNominal ? Number(cadanganSetelahStr.replace(/\D/g, "") || "0") : null,
           jadwal_kocor_hari: Number(jadwalKocor) > 0 ? Number(jadwalKocor) : null,
           jadwal_semprot_darurat_hari: Number(jadwalSemprotDarurat) > 0 ? Number(jadwalSemprotDarurat) : null,
           jadwal_semprot_nutrisi_hari: Number(jadwalSemprotNutrisi) > 0 ? Number(jadwalSemprotNutrisi) : null,
@@ -157,9 +163,19 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
             keyboardType="numeric"
           />
           <Text style={styles.muted}>
-            Otomatis diambil dari hasil bersih panen saat Rekap Periode hingga saldo mencapai batas maksimal di atas.
+            Sebelum hak modal seluruhnya dialokasikan, cadangan memakai persentase di atas hingga batas saldo.
             Pembagian laba tetap 40% pemilik modal : 60% pengelola (sesuai MoU).
           </Text>
+          <Text style={styles.label}>Cadangan setelah hak modal teralokasi</Text>
+          <TouchableOpacity style={styles.backBtn} onPress={() => setCadanganNominal(v => !v)}>
+            <Text style={styles.backBtnText}>{cadanganNominal ? "Nominal per periode · Ubah ke persentase" : "Persentase · Ubah ke nominal"}</Text>
+          </TouchableOpacity>
+          {cadanganNominal ? <>
+            <Text style={styles.label}>Maksimal nominal per periode (Rp)</Text>
+            <TextInput style={styles.input} value={cadanganSetelahStr} keyboardType="numeric"
+              onChangeText={t => setCadanganSetelahStr(formatInputRibuan(t))} />
+          </> : null}
+          <Text style={styles.muted}>Pengaturan berlaku per siklus. Batas saldo tetap berlaku. Bawaan nominal Rp1.000.000.</Text>
 
           <Text style={styles.sectionTitle}>Jadwal Aktivitas (hari setelah tanam)</Text>
           <Text style={styles.muted}>
