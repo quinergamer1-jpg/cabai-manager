@@ -4581,7 +4581,24 @@ export default function CatatScreen({
                   if (daftar.length === 0) {
                     return <Text style={styles.muted}>Tidak ada pembelian cocok.</Text>;
                   }
-                  return daftar.map((g) => (
+                  const hargaDasar = riwayatBeli
+                    .filter((r) => r.jumlah > 0 && lolosFilter(r))
+                    .map((r) => Number(r.harga_per_satuan_dasar ?? r.harga_satuan))
+                    .filter((n) => Number.isFinite(n) && n > 0);
+                  const hargaTerakhir = hargaDasar[0] ?? 0;
+                  const hargaTermurah = hargaDasar.length ? Math.min(...hargaDasar) : 0;
+                  const hargaRata = hargaDasar.length
+                    ? Math.round(hargaDasar.reduce((a, n) => a + n, 0) / hargaDasar.length)
+                    : 0;
+                  return (
+                    <>
+                      <View style={[styles.card, { backgroundColor: "#F1F8E9" }]}>
+                        <Text style={styles.value}>Ringkasan harga dasar</Text>
+                        <Text style={styles.muted}>
+                          Terakhir {formatRupiah(hargaTerakhir)} · Termurah {formatRupiah(hargaTermurah)} · Rata-rata {formatRupiah(hargaRata)} per satuan
+                        </Text>
+                      </View>
+                      {daftar.map((g) => (
                     <View key={g.key} style={styles.card}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                         <Text style={styles.value}>
@@ -4612,7 +4629,9 @@ export default function CatatScreen({
                         </Text>
                       ))}
                     </View>
-                  ));
+                      ))}
+                    </>
+                  );
                 })()}
               </ScrollView>
             )}
