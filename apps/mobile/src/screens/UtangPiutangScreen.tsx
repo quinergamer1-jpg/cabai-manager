@@ -100,7 +100,7 @@ function PartEditor({
 }: {
   parts: PiuPart[];
   onChange: (next: PiuPart[]) => void;
-  akunList: AkunDana[];
+  akunList: SaldoAkun[];
   akunDefault: (m: "tunai" | "transfer") => string | null;
   denganCadangan?: boolean;
 }) {
