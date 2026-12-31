@@ -561,7 +561,7 @@ export function FormBeliModal({
               Satu nota bisa berisi banyak produk. Untuk setiap produk: pilih/daftarkan produk → isi kemasan, harga, dan toko → tekan “Masukkan ke Daftar Nota”. Ulangi untuk produk berikutnya.
             </Text>
             <View style={styles.rowBetween}>
-              <Text style={styles.label}>1. Tambah item ke nota</Text>
+              <Text style={styles.label}>1. Pilih produk yang dibeli</Text>
               <TouchableOpacity onPress={() => setShowProdukBaru((v) => !v)}>
                 <Text style={styles.linkText}>
                   {showProdukBaru ? "Pilih Produk Lama" : "+ Daftarkan Produk Baru"}
@@ -580,6 +580,23 @@ export function FormBeliModal({
                 ? `Hasil pencarian (${produkList.filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase())).length})`
                 : "Produk lama — ketuk salah satu untuk memilih"}
             </Text>
+            {cariProduk.trim() && produkList.filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase())).length === 0 ? (
+              <View style={{ backgroundColor: "#FFF8E1", borderColor: "#FFB300", borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 8 }}>
+                <Text style={{ color: "#6D4C41", fontWeight: "700" }}>
+                  Produk “{cariProduk.trim()}” belum terdaftar.
+                </Text>
+                <Text style={[styles.hintText, { marginTop: 3 }]}>Tambahkan sebagai produk baru. Sistem akan langsung mengarahkannya ke rincian pembelian.</Text>
+                <TouchableOpacity
+                  style={[styles.primaryBtn, { marginTop: 8 }]}
+                  onPress={() => {
+                    setNamaBaru(cariProduk.trim());
+                    setShowProdukBaru(true);
+                  }}
+                >
+                  <Text style={styles.primaryBtnText}>Tambah “{cariProduk.trim()}” sebagai Produk Baru</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
               <View style={styles.chipRow}>
                 {produkList
@@ -731,8 +748,8 @@ export function FormBeliModal({
                 termasuk produk baru yang baru disimpan (form massal tetap terbuka) */}
             {produkTerpilih && (
               <View style={styles.subBox}>
-                <Text style={styles.label}>
-                  2. Rincian item: {produkTerpilih.nama} ({produkTerpilih.satuan_default})
+                <Text style={[styles.label, { color: "#1B5E20" }]}>
+                  2. Isi rincian pembelian — {produkTerpilih.nama} ({produkTerpilih.satuan_default})
                 </Text>
                 <TextInput
                   style={styles.input}
