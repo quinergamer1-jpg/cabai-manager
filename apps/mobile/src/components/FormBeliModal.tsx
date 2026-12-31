@@ -52,6 +52,8 @@ interface NotaDraft {
   ongkir: number;
   tokoId: string | null;
   tokoBaruNama: string;
+  metode: MetodeBeli;
+  buktiRef: string;
 }
 
 export function FormBeliModal({
@@ -227,8 +229,8 @@ export function FormBeliModal({
     [notaItems, ongkirNum],
   );
   const semuaNota = useMemo<NotaDraft[]>(
-    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim() }] : [])],
-    [notaDrafts, notaItems, ongkirNum, notaTokoId, notaTokoBaruNama],
+    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, buktiRef }] : [])],
+    [notaDrafts, notaItems, ongkirNum, notaTokoId, notaTokoBaruNama, metode, buktiRef],
   );
   const totalSemuaNota = useMemo(
     () => semuaNota.reduce((total, n) => total + hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal, 0),
@@ -240,7 +242,7 @@ export function FormBeliModal({
       Alert.alert("Validasi", "Tambahkan minimal satu produk pada nota ini.");
       return;
     }
-    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim() }]);
+    setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, buktiRef }]);
     setNotaItems([]);
     setOngkirStr("");
     setProdukId("");
@@ -508,10 +510,10 @@ export function FormBeliModal({
           ongkir: h.ongkirProporsional,
           kelompok_id: kelompokId,
           nomor_nota: nomorNota + notaIdx,
-          sumber_dana: sumberDana,
-          metode: metodeBayar,
+          sumber_dana: nota.metode === "cadangan" ? "cadangan" : nota.metode === "hutang" ? "hutang" : nota.metode === "pengelola" ? "pengelola" : nota.metode === "pribadi" ? "pribadi" : "kas",
+          metode: nota.metode === "transfer" ? "transfer" : "tunai",
           akun_id: akunPembeli,
-          bukti_ref: buktiRef.trim() || null,
+          bukti_ref: nota.buktiRef.trim() || null,
           created_by: penggunaId,
         };
         });
