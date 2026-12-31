@@ -210,8 +210,8 @@ export function FormBeliModal({
     () => hitungNotaPembelianProporsional(notaItems, ongkirNum),
     [notaItems, ongkirNum],
   );
-  const semuaNota = useMemo(
-    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum }] : [])],
+  const semuaNota = useMemo<NotaDraft[]>(
+    () => [...notaDrafts, ...(notaItems.length ? [{ items: notaItems, ongkir: ongkirNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim() }] : [])],
     [notaDrafts, notaItems, ongkirNum],
   );
   const totalSemuaNota = useMemo(
