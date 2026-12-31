@@ -935,9 +935,17 @@ export function FormBeliModal({
 
           <View style={styles.progressRow}>
             {["Toko", "Produk", "Pembayaran"].map((nama, i) => (
-              <View key={nama} style={[styles.progressItem, langkah === i && styles.progressActive]}>
+              <TouchableOpacity key={nama} style={[styles.progressItem, langkah === i && styles.progressActive]} onPress={() => {
+                if (saving || perluPemeriksaan) return;
+                if (i === 2 && langkah !== 2 && !notaItems.length) {
+                  if (showBanyakProduk && barisProduk.some((b) => b.nama.trim())) { void masukkanBanyakProduk(); return; }
+                  if (!showBanyakProduk && produkTerpilih) { tambahKeNota(); return; }
+                  Alert.alert("Produk belum masuk", "Isi barang pada nota terlebih dahulu."); return;
+                }
+                setLangkah(i);
+              }}>
                 <Text style={[styles.progressText, langkah === i && styles.progressTextActive]}>{langkah > i ? "✓" : i + 1} · {nama}</Text>
-              </View>
+              </TouchableOpacity>
             ))}
           </View>
           <ScrollView key={langkah} showsVerticalScrollIndicator style={styles.scroll} keyboardShouldPersistTaps="handled">

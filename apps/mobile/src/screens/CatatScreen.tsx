@@ -184,6 +184,8 @@ export default function CatatScreen({
       sumber_dana: string | null;
       metode: string | null;
       bukti_ref: string | null;
+      siklus_id: string | null;
+      siklus_nama: string;
       akun_id: string | null;
       produk_id: string | null;
       void_untuk_kelompok_id: string | null;
@@ -199,6 +201,8 @@ export default function CatatScreen({
   const [riwayatAkunId, setRiwayatAkunId] = useState<string>("");
   const [riwayatProdukId, setRiwayatProdukId] = useState<string>("");
   const [riwayatBulan, setRiwayatBulan] = useState<string>("");
+  const [riwayatSemuaSiklus, setRiwayatSemuaSiklus] = useState(false);
+  const [notaRiwayatTerbuka, setNotaRiwayatTerbuka] = useState<string[]>([]);
   const [riwayatLoading, setRiwayatLoading] = useState(false);
   const [prodRiwayat, setProdRiwayat] = useState<
     Array<{ id: string; tanggal: string; tokoNama: string; siklusNama: string; nomor: number | null; jumlah: number; satuan: string; kemasan: number | null; jenisKemasan: string | null; isi: number | null; satuanIsi: string | null; hargaKemasan: number | null; harga_satuan: number; ongkir: number; total: number; bukti: string | null }>
@@ -1799,13 +1803,14 @@ export default function CatatScreen({
     setRiwayatAkunId("");
     setRiwayatProdukId("");
     setRiwayatBulan("");
+    setRiwayatSemuaSiklus(false);
+    setNotaRiwayatTerbuka([]);
     if (!siklusId) return;
     setRiwayatLoading(true);
     try {
       const { data, error } = await supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, jenis_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, produk_id, kelompok_id, sumber_dana, metode, akun_id, bukti_ref, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
-        .eq("siklus_id", siklusId)
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, jenis_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, produk_id, kelompok_id, sumber_dana, metode, akun_id, bukti_ref, siklus_id, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama), siklus:siklus_id(nama)")
         .order("tanggal", { ascending: false })
         .limit(300);
       if (error) throw error;
@@ -1831,6 +1836,8 @@ export default function CatatScreen({
           sumber_dana: (r.sumber_dana as string | null) ?? null,
           metode: (r.metode as string | null) ?? null,
           bukti_ref: (r.bukti_ref as string | null) ?? null,
+          siklus_id: (r.siklus_id as string | null) ?? null,
+          siklus_nama: ((Array.isArray(r.siklus) ? r.siklus[0] : r.siklus) as { nama?: string } | null)?.nama ?? "-",
           akun_id: (r.akun_id as string | null) ?? null,
           produk_id: (r.produk_id as string | null) ?? null,
           void_untuk_kelompok_id: (r.void_untuk_kelompok_id as string | null) ?? null,
@@ -4710,7 +4717,15 @@ export default function CatatScreen({
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.sectionTitle}>Riwayat Pembelian</Text>
-            {siklusNama ? <Text style={styles.muted}>{siklusNama} · maks 300 terakhir</Text> : null}
+            <Text style={styles.muted}>Maksimal 300 baris pembelian terakhir</Text>
+            <View style={styles.chipRow}>
+              <TouchableOpacity style={[styles.chip, !riwayatSemuaSiklus && styles.chipActive]} onPress={() => setRiwayatSemuaSiklus(false)}>
+                <Text style={[styles.chipText, !riwayatSemuaSiklus && styles.chipTextActive]}>{siklusNama || "Siklus aktif"}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.chip, riwayatSemuaSiklus && styles.chipActive]} onPress={() => setRiwayatSemuaSiklus(true)}>
+                <Text style={[styles.chipText, riwayatSemuaSiklus && styles.chipTextActive]}>Semua siklus</Text>
+              </TouchableOpacity>
+            </View>
             <TextInput
               style={styles.input}
               value={riwayatCari}
@@ -4724,6 +4739,21 @@ export default function CatatScreen({
               placeholder="Filter bulan (YYYY-MM), kosongkan untuk semua"
               autoCapitalize="none"
             />
+            <View style={styles.chipRow}>
+              {["", "kas", "cadangan", "hutang", "pengelola", "pribadi", "campuran"].map((s) => (
+                <TouchableOpacity key={s} style={[styles.chip, riwayatSumberDana === s && styles.chipActive]} onPress={() => setRiwayatSumberDana(s)}>
+                  <Text style={[styles.chipText, riwayatSumberDana === s && styles.chipTextActive]}>{s || "Semua sumber dana"}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <View style={styles.chipRow}>
+              <TouchableOpacity style={[styles.chip, !riwayatAkunId && styles.chipActive]} onPress={() => setRiwayatAkunId("")}>
+                <Text style={[styles.chipText, !riwayatAkunId && styles.chipTextActive]}>Semua akun</Text>
+              </TouchableOpacity>
+              {akunList.map((a) => <TouchableOpacity key={a.id} style={[styles.chip, riwayatAkunId === a.id && styles.chipActive]} onPress={() => setRiwayatAkunId(a.id)}>
+                <Text style={[styles.chipText, riwayatAkunId === a.id && styles.chipTextActive]}>{a.nama}</Text>
+              </TouchableOpacity>)}
+            </View>
             <View style={styles.chipRow}>
               <TouchableOpacity style={[styles.chip, riwayatProdukId === "" && styles.chipActive]} onPress={() => setRiwayatProdukId("")}>
                 <Text style={[styles.chipText, riwayatProdukId === "" && styles.chipTextActive]}>Semua Produk</Text>
@@ -4758,9 +4788,11 @@ export default function CatatScreen({
                 {(() => {
                   const q = riwayatCari.trim().toLowerCase();
                   const lolosFilter = (r: (typeof riwayatBeli)[number]) => {
+                    if (!riwayatSemuaSiklus && r.siklus_id !== siklusId) return false;
                     if (riwayatTokoId && r.toko_id !== riwayatTokoId) return false;
-                    if (riwayatSumberDana && r.sumber_dana !== riwayatSumberDana) return false;
-                    if (riwayatAkunId && r.akun_id !== riwayatAkunId) return false;
+                    const bagian = r.kelompok_id ? riwayatBayar[r.kelompok_id] ?? [] : [];
+                    if (riwayatSumberDana && r.sumber_dana !== riwayatSumberDana && !bagian.some((b) => b.sumber === riwayatSumberDana)) return false;
+                    if (riwayatAkunId && r.akun_id !== riwayatAkunId && !bagian.some((b) => b.akunId === riwayatAkunId)) return false;
                     if (riwayatProdukId && r.produk_id !== riwayatProdukId) return false;
                     if (riwayatBulan.trim() && !r.tanggal.startsWith(riwayatBulan.trim())) return false;
                     if (!q) return true;
@@ -4836,6 +4868,13 @@ export default function CatatScreen({
                         <Text style={styles.muted}>
                           Terakhir {formatRupiah(hargaTerakhir)} · Termurah {formatRupiah(hargaTermurah)} · Rata-rata {formatRupiah(hargaRata)} per satuan
                         </Text>
+                        <Text style={styles.value}>Perbandingan toko</Text>
+                        {Array.from(new Set(riwayatBeli.filter((r) => r.jumlah > 0 && lolosFilter(r)).map((r) => r.toko?.nama ?? r.supplier ?? "Tanpa toko"))).map((nama) => {
+                          const baris = riwayatBeli.filter((r) => r.jumlah > 0 && lolosFilter(r) && (r.toko?.nama ?? r.supplier ?? "Tanpa toko") === nama);
+                          const harga = baris.map((r) => Number(r.harga_per_satuan_dasar ?? r.harga_satuan)).filter((n) => n > 0);
+                          if (!harga.length) return null;
+                          return <Text key={nama} style={styles.muted}>{nama} · Terakhir {formatRupiah(harga[0])} · Termurah {formatRupiah(Math.min(...harga))}/{baris[0].satuan}</Text>;
+                        })}
                       </View> : null}
                       {daftar.map((g) => (
                     <View key={g.key} style={styles.card}>
@@ -4858,8 +4897,15 @@ export default function CatatScreen({
                         ) : null}
                       </View>
                       <Text style={styles.muted}>
+                        {g.rows[0].siklus_nama} · {g.rows[0].toko?.nama ?? g.rows[0].supplier ?? "Tanpa toko"}
+                      </Text>
+                      <Text style={styles.muted}>
                         {g.rows.length} barang · Total termasuk admin {formatRupiah(g.total + (riwayatAdmin[g.key] ?? 0))}
                       </Text>
+                      <TouchableOpacity style={styles.chip} onPress={() => setNotaRiwayatTerbuka((prev) => prev.includes(g.key) ? prev.filter((k) => k !== g.key) : [...prev, g.key])}>
+                        <Text style={styles.chipText}>{notaRiwayatTerbuka.includes(g.key) ? "Tutup detail nota" : "Buka detail nota"}</Text>
+                      </TouchableOpacity>
+                      {notaRiwayatTerbuka.includes(g.key) ? <>
                       {g.rows.map((r) => (
                         <View key={r.id} style={{ backgroundColor: "#F1F5F4", borderRadius: 8, padding: 8, marginTop: 6 }}>
                           <Text style={styles.value}>{r.produk?.nama ?? "Produk"}</Text>
@@ -4887,6 +4933,7 @@ export default function CatatScreen({
                         <Text key={i} style={styles.muted}>{b.metode ?? b.sumber} · {akunList.find((a) => a.id === b.akunId)?.nama ?? b.sumber} · {formatRupiah(b.jumlah)}</Text>
                       )) : <Text style={styles.muted}>{g.rows[0].sumber_dana ?? "kas"} · {g.rows[0].metode ?? "-"} · {akunList.find((a) => a.id === g.rows[0].akun_id)?.nama ?? "-"}</Text>}
                       <Text style={styles.muted}>Ongkir nota {formatRupiah(g.rows.reduce((a, r) => a + r.ongkir, 0))} · Admin {formatRupiah(riwayatAdmin[g.key] ?? 0)}</Text>
+                      </> : null}
                     </View>
                       ))}
                     </>
