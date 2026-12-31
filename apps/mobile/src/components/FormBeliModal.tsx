@@ -19,7 +19,7 @@ import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 const PILIHAN_SATUAN = ["ml", "gram", "pcs"] as const;
 
-type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang";
+type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang" | "pengelola" | "pribadi";
 
 export interface FormBeliModalProps {
   visible: boolean;
@@ -76,6 +76,8 @@ export function FormBeliModal({
   const [namaBaru, setNamaBaru] = useState("");
   const [satuanBaru, setSatuanBaru] = useState<string>("ml");
   const [jenisBaru, setJenisBaru] = useState<"pupuk" | "kocor" | "semprot" | "lain">("semprot");
+  const [kategoriBaru, setKategoriBaru] = useState("lainnya");
+  const [kelompokBaru, setKelompokBaru] = useState<"persediaan" | "aset" | "jasa" | "lainnya">("persediaan");
   const [unsurBaru, setUnsurBaru] = useState("");
   const [bahanBaru, setBahanBaru] = useState("");
   const [produkBaruTerakhir, setProdukBaruTerakhir] = useState("");
@@ -226,6 +228,8 @@ export function FormBeliModal({
         satuan_default: satuanStok,
         satuan_stok: satuanStok,
         jenis: jenisBaru,
+        kategori: kategoriBaru,
+        kelompok_barang: kelompokBaru,
         unsur_hara: unsurBaru.trim() || null,
         bahan_aktif: bahanBaru.trim() || null,
       });
@@ -389,7 +393,7 @@ export function FormBeliModal({
       const penggunaId = await getPenggunaId();
       const tanggal = todayIso();
       const sumberDana =
-        metode === "cadangan" ? "cadangan" : metode === "hutang" ? "hutang" : "kas";
+        metode === "cadangan" ? "cadangan" : metode === "hutang" ? "hutang" : metode === "pengelola" ? "pengelola" : metode === "pribadi" ? "pribadi" : "kas";
       const metodeBayar = metode === "transfer" ? "transfer" : "tunai";
       // Akun kas default untuk tunai; transfer wajib pilih rekening
       const akunKasDefault = akunList.find((a) => a.jenis === "kas")?.id ?? null;
@@ -645,6 +649,26 @@ export function FormBeliModal({
                     </TouchableOpacity>
                   ))}
                 </View>
+                <Text style={styles.label}>Kategori barang</Text>
+                <View style={styles.chipRow}>
+                  {[
+                    ["pupuk", "Pupuk"], ["zpt", "ZPT"], ["pestisida", "Pestisida"],
+                    ["media_tanam", "Media tanam"], ["alat_pertanian", "Alat pertanian"],
+                    ["mulsa_terpal", "Mulsa/Terpal"], ["lainnya", "Lainnya"],
+                  ].map(([k, l]) => (
+                    <TouchableOpacity key={k} style={[styles.chip, kategoriBaru === k && styles.chipActive]} onPress={() => setKategoriBaru(k)}>
+                      <Text style={[styles.chipText, kategoriBaru === k && styles.chipTextActive]}>{l}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={styles.label}>Kelompok barang</Text>
+                <View style={styles.chipRow}>
+                  {([["persediaan", "Persediaan"], ["aset", "Aset/alat"], ["jasa", "Jasa"], ["lainnya", "Lainnya"]] as const).map(([k, l]) => (
+                    <TouchableOpacity key={k} style={[styles.chip, kelompokBaru === k && styles.chipActive]} onPress={() => setKelompokBaru(k)}>
+                      <Text style={[styles.chipText, kelompokBaru === k && styles.chipTextActive]}>{l}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
                 {jenisBaru === "semprot" ? (
                   <>
                     <Text style={styles.label}>Bahan aktif (opsional)</Text>
@@ -893,8 +917,8 @@ export function FormBeliModal({
             <Text style={styles.label}>4. Metode Pembayaran</Text>
             <View style={styles.chipRow}>
               {(rekeningList.length > 0
-                ? (["tunai", "transfer", "cadangan", "hutang"] as const)
-                : (["tunai", "cadangan", "hutang"] as const)
+                ? (["tunai", "transfer", "cadangan", "hutang", "pengelola", "pribadi"] as const)
+                : (["tunai", "cadangan", "hutang", "pengelola", "pribadi"] as const)
               ).map((m) => (
                 <TouchableOpacity
                   key={m}
@@ -902,7 +926,7 @@ export function FormBeliModal({
                   onPress={() => setMetode(m)}
                 >
                   <Text style={[styles.chipText, metode === m && styles.chipTextActive]}>
-                    {m === "hutang" ? "Hutang" : m.toUpperCase()}
+                    {m === "hutang" ? "Hutang" : m === "pengelola" ? "Dana Pengelola" : m === "pribadi" ? "Dana Pribadi" : m.toUpperCase()}
                   </Text>
                 </TouchableOpacity>
               ))}
