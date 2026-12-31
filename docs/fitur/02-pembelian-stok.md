@@ -26,6 +26,13 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Subtotal barang disimpan dari jumlah dan harga kemasan agar pembulatan harga satuan dasar tidak mengubah total nota. Migrasi 0052 diperlukan untuk penyimpanan subtotal ini.
 - Stok: daftar produk dengan saldo, sorot yang di bawah batas minimum.
 
+## Riwayat dan pembersihan produk uji
+
+- Kartu nota menampilkan tanggal, nomor, toko, produk dan total. Detail menampilkan siklus, jumlah dan isi kemasan, satuan, harga, ongkir, admin, sumber dana, metode dan akun pembayaran, serta bukti.
+- Riwayat dapat dicari dan difilter menurut siklus, bulan, produk, toko, sumber dana dan akun.
+- Detail produk menampilkan riwayat toko dan harga, serta harga terakhir, termurah dan rata-rata untuk kemasan dengan isi dan satuan yang sama. Nota dibatalkan dikecualikan dari ringkasan harga.
+- Pembatalan nota menggunakan entri pembalik. Produk uji tanpa referensi transaksi dapat dihapus permanen melalui konfirmasi. Produk bertransaksi diarsipkan setelah saldo stok semua siklus nol agar riwayat tetap tersedia.
+
 ## Aturan
 - Total = jumlah × harga satuan + ongkir.
 - Stok = jumlah masuk − jumlah habis (dari aplikasi dan pengeluaran stok).
