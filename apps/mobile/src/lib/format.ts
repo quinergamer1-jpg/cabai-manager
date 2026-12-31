@@ -30,3 +30,20 @@ export function formatInputRibuan(teks: string): string {
   if (!digits) return "";
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
+
+/** Angka Indonesia dengan titik ribuan dan koma desimal. */
+export function formatInputDesimal(teks: string): string {
+  const bersih = teks.replace(/\.$/, ",").replace(/[^\d,]/g, "");
+  const [utuh, ...pecahan] = bersih.split(",");
+  const angka = utuh.replace(/^0+(?=\d)/, "");
+  const kelompok = angka.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return pecahan.length ? `${kelompok || "0"},${pecahan.join("").slice(0, 3)}` : kelompok;
+}
+
+export function bacaInputDesimal(teks: string): number {
+  return Number(teks.replace(/\./g, "").replace(",", ".") || "0");
+}
+
+export function formatAngka(nilai: number): string {
+  return nilai.toLocaleString("id-ID", { maximumFractionDigits: 3 });
+}

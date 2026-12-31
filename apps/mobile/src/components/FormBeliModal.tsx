@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { bagiPembayaran, hitungKeluarCadangan, hitungNotaPembelianProporsional, konversiIsiKeSatuanStok, normalisasiNamaProduk, punyaTokoPembelian } from "@cabai/core";
 import { type AkunDana, hitungSemuaSaldoAkun, validasiSaldoAkun } from "../lib/akun";
-import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { bacaInputDesimal, formatAngka, formatHst, formatInputDesimal, formatInputRibuan, formatRupiah } from "../lib/format";
 import { tampilkanError } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
@@ -50,7 +50,7 @@ const PILIHAN_KEMASAN = ["pcs", "box", "botol", "bungkus", "sak", "jeriken", "ro
 const KATEGORI_BARANG = [["pupuk", "Pupuk"], ["zpt", "ZPT"], ["pestisida", "Pestisida"], ["media_tanam", "Media tanam"], ["alat_pertanian", "Alat"], ["mulsa_terpal", "Mulsa/Terpal"], ["lainnya", "Lainnya"]] as const;
 const KELOMPOK_BARANG = [["persediaan", "Persediaan"], ["aset", "Aset/alat"], ["jasa", "Jasa"], ["lainnya", "Lainnya"]] as const;
 const PILIHAN_SATUAN_ISI = ["ml", "cl", "dl", "liter", "mg", "gram", "dag", "hg", "kg", "pcs"] as const;
-const BARIS_BARU = { nama: "", merek: "", jumlah: "", isi: "", harga: "", satuan: "ml", satuanIsi: "ml", jenisKemasan: "pcs", kategori: "lainnya", kelompok: "persediaan" };
+const BARIS_BARU = { nama: "", merek: "", jumlah: "", isi: "", harga: "", satuan: "ml", satuanIsi: "ml", jenisKemasan: "pcs", kategori: "lainnya", kelompok: "persediaan", asal: "" };
 
 type MetodeBeli = "tunai" | "transfer" | "cadangan" | "hutang" | "pengelola" | "pribadi";
 type BagianBayar = { metode: "tunai" | "transfer"; akunId: string; nominal: string };
@@ -96,6 +96,18 @@ interface NotaDraft {
   akunId: string;
   buktiRef: string;
   bagianBayar?: BagianBayar[];
+}
+
+function barisDariNota(items: NotaItem[]) {
+  const desimal = (n: number) => formatInputDesimal(String(n).replace(".", ","));
+  return items.length ? items.map((it, i) => ({
+    ...BARIS_BARU,
+    nama: it.produkNama, merek: it.produkDraf?.merek ?? "",
+    kategori: it.produkDraf?.kategori ?? "lainnya", kelompok: it.produkDraf?.kelompok ?? "persediaan",
+    jumlah: desimal(it.jumlahKemasan), isi: desimal(it.isiAsli ?? it.isiPerKemasan),
+    harga: formatInputRibuan(String(it.hargaPerKemasan)), satuan: it.satuan,
+    satuanIsi: it.satuanIsi ?? it.satuan, jenisKemasan: it.jenisKemasan, asal: String(i),
+  })) : [{ ...BARIS_BARU }];
 }
 
 export function FormBeliModal({
@@ -388,6 +400,7 @@ export function FormBeliModal({
     }
     setNotaDrafts((prev) => [...prev, { items: notaItems, ongkir: ongkirNum, admin: adminNum, tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(), metode, akunId, buktiRef, bagianBayar: bayarGabungan ? bagianBayar : undefined }]);
     setNotaItems([]);
+    setBarisProduk([{ ...BARIS_BARU }]);
     setOngkirStr("");
     setAdminStr("");
     setProdukId("");
@@ -409,13 +422,15 @@ export function FormBeliModal({
   }
 
   function bukaNotaSementara(i: number) {
-    if (notaItems.length) {
+    if (notaItems.length || barisProduk.some((b) => b.nama.trim())) {
       beriPesan("Nota aktif masih berisi barang", "Selesaikan nota aktif sebelum membuka nota sementara.");
       return;
     }
     const n = notaDrafts[i];
     if (!n) return;
     setNotaItems(n.items);
+    setBarisProduk(barisDariNota(n.items));
+    setShowBanyakProduk(true);
     setNotaTokoId(n.tokoId ?? "");
     setNotaTokoBaruNama(n.tokoBaruNama);
     setOngkirStr(n.ongkir ? formatInputRibuan(String(n.ongkir)) : "");
@@ -428,12 +443,12 @@ export function FormBeliModal({
     setBayarGabungan(!!n.bagianBayar);
     if (n.bagianBayar) setBagianBayar(n.bagianBayar);
     setNotaDrafts((prev) => prev.filter((_, j) => j !== i));
-    setLangkah(2);
+    setLangkah(1);
   }
 
   const previewBiayaPerIsi = useMemo(() => {
-    const jml = Number(jumlahKemasan.replace(",", ".") || "0");
-    const isi = Number(isiPerKemasan.replace(",", ".") || "0");
+    const jml = bacaInputDesimal(jumlahKemasan);
+    const isi = bacaInputDesimal(isiPerKemasan);
     const hrg = Number(hargaKemasan.replace(/\D/g, "") || "0");
     if (!hargaKemasan.trim()) return null;
     if (jml > 0 && isi > 0 && hrg >= 0) {
@@ -498,7 +513,7 @@ export function FormBeliModal({
     }
   }
 
-  async function masukkanBanyakProduk() {
+  async function masukkanBanyakProduk(lanjut = true) {
     setPesanProduk("");
     const baris = barisProduk.filter((b) => b.nama.trim());
     const normal = normalisasiNamaProduk;
@@ -513,8 +528,8 @@ export function FormBeliModal({
     }
     const rincian = baris.map((b) => ({
       ...b, nama: b.nama.trim().replace(/\s+/g, " "),
-      jumlah: Number(b.jumlah.replace(",", ".")),
-      isiAsli: Number(b.isi.replace(",", ".")),
+      jumlah: bacaInputDesimal(b.jumlah),
+      isiAsli: bacaInputDesimal(b.isi),
       harga: Number(b.harga.replace(/\D/g, "")),
     }));
     if (rincian.some((b) => !Number.isFinite(b.jumlah) || b.jumlah <= 0 || !Number.isFinite(b.isiAsli) || b.isiAsli <= 0 || !Number.isSafeInteger(b.harga))) {
@@ -541,17 +556,27 @@ export function FormBeliModal({
         kategori: b.kategori, kelompok_barang: b.kelompok,
       }));
       const ids = new Map([...existing.entries()].map(([k, p]) => [k, p.id]));
+      for (const it of notaItems) if (!ids.has(normal(it.produkNama))) ids.set(normal(it.produkNama), it.produkId);
       for (const p of baru) ids.set(normal(p.nama), p.id);
-      setNotaItems((prev) => [...prev, ...rincian.map((b) => ({
+      const itemBaru = rincian.map((b) => {
+        const asal = b.asal === "" ? undefined : notaItems[Number(b.asal)];
+        return ({
         produkId: ids.get(normal(b.nama))!, produkNama: b.nama, satuan: b.satuan,
         produkDraf: !existing.has(normal(b.nama)) ? { kategori: b.kategori, kelompok: b.kelompok, merek: b.merek.trim() } : undefined,
         jumlahKemasan: b.jumlah, jenisKemasan: b.jenisKemasan,
         isiPerKemasan: konversiIsiKeSatuanStok(b.isiAsli, b.satuanIsi).isi,
         isiAsli: b.isiAsli, satuanIsi: b.satuanIsi, hargaPerKemasan: b.harga,
-        tokoId: notaTokoId || null, tokoBaruNama: notaTokoBaruNama.trim(),
-      }))]);
-      setBarisProduk([{ ...BARIS_BARU }]);
-      setLangkah(2);
+        tokoId: asal?.tokoKhusus ? asal.tokoId : notaTokoId || null,
+        tokoBaruNama: asal?.tokoKhusus ? asal.tokoBaruNama : notaTokoBaruNama.trim(),
+        tokoKhusus: asal?.tokoKhusus,
+      }); });
+      setNotaItems(itemBaru);
+      setBarisProduk((prev) => {
+        let idx = 0;
+        return prev.map((b) => b.nama.trim() ? { ...b, asal: String(idx++) } : b);
+      });
+      if (lanjut) setLangkah(2);
+      return true;
     }
   }
 
@@ -560,8 +585,8 @@ export function FormBeliModal({
       beriPesan("Validasi", "Pilih atau daftarkan produk terlebih dahulu.");
       return;
     }
-    const jml = Number(jumlahKemasan.replace(",", ".") || "0");
-    const isi = Number(isiPerKemasan.replace(",", ".") || "0");
+    const jml = bacaInputDesimal(jumlahKemasan);
+    const isi = bacaInputDesimal(isiPerKemasan);
     const hrg = Number(hargaKemasan.replace(/\D/g, "") || "0");
     if (!Number.isFinite(jml) || jml <= 0) {
       beriPesan("Validasi", "Jumlah kemasan harus lebih dari 0.");
@@ -1051,10 +1076,14 @@ export function FormBeliModal({
             {["Toko", "Produk", "Pembayaran"].map((nama, i) => (
               <TouchableOpacity key={nama} style={[styles.progressItem, langkah === i && styles.progressActive]} onPress={() => {
                 if (saving || perluPemeriksaan) return;
-                if (i === 2 && langkah !== 2 && !notaItems.length) {
-                  if (showBanyakProduk && barisProduk.some((b) => b.nama.trim())) { void masukkanBanyakProduk(); return; }
+                if (i === 2 && langkah !== 2) {
+                  if (showBanyakProduk && (notaItems.length || barisProduk.some((b) => b.nama.trim()))) { void masukkanBanyakProduk(); return; }
+                  if (notaItems.length) { setLangkah(2); return; }
                   if (!showBanyakProduk && produkTerpilih) { tambahKeNota(true); return; }
                   beriPesan("Produk belum masuk", "Isi barang pada nota terlebih dahulu."); return;
+                }
+                if (i === 1 && langkah === 2) {
+                  setBarisProduk(barisDariNota(notaItems)); setShowBanyakProduk(true);
                 }
                 setLangkah(i);
               }}>
@@ -1069,8 +1098,11 @@ export function FormBeliModal({
               {notaDrafts.map((n, i) => <TouchableOpacity key={i} style={styles.outlineBtn} onPress={() => bukaNotaSementara(i)}>
                 <Text style={styles.outlineBtnText}>Periksa nota {i + 1} · {n.items.length} barang · {formatRupiah(hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal + n.admin)}</Text>
               </TouchableOpacity>)}
-              <TouchableOpacity style={styles.primaryBtn} onPress={() => void cekSebelumSimpan()}>
-                <Text style={styles.primaryBtnText}>Lihat konfirmasi semua nota</Text>
+              <TouchableOpacity style={styles.primaryBtn} onPress={() => {
+                if (notaItems.length || barisProduk.some((b) => b.nama.trim())) setLangkah(1);
+                else void cekSebelumSimpan();
+              }}>
+                <Text style={styles.primaryBtnText}>{notaItems.length || barisProduk.some((b) => b.nama.trim()) ? "Lanjutkan nota aktif" : "Lihat konfirmasi semua nota"}</Text>
               </TouchableOpacity>
             </View> : null}
             <Text style={styles.stepTitle}>Dari toko mana?</Text>
@@ -1110,7 +1142,15 @@ export function FormBeliModal({
             {langkah === 1 ? <>
             <TouchableOpacity
               style={[styles.outlineBtn, { marginVertical: 8 }]}
-              onPress={() => { setShowBanyakProduk((v) => !v); setShowProdukBaru(false); }}
+                onPress={async () => {
+                  if (showBanyakProduk) {
+                    if (barisProduk.some((b) => b.nama.trim()) && !(await masukkanBanyakProduk(false))) return;
+                  } else {
+                    setBarisProduk(barisDariNota(notaItems));
+                  }
+                  setShowBanyakProduk(!showBanyakProduk);
+                  setShowProdukBaru(false);
+                }}
             >
               <Text style={styles.outlineBtnText}>{showBanyakProduk ? "Cari produk satu per satu" : "Input banyak produk sekaligus"}</Text>
             </TouchableOpacity>
@@ -1124,8 +1164,8 @@ export function FormBeliModal({
                   const sama = kata ? produkList.find((p) => normalisasiNamaProduk(p.nama) === kata) : undefined;
                   const saran = kata && !sama ? produkList.filter((p) => normalisasiNamaProduk(p.nama).includes(kata)).slice(0, 5) : [];
                   const terakhir = sama ? riwayatTerakhir[sama.id] : undefined;
-                  const jumlahPratinjau = Number(b.jumlah.replace(",", "."));
-                  const isiPratinjau = Number(b.isi.replace(",", "."));
+                  const jumlahPratinjau = bacaInputDesimal(b.jumlah);
+                  const isiPratinjau = bacaInputDesimal(b.isi);
                   const hargaPratinjau = Number(b.harga.replace(/\D/g, ""));
                   const pratinjau = jumlahPratinjau > 0 && isiPratinjau > 0 && b.harga.trim() && Number.isFinite(hargaPratinjau)
                     ? hitungNotaPembelianProporsional([{ jumlahKemasan: jumlahPratinjau, isiPerKemasan: konversiIsiKeSatuanStok(isiPratinjau, b.satuanIsi).isi, hargaPerKemasan: hargaPratinjau }], 0).items[0] : null;
@@ -1152,11 +1192,11 @@ export function FormBeliModal({
                         </Text>
                         <Text style={{ color: "#164E63", fontSize: 13 }}>
                           {terakhir.harga_per_kemasan == null ? "Harga kemasan tidak tercatat" : formatRupiah(terakhir.harga_per_kemasan)}
-                          {" / "}{terakhir.jenis_kemasan ?? "kemasan"} · {terakhir.isi_per_kemasan ?? "?"} {terakhir.satuan_isi ?? ""}
+                          {" / "}{terakhir.jenis_kemasan ?? "kemasan"} · {terakhir.isi_per_kemasan == null ? "?" : formatAngka(terakhir.isi_per_kemasan)} {terakhir.satuan_isi ?? ""}
                         </Text>
                         {terakhir.isi_per_kemasan && satuanDasarIsi(terakhir.satuan_isi) === b.satuan && terakhir.harga_per_kemasan != null ? (
                           <TouchableOpacity style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => prev.map((r, j) => j === i ? {
-                            ...r, isi: String(terakhir.isi_per_kemasan), satuanIsi: terakhir.satuan_isi ?? r.satuanIsi, harga: formatInputRibuan(String(terakhir.harga_per_kemasan)),
+                            ...r, isi: formatInputDesimal(String(terakhir.isi_per_kemasan).replace(".", ",")), satuanIsi: terakhir.satuan_isi ?? r.satuanIsi, harga: formatInputRibuan(String(terakhir.harga_per_kemasan)),
                             jenisKemasan: terakhir.jenis_kemasan ?? r.jenisKemasan,
                           } : r))}>
                             <Text style={styles.outlineBtnText}>Pakai isi dan harga terakhir</Text>
@@ -1199,16 +1239,16 @@ export function FormBeliModal({
                       <View style={styles.fieldRow}>
                       <View style={styles.fieldColumn}>
                       <Text style={styles.smallLabel}>Jumlah {b.jenisKemasan}</Text>
-                      <TextInput style={styles.input} placeholder="Mis. 2" keyboardType="numeric" value={b.jumlah} onChangeText={(v) => ubah("jumlah", v)} />
+                      <TextInput style={styles.input} placeholder="Mis. 2" keyboardType="decimal-pad" value={b.jumlah} onChangeText={(v) => ubah("jumlah", formatInputDesimal(v))} />
                       </View>
                       <View style={styles.fieldColumn}>
                       <Text style={styles.smallLabel}>Isi per kemasan</Text>
-                      <TextInput style={styles.input} placeholder={`Isi per kemasan (${b.satuanIsi})`} keyboardType="numeric" value={b.isi} onChangeText={(v) => ubah("isi", v)} />
+                      <TextInput style={styles.input} placeholder={`Isi per kemasan (${b.satuanIsi})`} keyboardType="decimal-pad" value={b.isi} onChangeText={(v) => ubah("isi", formatInputDesimal(v))} />
                       </View>
                       </View>
                       <Text style={styles.fieldLabel}>Harga per kemasan (Rp)</Text>
                       <TextInput style={styles.input} placeholder="Harga per kemasan (Rp)" keyboardType="numeric" value={b.harga} onChangeText={(v) => ubah("harga", formatInputRibuan(v))} />
-                      {pratinjau ? <Text style={styles.existingBadge}>Subtotal {formatRupiah(pratinjau.subtotal)} · Stok masuk {pratinjau.totalIsi} {b.satuan}</Text> : null}
+                      {pratinjau ? <Text style={styles.existingBadge}>Subtotal {formatRupiah(pratinjau.subtotal)} · Stok masuk {formatAngka(pratinjau.totalIsi)} {b.satuan}</Text> : null}
                       {barisProduk.length > 1 ? <TouchableOpacity onPress={() => setBarisProduk((prev) => prev.filter((_, j) => j !== i))}><Text style={{ color: "#B91C1C", fontWeight: "700" }}>Hapus baris</Text></TouchableOpacity> : null}
                     </View>
                   );
@@ -1216,7 +1256,7 @@ export function FormBeliModal({
                 <TouchableOpacity style={styles.outlineBtn} onPress={() => setBarisProduk((prev) => [...prev, { ...BARIS_BARU }])}>
                   <Text style={styles.outlineBtnText}>+ Tambah baris produk</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.primaryBtn} disabled={saving} onPress={masukkanBanyakProduk}>
+                <TouchableOpacity style={styles.primaryBtn} disabled={saving} onPress={() => void masukkanBanyakProduk()}>
                   <Text style={styles.primaryBtnText}>{saving ? "Menyiapkan..." : "Lanjut ke pembayaran"}</Text>
                 </TouchableOpacity>
                 {pesanProduk ? <Text style={{ color: "#B91C1C", fontWeight: "700", marginTop: 8 }}>{pesanProduk}</Text> : null}
@@ -1437,14 +1477,14 @@ export function FormBeliModal({
                 <TextInput
                   style={styles.input}
                   value={jumlahKemasan}
-                  onChangeText={setJumlahKemasan}
+                  onChangeText={(t) => setJumlahKemasan(formatInputDesimal(t))}
                   placeholder={`Jumlah ${jenisKemasan} (mis. 2)`}
                   keyboardType="numeric"
                 />
                 <TextInput
                   style={[styles.input, { marginTop: 6 }]}
                   value={isiPerKemasan}
-                  onChangeText={setIsiPerKemasan}
+                  onChangeText={(t) => setIsiPerKemasan(formatInputDesimal(t))}
                   placeholder={`Isi per kemasan dalam ${produkTerpilih.satuan_default} (mis. 500)`}
                   keyboardType="numeric"
                 />
@@ -1585,7 +1625,7 @@ export function FormBeliModal({
                   return (
                     <View key={`${it.produkId}-${idx}`} style={styles.notaRow}>
                       <Text style={{ flex: 1, fontSize: 13 }}>
-                        {it.produkNama}: {it.jumlahKemasan} {it.jenisKemasan} × {it.isiPerKemasan} {it.satuan}
+                        {it.produkNama}: {formatAngka(it.jumlahKemasan)} {it.jenisKemasan} × {formatAngka(it.isiAsli ?? it.isiPerKemasan)} {it.satuanIsi ?? it.satuan}
                         {(() => {
                           const tn = it.tokoId
                             ? tokoList.find((t) => t.id === it.tokoId)?.nama
@@ -1619,6 +1659,11 @@ export function FormBeliModal({
               <Text style={styles.stepTitle}>Biaya & pembayaran nota {notaDrafts.length + 1}</Text>
               <Text style={styles.totalText}>{notaItems.length} produk · {formatRupiah(hasilNota.grandTotal)}</Text>
               <Text style={styles.hintText}>Toko: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Tanpa toko"}</Text>
+              <TouchableOpacity style={styles.outlineBtn} onPress={() => {
+                setBarisProduk(barisDariNota(notaItems)); setShowBanyakProduk(true); setLangkah(1);
+              }}>
+                <Text style={styles.outlineBtnText}>Edit barang dan jumlah</Text>
+              </TouchableOpacity>
             </View>
             <View style={styles.productCard}>
               <Text style={styles.productTitle}>Biaya nota {notaDrafts.length + 1}</Text>
@@ -1803,7 +1848,12 @@ export function FormBeliModal({
           </ScrollView>
 
           <View style={styles.footerRow}>
-            <TouchableOpacity style={[styles.footerBtn, styles.cancelBtn]} onPress={() => langkah > 0 ? setLangkah(langkah - 1) : onClose()}>
+            <TouchableOpacity style={[styles.footerBtn, styles.cancelBtn]} onPress={() => {
+              if (langkah === 2) {
+                setBarisProduk(barisDariNota(notaItems)); setShowBanyakProduk(true);
+              }
+              if (langkah > 0) setLangkah(langkah - 1); else onClose();
+            }}>
               <Text style={styles.cancelText}>{langkah > 0 ? "Kembali" : "Batal"}</Text>
             </TouchableOpacity>
             <TouchableOpacity
@@ -1813,7 +1863,7 @@ export function FormBeliModal({
                   tampilkanError("Toko wajib diisi", "Pilih toko terdaftar atau tambahkan nama penjual online/offline.");
                   return;
                 }
-                if (langkah === 1 && showBanyakProduk && barisProduk.some((b) => b.nama.trim())) {
+                if (langkah === 1 && showBanyakProduk && (notaItems.length || barisProduk.some((b) => b.nama.trim()))) {
                   void masukkanBanyakProduk();
                   return;
                 }
@@ -1851,7 +1901,7 @@ export function FormBeliModal({
                     {hasil.items.map((h, idx) => {
                       const it = n.items[idx];
                       return <Text key={`${notaIdx}-${it.produkId}-${idx}`} style={styles.confirmItem}>
-                        • {it.produkNama}: {it.jumlahKemasan} {it.jenisKemasan} × {it.isiPerKemasan} {it.satuan} = {formatRupiah(h.total)} · {formatRupiah(h.biayaPerIsi)}/{it.satuan}
+                        • {it.produkNama}: {formatAngka(it.jumlahKemasan)} {it.jenisKemasan} × {formatAngka(it.isiAsli ?? it.isiPerKemasan)} {it.satuanIsi ?? it.satuan} = {formatRupiah(h.total)} · {formatRupiah(h.biayaPerIsi)}/{it.satuan}
                       </Text>;
                     })}
                     <Text style={[styles.confirmItem, { fontWeight: "700" }]}>
@@ -1870,7 +1920,12 @@ export function FormBeliModal({
             <View style={styles.footerRow}>
               <TouchableOpacity
                 style={[styles.footerBtn, styles.cancelBtn]}
-                onPress={() => setShowConfirm(false)}
+                onPress={() => {
+                  setShowConfirm(false);
+                  if (notaItems.length) {
+                    setBarisProduk(barisDariNota(notaItems)); setShowBanyakProduk(true); setLangkah(1);
+                  } else setLangkah(0);
+                }}
               >
                 <Text style={styles.cancelText}>Periksa Ulang</Text>
               </TouchableOpacity>
