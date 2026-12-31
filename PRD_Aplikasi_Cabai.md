@@ -142,7 +142,17 @@ Prinsip UI:
 
 ### 4.5 Pembelian dan stok (Prop 6, MoU 11 ayat 2)
 
-- Pembelian: tanggal, supplier, produk, jumlah, satuan, harga satuan, ongkir, total, sumber dana.
+- Pembelian: tanggal, toko, produk, rincian kemasan, jumlah, satuan stok, harga, ongkir, total, sumber dana.
+- Produk dicari dari master. Jika nama yang diketik tidak ditemukan, sistem menawarkan pendaftaran produk baru dan setelah disimpan langsung memasukkannya ke item nota.
+- Satu nota boleh berisi banyak produk. Toko dipilih pada setiap item produk, sehingga produk dalam satu nota boleh berasal dari toko berbeda.
+- Toko lama dipilih dari master atau pengguna dapat menambah toko baru tanpa keluar dari form pembelian.
+- Satuan stok distandarkan menjadi `gram`, `ml`, atau `pcs`; ukuran pembelian tetap menyimpan jumlah kemasan dan isi per kemasan.
+- Sistem menampilkan saran harga, ukuran kemasan, dan toko terakhir, tetapi pengguna tetap dapat mengubahnya.
+- Riwayat pembelian dapat dicari berdasarkan nama produk, toko, tanggal, kemasan, harga per gram/ml, dan sumber dana.
+- `sumber_dana` mendukung `kas`, `aset`, `cadangan`, `hutang`, `pengelola`, dan `pribadi`.
+- Pembelian dari `pengelola` atau `pribadi` tetap disimpan di riwayat barang, tetapi tidak masuk rekap biaya investor.
+- Barang diklasifikasikan sebagai kelompok `persediaan`, `aset`, `jasa`, atau `lainnya`.
+- Kategori barang meliputi bibit/benih, pupuk, ZPT, pestisida, insektisida, fungisida, herbisida, bakterisida, nematisida, perekat/perata, media tanam, pembenah tanah, mulsa/terpal, irigasi/kocor, alat pertanian, wadah/kemasan, suku cadang, bahan bakar, dan lainnya.
 - Stok bertambah dari pembelian dan berkurang dari pengaplikasian dan pemakaian.
 - Stok bisa bernilai negatif? Tidak. Pemakaian yang melebihi stok ditolak dengan peringatan.
 
@@ -372,10 +382,14 @@ Tipe uang: integer dalam rupiah (tanpa desimal). Persen: integer dalam basis 10.
 ### 7.2 Operasional
 
 **pembelian**
-- tanggal, supplier, produk_id, jumlah, satuan, harga_satuan, ongkir, total (dihitung), sumber_dana (`kas`, `aset`, `cadangan`), bukti_ref
+- tanggal, toko_id, supplier_legacy, produk_id, jumlah_kemasan, isi_per_kemasan, satuan_isi, total_isi, jumlah, satuan, harga_per_kemasan, harga_per_satuan_dasar, harga_satuan_legacy, ongkir, total (dihitung), sumber_dana (`kas`, `aset`, `cadangan`, `hutang`, `pengelola`, `pribadi`), bukti_ref
 
-**produk** (daftar sederhana, bukan katalog lengkap)
-- nama, satuan_default, jenis (`pupuk`, `kocor`, `semprot`, `lain`)
+**produk** (master operasional, bukan katalog lengkap)
+- nama, kategori, kelompok_barang (`persediaan`, `aset`, `jasa`, `lainnya`), satuan_stok (`gram`, `ml`, `pcs`), satuan_default, jenis pemakaian (`pupuk`, `kocor`, `semprot`, `lain`), unsur_hara, bahan_aktif, stok_min
+
+**toko**
+- nama, keterangan, deleted_at
+- Satu produk tidak terikat permanen ke satu toko. Hubungan produk-toko dicatat pada setiap transaksi pembelian untuk menjaga riwayat harga.
 
 **stok**
 - produk_id, saldo (dihitung dari pembelian dan pemakaian). Tidak disimpan sebagai angka tetap, dihitung dari transaksi.
