@@ -266,6 +266,7 @@ export function FormBeliModal({
     setShowTokoPengecualian(false);
     setMetode("tunai");
     setAkunId("");
+    setBuktiRef("");
     Alert.alert("Nota disimpan sementara", `Nota ${notaDrafts.length + 1} siap diisi.`);
   }
 
@@ -412,8 +413,8 @@ export function FormBeliModal({
     try {
       const caption = [
         "📄 Foto Nota Pembelian",
-        `📦 ${notaItems.length} item`,
-        `💰 Total: ${formatRupiah(totalSemuaNota)}`,
+        `📦 ${notaItems.length} item pada nota ini`,
+        `💰 Total nota ini: ${formatRupiah(hasilNota.grandTotal)}`,
         `🏪 Toko: ${[...new Set(notaItems.map((it) => {
           if (it.tokoId) return tokoList.find((t) => t.id === it.tokoId)?.nama ?? "-";
           return it.tokoBaruNama.trim() || "Umum";
@@ -1139,7 +1140,7 @@ export function FormBeliModal({
                 disabled={sendingFoto}
               >
                 <Text style={styles.outlineBtnText}>
-                  {sendingFoto ? "Mengirim foto..." : buktiRef ? "Ganti Foto Nota" : "Ambil Foto Nota"}
+                  {sendingFoto ? "Mengirim foto..." : buktiRef ? "Ganti Foto Nota Ini" : "Ambil Foto Nota Ini"}
                 </Text>
               </TouchableOpacity>
               {buktiRef ? (
@@ -1150,7 +1151,7 @@ export function FormBeliModal({
             </View>
             <Text style={[styles.hintText, { marginTop: 4 }]}>
               {buktiRef
-                ? `Foto tersimpan di Telegram (ID: ${buktiRef})`
+                ? `Foto nota ini tersimpan di Telegram (ID: ${buktiRef})`
                 : "Foto langsung dikirim ke grup Bukti Lapangan Telegram."}
             </Text>
             <TextInput
