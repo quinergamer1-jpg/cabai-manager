@@ -14,6 +14,7 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Produk dicari dengan satu kolom. Jika ditemukan, sistem menampilkan produk lama, satuan stok, harga terakhir, toko terakhir, dan ukuran kemasan terakhir.
 - Jika tidak ditemukan, sistem menawarkan `Tambah sebagai produk baru`. Setelah disimpan, produk langsung masuk sebagai baris nota.
 - Setiap baris produk berisi jumlah kemasan, isi per kemasan, satuan isi, dan harga per kemasan. Satuan stok disimpan sebagai gram, ml, atau pcs.
+- Satuan kemasan pembelian (pcs, box, botol, bungkus, sak, jeriken, rol, atau pak) dipilih per baris dan disimpan di `jenis_kemasan`. Contohnya 2 box berisi 500 ml per box menghasilkan 1.000 ml stok. Data lama yang belum memiliki jenis kemasan tetap kosong.
 - Pengguna dapat menambahkan banyak produk ke nota dan menekan `Tambah Nota Berikutnya` untuk nota lain tanpa menutup form.
 - Sebelum simpan, sistem menampilkan ringkasan jumlah nota, produk, ongkir, total, dan pemisahan sumber dana.
 - Daftar pembelian: kartu per entri, filter per bulan.
