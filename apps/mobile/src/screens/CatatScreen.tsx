@@ -169,6 +169,7 @@ export default function CatatScreen({
       satuan_isi: string | null;
       harga_per_kemasan: number | null;
       harga_per_satuan_dasar: number | null;
+      ongkir: number;
       total: number;
       nomor_nota: number | null;
       supplier: string | null;
@@ -182,6 +183,7 @@ export default function CatatScreen({
   >([]);
   const [riwayatCari, setRiwayatCari] = useState("");
   const [riwayatTokoId, setRiwayatTokoId] = useState<string>("");
+  const [riwayatSumberDana, setRiwayatSumberDana] = useState<string>("");
   const [riwayatLoading, setRiwayatLoading] = useState(false);
   const [prodRiwayat, setProdRiwayat] = useState<
     Array<{ tanggal: string; tokoNama: string; jumlah: number; satuan: string; harga_satuan: number }>
@@ -1723,12 +1725,13 @@ export default function CatatScreen({
     setMode("riwayat_beli");
     setRiwayatCari("");
     setRiwayatTokoId("");
+    setRiwayatSumberDana("");
     if (!siklusId) return;
     setRiwayatLoading(true);
     try {
       const { data, error } = await supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, total, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, kelompok_id, sumber_dana, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
+        .select("id, tanggal, jumlah, satuan, harga_satuan, total, ongkir, jumlah_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, harga_per_satuan_dasar, nomor_nota, supplier, toko_id, kelompok_id, sumber_dana, void_untuk_kelompok_id, produk:produk_id(nama), toko:toko_id(nama)")
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: false })
         .limit(300);
@@ -1745,6 +1748,7 @@ export default function CatatScreen({
           satuan_isi: r.satuan_isi == null ? null : String(r.satuan_isi),
           harga_per_kemasan: r.harga_per_kemasan == null ? null : Number(r.harga_per_kemasan),
           harga_per_satuan_dasar: r.harga_per_satuan_dasar == null ? null : Number(r.harga_per_satuan_dasar),
+          ongkir: Number(r.ongkir ?? 0),
           total: Number(r.total),
           nomor_nota: (r.nomor_nota as number | null) ?? null,
           supplier: (r.supplier as string | null) ?? null,
@@ -3002,6 +3006,19 @@ export default function CatatScreen({
               <TouchableOpacity style={styles.chip} onPress={() => setMode("kelola_toko")}>
                 <Text style={styles.chipText}>+ Toko baru</Text>
               </TouchableOpacity>
+            </View>
+            <View style={styles.chipRow}>
+              {(["", "kas", "cadangan", "hutang", "pengelola", "pribadi"] as const).map((sumber) => (
+                <TouchableOpacity
+                  key={sumber || "semua-sumber"}
+                  style={[styles.chip, riwayatSumberDana === sumber && styles.chipActive]}
+                  onPress={() => setRiwayatSumberDana(sumber)}
+                >
+                  <Text style={[styles.chipText, riwayatSumberDana === sumber && styles.chipTextActive]}>
+                    {sumber ? (sumber === "kas" ? "Kas/Investor" : sumber === "hutang" ? "Hutang" : sumber === "pengelola" ? "Pengelola" : sumber === "pribadi" ? "Pribadi" : "Cadangan") : "Semua Dana"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
             </View>
             <Text style={styles.label}>Nama toko lama / catatan (opsional)</Text>
             <TextInput
@@ -4473,6 +4490,7 @@ export default function CatatScreen({
                   const q = riwayatCari.trim().toLowerCase();
                   const lolosFilter = (r: (typeof riwayatBeli)[number]) => {
                     if (riwayatTokoId && r.toko_id !== riwayatTokoId) return false;
+                    if (riwayatSumberDana && r.sumber_dana !== riwayatSumberDana) return false;
                     if (!q) return true;
                     const tokoNama = r.toko?.nama ?? r.supplier ?? "";
                     return (
@@ -4546,8 +4564,9 @@ export default function CatatScreen({
                       </Text>
                       {g.rows.map((r) => (
                         <Text key={r.id} style={[styles.muted, { marginTop: 2 }]}>
-                          • {r.produk?.nama ?? "Produk"} — {r.toko?.nama ?? r.supplier ?? "Umum"} ·{" "}
+                        • {r.produk?.nama ?? "Produk"} — {r.toko?.nama ?? r.supplier ?? "Umum"} ·{" "}
                           {r.jumlah_kemasan != null ? `${Number(r.jumlah_kemasan)} kemasan × ${Number(r.isi_per_kemasan)} ${r.satuan_isi}` : `${Number(r.jumlah)} ${r.satuan}`} · {formatRupiah(Number(r.harga_per_kemasan ?? r.harga_satuan))}/kemasan · dasar {formatRupiah(Number(r.harga_per_satuan_dasar ?? r.harga_satuan))}/{r.satuan} · total {formatRupiah(Number(r.total))}
+                          {Number(r.ongkir) > 0 ? ` · ongkir ${formatRupiah(Number(r.ongkir))}` : ""} · dana {r.sumber_dana ?? "kas"}
                         </Text>
                       ))}
                     </View>
