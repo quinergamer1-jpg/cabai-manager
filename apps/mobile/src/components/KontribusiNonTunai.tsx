@@ -15,6 +15,7 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
   const [nilai,setNilai]=useState("");
   const [bukti,setBukti]=useState("");
   const [tanggal,setTanggal]=useState(todayIso());
+  const [editingId,setEditingId]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
   const muat=useCallback(async()=>{
     const [{data,error},{data:inv,error:invError}]=await Promise.all([
@@ -33,12 +34,24 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
     if(!uraian.trim()||!Number.isSafeInteger(n)||n<=0){Alert.alert("Periksa data","Uraian dan nilai positif wajib diisi.");return;}
     setBusy(true);
     try{
-      const {error}=await supabase.rpc("catat_kontribusi_non_tunai_berpihak",{p_siklus:siklusId,p_tanggal:tanggal,
-        p_kategori:kategori,p_uraian:uraian.trim(),p_nilai:n,p_bukti:bukti.trim()||null,p_pengguna:await getPenggunaId(),p_referensi:null,p_investor:pemilikId});
+      const {error}=editingId
+        ? await supabase.rpc("koreksi_kontribusi_non_tunai_berpihak",{p_siklus:siklusId,p_asal:editingId,p_tanggal:tanggal,
+          p_kategori:kategori,p_uraian:uraian.trim(),p_nilai:n,p_bukti:bukti.trim()||null,p_pengguna:await getPenggunaId(),p_investor:pemilikId})
+        : await supabase.rpc("catat_kontribusi_non_tunai_berpihak",{p_siklus:siklusId,p_tanggal:tanggal,
+          p_kategori:kategori,p_uraian:uraian.trim(),p_nilai:n,p_bukti:bukti.trim()||null,p_pengguna:await getPenggunaId(),p_referensi:null,p_investor:pemilikId});
       if(error) throw error;
+      setEditingId(null);setPemilikId(null);setKategori("olah_lahan");setTanggal(todayIso());
       setUraian("");setNilai("");setBukti("");await muat();onChanged?.();
-    }catch(e){Alert.alert("Gagal",getErrMsg(e,"Kontribusi belum tersimpan."));}
+    }catch(e){Alert.alert("Gagal",getErrMsg(e,editingId?"Koreksi kontribusi belum tersimpan.":"Kontribusi belum tersimpan."));}
     finally{setBusy(false);}
+  }
+  function mulaiKoreksi(r:Baris){
+    setEditingId(r.id);setPemilikId(r.investor_id);setKategori(r.kategori);setUraian(r.uraian);
+    setNilai(formatInputRibuan(String(r.nilai)));setBukti(r.bukti_ref??"");setTanggal(r.tanggal);
+  }
+  function batalKoreksi(){
+    setEditingId(null);setPemilikId(null);setKategori("olah_lahan");setUraian("");setNilai("");
+    setBukti("");setTanggal(todayIso());
   }
   async function balikkan(r:Baris){
     Alert.alert("Koreksi kontribusi",`Buat entri pembalik untuk ${r.uraian} sebesar ${formatRupiah(Number(r.nilai))}? Riwayat asal tetap disimpan.`,[
@@ -65,10 +78,13 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
       <Text style={{fontWeight:"600"}}>{r.uraian} · {formatRupiah(Number(r.nilai))}</Text>
       <Text style={{color:"#555",fontSize:12}}>Pemilik kontribusi: {namaPemilik(r.investor_id)}</Text>
       <Text style={{color:"#666",fontSize:12}}>{r.tanggal} · {r.kategori}{r.bukti_ref?` · Bukti ${r.bukti_ref}`:""}</Text>
-      {r.jenis==="kontribusi"&&!sudahDibalik.has(r.id)&&<TouchableOpacity disabled={busy} onPress={()=>void balikkan(r)}><Text style={{color:"#B71C1C",fontWeight:"600"}}>Buat koreksi pembalik</Text></TouchableOpacity>}
+      {r.jenis==="kontribusi"&&!sudahDibalik.has(r.id)&&<View style={{flexDirection:"row",flexWrap:"wrap",gap:14}}>
+        <TouchableOpacity disabled={busy} onPress={()=>mulaiKoreksi(r)}><Text style={{color:"#1565C0",fontWeight:"600"}}>Koreksi rincian</Text></TouchableOpacity>
+        <TouchableOpacity disabled={busy} onPress={()=>void balikkan(r)}><Text style={{color:"#B71C1C",fontWeight:"600"}}>Buat koreksi pembalik</Text></TouchableOpacity>
+      </View>}
     </View>)}
     {jumlah!==totalAset?<Text style={{color:"#A33",fontSize:12}}>Selisih dari nilai modal non-tunai siklus {formatRupiah(totalAset-jumlah)}. Periksa data lama sebelum rekap.</Text>:null}
-    <Text>Catat aset atas nama pihak yang menyumbangkan. Nilainya masuk ke porsi 40% pihak tersebut.</Text>
+    <Text>{editingId?"Koreksi membuat pembalik dan baris pengganti; riwayat lama tetap tersimpan.":"Catat aset atas nama pihak yang menyumbangkan. Nilainya masuk ke porsi 40% pihak tersebut."}</Text>
     <Text style={{fontWeight:"600",color:"#444"}}>Pemilik kontribusi</Text>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>
       <TouchableOpacity onPress={()=>setPemilikId(null)} style={{padding:8,borderWidth:1,borderColor:pemilikId===null?"#1B5E20":"#AAA",borderRadius:8,backgroundColor:pemilikId===null?"#C8E6C9":"white"}}><Text>Pengelola</Text></TouchableOpacity>
@@ -81,8 +97,9 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
     <TextInput value={tanggal} onChangeText={setTanggal} placeholder="Tanggal YYYY-MM-DD" style={styles.input}/>
     <TextInput value={bukti} onChangeText={setBukti} placeholder="ID bukti Telegram (opsional)" style={styles.input}/>
     <TouchableOpacity disabled={busy} onPress={()=>void simpan()} style={{padding:11,backgroundColor:"#1B5E20",borderRadius:8,alignItems:"center"}}>
-      <Text style={{color:"white",fontWeight:"700"}}>{busy?"Menyimpan…":"+ Tambah rincian kontribusi"}</Text>
+      <Text style={{color:"white",fontWeight:"700"}}>{busy?"Menyimpan…":editingId?"Simpan koreksi rincian":"+ Tambah rincian kontribusi"}</Text>
     </TouchableOpacity>
+    {editingId?<TouchableOpacity disabled={busy} onPress={batalKoreksi} style={{padding:9,alignItems:"center"}}><Text style={{color:"#555",fontWeight:"600"}}>Batal koreksi</Text></TouchableOpacity>:null}
   </View>;
 }
 const styles={input:{borderWidth:1,borderColor:"#AAA",backgroundColor:"white",borderRadius:8,padding:9} as const};

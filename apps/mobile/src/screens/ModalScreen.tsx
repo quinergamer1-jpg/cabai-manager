@@ -659,7 +659,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.label}>Kontribusi modal non-tunai pengelola</Text>
+        <Text style={styles.label}>Total kontribusi modal non-tunai</Text>
         <Text style={styles.value}>{formatRupiah(siklus.aset_nilai)}</Text>
         <Text style={styles.muted}>Nilai olah lahan, mulsa, ajir atau aset lain yang disepakati sebagai modal. Masuk porsi pemilik modal. Jangan dicatat dua kali sebagai pengeluaran tunai.</Text>
         <KontribusiNonTunai siklusId={siklus.id} totalAset={Number(siklus.aset_nilai)} onChanged={() => void muatData()} />
