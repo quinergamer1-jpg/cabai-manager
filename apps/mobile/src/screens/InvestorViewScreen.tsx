@@ -14,6 +14,10 @@ import {
   hitungPangsaKategori,
   hitungRingkasanPanen,
   hitungTargetPanenKg,
+  RENCANA_KERJA_SIKLUS,
+  TUJUAN_BUDIDAYA,
+  CATATAN_RENCANA,
+  varianUntukLahanBaru,
   type ItemPangsa,
 } from "@cabai/core";
 import { formatHst, formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
@@ -21,6 +25,7 @@ import { hitungHst } from "../lib/utils";
 
 interface InvestorData {
   investor: { nama: string; status: string };
+  lahan_baru?: boolean | null;
   ketentuan_mou?: string[];
   siklus: {
     nama: string;
@@ -126,6 +131,17 @@ interface InvestorData {
       produk: string;
       total: number;
       sumber_dana: string;
+    }[];
+    stok_per_produk?: {
+      produk: string;
+      satuan: string;
+      jumlah_masuk: number;
+      jumlah_terpakai: number;
+      jumlah_sisa: number;
+      estimasi_nilai_sisa: number;
+      nilai_sisa_pasti: boolean;
+      toko_sumber: string[];
+      sumber_dana: string[];
     }[];
     pekerja: {
       nama: string;
@@ -570,6 +586,37 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           </>
         ) : null}
       </View>
+
+      <Bagian
+        judul="🗂 Rencana Kerja & Tujuan Budidaya"
+        ringkasan="5 tahap siklus"
+        defaultOpen
+      >
+        <Text style={[styles.muted, { marginBottom: 8 }]}>{TUJUAN_BUDIDAYA}</Text>
+        {RENCANA_KERJA_SIKLUS.map((t) => (
+          <View key={t.judul} style={{ marginBottom: 8 }}>
+            <Text style={[styles.label, { color: "#1B5E20", fontWeight: "700" }]}>{t.judul}</Text>
+            <Text style={[styles.muted, { fontSize: 12 }]}>{t.deskripsi}</Text>
+            {varianUntukLahanBaru(t.varian, data.lahan_baru).map((v) => (
+              <View key={v.label} style={{ marginTop: 4 }}>
+                <Text style={[styles.muted, { fontSize: 12, fontWeight: "700" }]}>
+                  {v.label}:
+                </Text>
+                {v.kegiatan.map((k, i) => (
+                  <Text key={i} style={[styles.muted, { fontSize: 12 }]}>• {k}</Text>
+                ))}
+              </View>
+            ))}
+            {(t.kegiatan ?? []).map((k, i) => (
+              <Text key={i} style={[styles.muted, { fontSize: 12 }]}>• {k}</Text>
+            ))}
+            {t.catatan ? (
+              <Text style={[styles.muted, { fontSize: 11, fontStyle: "italic" }]}>{t.catatan}</Text>
+            ) : null}
+          </View>
+        ))}
+        <Text style={[styles.muted, { fontSize: 11, marginTop: 4 }]}>{CATATAN_RENCANA}</Text>
+      </Bagian>
 
       {data.penutupan ? (
         <Bagian
@@ -1112,6 +1159,23 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                   <Text style={styles.muted}>
                     {formatRupiah(b.total)} · {LABEL_SUMBER[b.sumber_dana] ?? b.sumber_dana}
                   </Text>
+                </View>
+              ))}
+            </Bagian>
+          ) : null}
+
+          {(data.transparansi.stok_per_produk ?? []).length > 0 ? (
+            <Bagian
+              judul="📦 Sisa stok siklus ini"
+              ringkasan={`${(data.transparansi.stok_per_produk ?? []).length} produk`}
+            >
+              {(data.transparansi.stok_per_produk ?? []).map((s, i) => (
+                <View key={`${s.produk}-${i}`} style={styles.rowItem}>
+                  <Text style={[styles.label, { color: "#1B5E20" }]}>{s.produk}</Text>
+                  <Text style={styles.muted}>Masuk {s.jumlah_masuk} · dipakai {s.jumlah_terpakai} · sisa <Text style={{ fontWeight: "700" }}>{s.jumlah_sisa} {s.satuan}</Text></Text>
+                  <Text style={styles.muted}>Riwayat toko: {s.toko_sumber.join(", ") || "-"}</Text>
+                  <Text style={styles.muted}>Sumber dana: {s.sumber_dana.map((x) => LABEL_SUMBER[x] ?? x).join(", ") || "-"}</Text>
+                  <Text style={styles.muted}>{s.nilai_sisa_pasti ? `Estimasi nilai sisa ${formatRupiah(s.estimasi_nilai_sisa)}` : "Nilai sisa perlu direkonsiliasi karena ada pembalik atau stok tidak seimbang."}</Text>
                 </View>
               ))}
             </Bagian>

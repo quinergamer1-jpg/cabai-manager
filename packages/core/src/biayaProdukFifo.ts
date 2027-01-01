@@ -12,6 +12,52 @@ export interface AppRow {
   created_at?: string;
 }
 
+export interface StokProdukRow {
+  produk_id: string;
+  masuk: number;
+  terpakai: number;
+  sisa: number;
+  biayaPembelian: number;
+  estimasiNilaiSisa: number;
+  nilaiSisaPasti: boolean;
+}
+
+/** Ringkasan stok untuk satu siklus; pemanggil wajib memberi baris dari siklus yang sama. */
+export function ringkasStokProdukSiklus(beli: BeliRow[], app: AppRow[]): StokProdukRow[] {
+  const masuk = new Map<string, number>();
+  const biaya = new Map<string, number>();
+  const produkPembalik = new Set<string>();
+  for (const b of beli) {
+    if (!b.produk_id) continue;
+    const jumlah = Number(b.jumlah ?? 0);
+    masuk.set(b.produk_id, (masuk.get(b.produk_id) ?? 0) + jumlah);
+    biaya.set(b.produk_id, (biaya.get(b.produk_id) ?? 0) + Number(b.total ?? 0));
+    if (jumlah < 0) produkPembalik.add(b.produk_id);
+  }
+  const keluar = new Map<string, number>();
+  for (const a of app) if (a.produk_id) {
+    keluar.set(a.produk_id, (keluar.get(a.produk_id) ?? 0) + Number(a.jumlah_habis ?? 0));
+  }
+  const nilaiTerpakai = new Map(hitungBiayaProdukFifo(beli, app).perProduk.map((x) => [x.produk_id, x.nilaiTerpakai]));
+  return [...new Set([...masuk.keys(), ...keluar.keys()])].sort().map((produk_id) => {
+    const qtyMasuk = Number((masuk.get(produk_id) ?? 0).toFixed(3));
+    const qtyPakai = Number((keluar.get(produk_id) ?? 0).toFixed(3));
+    const biayaPembelian = Math.round(biaya.get(produk_id) ?? 0);
+    const biayaPakai = nilaiTerpakai.get(produk_id) ?? 0;
+    const sisa = Number((qtyMasuk - qtyPakai).toFixed(3));
+    const nilaiSisaPasti = !produkPembalik.has(produk_id) && sisa >= 0;
+    return {
+      produk_id,
+      masuk: qtyMasuk,
+      terpakai: qtyPakai,
+      sisa: Math.max(0, sisa),
+      biayaPembelian,
+      estimasiNilaiSisa: nilaiSisaPasti ? Math.max(0, biayaPembelian - biayaPakai) : 0,
+      nilaiSisaPasti,
+    };
+  });
+}
+
 /** Inti perhitungan FIFO — dipisah agar bisa dipakai ulang & dites. */
 export function hitungBiayaProdukFifo(
   beli: BeliRow[],

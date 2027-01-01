@@ -3,6 +3,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { hitungPorsiPihak } from "../../../packages/core/src/modal.ts";
+import { ringkasStokProdukSiklus } from "../../../packages/core/src/biayaProdukFifo.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -280,7 +281,7 @@ Deno.serve(async (req) => {
       safe(
         supabase
           .from("pembelian")
-          .select("total, tanggal, sumber_dana, produk_id, jumlah, produk:produk_id(jenis)")
+          .select("total, tanggal, sumber_dana, produk_id, jumlah, satuan, supplier, produk:produk_id(nama, jenis)")
           .eq("siklus_id", inv.siklus_id),
       ),
       safe(
@@ -456,6 +457,37 @@ Deno.serve(async (req) => {
       total: Number(p.total),
       sumber_dana: p.sumber_dana,
     }));
+    const stokRingkas = ringkasStokProdukSiklus(
+      (pbAllRows as any[]).map((b) => ({ produk_id: b.produk_id, tanggal: b.tanggal, jumlah: Number(b.jumlah), total: Number(b.total) })),
+      (aplSemuaRows as any[]).map((a) => ({ produk_id: a.produk_id, tanggal: a.tanggal, jumlah_habis: Number(a.jumlah_habis), created_at: a.created_at })),
+    );
+    const stokSumber = new Map<string, { produk: string; satuan: string; toko: Set<string>; sumberDana: Set<string> }>();
+    for (const b of pbAllRows as any[]) {
+      if (!b.produk_id) continue;
+      const s = stokSumber.get(b.produk_id) ?? {
+        produk: (b.produk as { nama?: string } | null)?.nama ?? "Produk",
+        satuan: b.satuan ?? "",
+        toko: new Set<string>(),
+        sumberDana: new Set<string>(),
+      };
+      if (b.supplier) s.toko.add(String(b.supplier));
+      if (b.sumber_dana) s.sumberDana.add(String(b.sumber_dana));
+      stokSumber.set(b.produk_id, s);
+    }
+    const stokPerProduk = stokRingkas.map((s) => {
+      const info = stokSumber.get(s.produk_id);
+      return {
+        produk: info?.produk ?? "Produk",
+        satuan: info?.satuan ?? "",
+        jumlah_masuk: s.masuk,
+        jumlah_terpakai: s.terpakai,
+        jumlah_sisa: s.sisa,
+        estimasi_nilai_sisa: s.estimasiNilaiSisa,
+        nilai_sisa_pasti: s.nilaiSisaPasti,
+        toko_sumber: [...(info?.toko ?? [])],
+        sumber_dana: [...(info?.sumberDana ?? [])],
+      };
+    });
     const pkMap = new Map((pekerjaRows as any[]).map((p) => [p.id, p.nama ?? "Pekerja"]));
     const aktivitasList = (aplRows as any[]).map((a) => ({
       tanggal: a.tanggal,
@@ -808,9 +840,24 @@ Deno.serve(async (req) => {
       });
     }
 
+    // Deteksi lahan baru vs bekas: ada petak bernama sama di siklus lain = lahan bekas.
+    // null bila siklus belum punya petak — UI menampilkan semua varian.
+    const namaPetak = (petakRows as any[]).map((p) => p.nama).filter(Boolean);
+    let lahanBaru: boolean | null = null;
+    if (namaPetak.length > 0) {
+      const { data: petakLama } = await supabase
+        .from("petak")
+        .select("id")
+        .in("nama", namaPetak)
+        .neq("siklus_id", inv.siklus_id)
+        .limit(1);
+      lahanBaru = (petakLama ?? []).length === 0;
+    }
+
     return new Response(
       JSON.stringify({
         investor: { nama: inv.nama, status: inv.status },
+        lahan_baru: lahanBaru,
         ketentuan_mou: KETENTUAN_MOU,
         siklus: {
           nama: siklus?.nama ?? "",
@@ -868,6 +915,7 @@ Deno.serve(async (req) => {
           pengamatan: pengamatanList,
           pengeluaran: pengeluaranList,
           pembelian: pembelianList,
+          stok_per_produk: stokPerProduk,
           pekerja: pekerjaList,
           petak: (petakRows as any[]).map((p) => ({
             nama: p.nama,

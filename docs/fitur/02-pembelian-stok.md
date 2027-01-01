@@ -17,6 +17,8 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Setiap baris produk berisi jumlah kemasan, isi per kemasan, satuan isi, dan harga per kemasan. Satuan stok disimpan sebagai gram, ml, atau pcs.
 - Satuan kemasan pembelian (pcs, box, botol, bungkus, sak, jeriken, rol, atau pak) dipilih per baris dan disimpan di `jenis_kemasan`. Contohnya 2 box berisi 500 ml per box menghasilkan 1.000 ml stok. Data lama yang belum memiliki jenis kemasan tetap kosong.
 - Pengguna dapat menambahkan banyak produk ke nota dan menekan `Tambah Nota Berikutnya` untuk nota lain tanpa menutup form.
+- Setiap nota memilih satu siklus yang masih berjalan. Siklus aktif menjadi pilihan awal; barang, ongkir, admin, sumber pembayaran, cadangan, hutang, bukti, dan nomor nota tetap mengikuti siklus nota itu. Jika satu nota fisik mencakup dua siklus, catat sebagai dua alokasi nota.
+- Pembayaran kas/rekening divalidasi terhadap saldo yang dialokasikan ke siklus dan akun tersebut, bukan hanya saldo fisik gabungan. Pengeluaran cadangan tetap diuji per siklus dan per lokasi akun.
 - Sebelum simpan, sistem menampilkan ringkasan jumlah nota, produk, ongkir, total, dan pemisahan sumber dana.
 - Satu nota dapat dibayar dari beberapa akun kas atau rekening melalui pilihan pembayaran gabungan. Jumlah setiap bagian harus sama dengan total barang, ongkir, dan admin. Rincian pembayaran disimpan di `pembelian_bayar`. Dana cadangan, hutang, pengelola, dan pribadi tetap dipilih sebagai sumber tunggal.
 - Daftar pembelian: kartu per entri, filter per bulan.
@@ -26,6 +28,7 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Ongkir dan admin boleh kosong dan dianggap nol. Metode pembayaran dipilih untuk setiap nota sebelum konfirmasi.
 - Subtotal barang disimpan dari jumlah dan harga kemasan agar pembulatan harga satuan dasar tidak mengubah total nota. Migrasi 0052 diperlukan untuk penyimpanan subtotal ini.
 - Stok: daftar produk dengan saldo, sorot yang di bawah batas minimum.
+- Laporan stok per siklus menampilkan jumlah masuk, terpakai, sisa, toko yang pernah menjadi sumber, sumber dana, dan estimasi nilai sisa berdasarkan biaya pembelian. Nilai ditandai perlu rekonsiliasi bila ada pembalik atau saldo stok tidak seimbang.
 
 ## Riwayat dan pembersihan produk uji
 

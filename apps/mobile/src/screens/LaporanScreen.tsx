@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { cekStatusDana, hitungKebutuhanTunai, hitungPersentaseTerdampak } from "@cabai/core";
+import { cekStatusDana, hitungKebutuhanTunai, hitungPersentaseTerdampak, ringkasStokProdukSiklus } from "@cabai/core";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { formatPersenBps, formatRupiah } from "../lib/format";
@@ -257,30 +257,38 @@ export default function LaporanScreen({
               .order("tanggal", { ascending: true }),
             supabase
               .from("aplikasi")
-              .select("produk_id, jumlah_habis")
+              .select("produk_id, tanggal, jumlah_habis, created_at")
               .eq("siklus_id", siklus.id),
             supabase
               .from("pembelian")
-              .select("produk_id, jumlah")
+              .select("produk_id, tanggal, jumlah, total, supplier, sumber_dana")
               .eq("siklus_id", siklus.id),
           ]);
-        const keluarMap = new Map<string, number>();
-        for (const a of appSemua ?? []) {
-          keluarMap.set(a.produk_id, (keluarMap.get(a.produk_id) ?? 0) + Number(a.jumlah_habis));
-        }
-        const masukSemua = new Map<string, number>();
+        const stokSummary = ringkasStokProdukSiklus(
+          (beliSemua ?? []).map((b) => ({ produk_id: b.produk_id, tanggal: b.tanggal, jumlah: Number(b.jumlah), total: Number(b.total) })),
+          (appSemua ?? []).map((a) => ({ produk_id: a.produk_id, tanggal: a.tanggal, jumlah_habis: Number(a.jumlah_habis), created_at: a.created_at })),
+        );
+        const sumberPerProduk = new Map<string, { toko: Set<string>; dana: Set<string> }>();
         for (const b of beliSemua ?? []) {
-          masukSemua.set(b.produk_id, (masukSemua.get(b.produk_id) ?? 0) + Number(b.jumlah));
+          const s = sumberPerProduk.get(b.produk_id) ?? { toko: new Set<string>(), dana: new Set<string>() };
+          if (b.supplier) s.toko.add(b.supplier);
+          if (b.sumber_dana) s.dana.add(b.sumber_dana);
+          sumberPerProduk.set(b.produk_id, s);
         }
-        const stokRows = [...masukSemua.entries()].map(([pid, masuk]) => {
-          const keluar = keluarMap.get(pid) ?? 0;
+        const stokRows = stokSummary.map((stok) => {
+          const pid = stok.produk_id;
           const prod = produkMap.get(pid);
+          const sumber = sumberPerProduk.get(pid);
           return {
             produk: prod?.nama ?? "-",
             satuan: prod?.satuan ?? "",
-            masuk,
-            keluar,
-            sisa: masuk - keluar,
+            masuk: stok.masuk,
+            keluar: stok.terpakai,
+            sisa: stok.sisa,
+            toko: [...(sumber?.toko ?? [])].join(", ") || "-",
+            sumberDana: [...(sumber?.dana ?? [])].join(", ") || "-",
+            nilaiSisa: stok.estimasiNilaiSisa,
+            nilaiSisaPasti: stok.nilaiSisaPasti,
           };
         });
         cetakLaporanStokPembelian({

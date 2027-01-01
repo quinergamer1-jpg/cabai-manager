@@ -671,7 +671,10 @@ export function cetakLaporanStokPembelian(params: {
     total: number;
     sumber_dana: string;
   }[];
-  stok: { produk: string; satuan: string; masuk: number; keluar: number; sisa: number }[];
+  stok: {
+    produk: string; satuan: string; masuk: number; keluar: number; sisa: number;
+    toko?: string; sumberDana?: string; nilaiSisa?: number; nilaiSisaPasti?: boolean;
+  }[];
 }) {
   const rowsBeli = params.pembelian
     .map(
@@ -686,9 +689,10 @@ export function cetakLaporanStokPembelian(params: {
   const rowsStok = params.stok
     .map(
       (s) =>
-        `<tr><td>${s.produk}</td><td style="text-align:right">${s.masuk} ${s.satuan}</td>
+        `<tr><td>${s.produk}</td><td>${s.toko ?? "-"}</td><td>${s.sumberDana ?? "-"}</td><td style="text-align:right">${s.masuk} ${s.satuan}</td>
         <td style="text-align:right">${s.keluar} ${s.satuan}</td>
-        <td style="text-align:right"><strong>${s.sisa} ${s.satuan}</strong></td></tr>`,
+        <td style="text-align:right"><strong>${s.sisa} ${s.satuan}</strong></td>
+        <td style="text-align:right">${s.nilaiSisaPasti ? formatRupiah(s.nilaiSisa ?? 0) : "Perlu rekonsiliasi"}</td></tr>`,
     )
     .join("");
   const totalBeli = params.pembelian.reduce((a, b) => a + b.total, 0);
@@ -700,9 +704,10 @@ export function cetakLaporanStokPembelian(params: {
       <tbody>${rowsBeli || "<tr><td colspan='6'>Tidak ada pembelian pada periode ini.</td></tr>"}</tbody>
     </table>
     <h3 style="text-align:left;font-size:14px">Posisi stok per produk (sepanjang siklus)</h3>
+    <p>Nilai sisa adalah estimasi biaya FIFO dari pembelian pada siklus ini. Produk dengan pembalik atau saldo tidak wajar ditandai untuk rekonsiliasi.</p>
     <table>
-      <thead><tr><th>Produk</th><th>Masuk</th><th>Terpakai</th><th>Sisa</th></tr></thead>
-      <tbody>${rowsStok || "<tr><td colspan='4'>Belum ada produk.</td></tr>"}</tbody>
+      <thead><tr><th>Produk</th><th>Toko riwayat beli</th><th>Sumber dana</th><th>Masuk</th><th>Terpakai</th><th>Sisa</th><th>Estimasi nilai sisa</th></tr></thead>
+      <tbody>${rowsStok || "<tr><td colspan='7'>Belum ada produk.</td></tr>"}</tbody>
     </table>
     <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
     <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
