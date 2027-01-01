@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { cekStatusDana, hitungKebutuhanTunai } from "@cabai/core";
+import { cekStatusDana, hitungKebutuhanTunai, hitungPersentaseTerdampak } from "@cabai/core";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { formatPersenBps, formatRupiah } from "../lib/format";
@@ -468,23 +468,38 @@ export default function LaporanScreen({
           }),
         });
       } else if (jenis === "kesehatan") {
-        const [petakMap, { data: obs }] = await Promise.all([
+        const [petakMap, obsResult] = await Promise.all([
           namaPetakMap(),
           supabase
             .from("pengamatan")
-            .select("tanggal, petak_id, jenis, tingkat, jumlah_mati, tindakan")
+            .select("tanggal, petak_id, jenis, tingkat, jumlah_mati, jumlah_diperiksa, jumlah_terdampak, tindakan")
             .eq("siklus_id", siklus.id)
             .neq("jenis", "cuaca")
             .gte("tanggal", dari)
             .lte("tanggal", sampai)
             .order("tanggal", { ascending: true }),
         ]);
-        const perPetak = new Map<string, { totalMati: number; pengamatan: number }>();
+        let obs = obsResult.data;
+        let kolomSampelAktif = true;
+        if (obsResult.error?.code === "42703" && /jumlah_diperiksa|jumlah_terdampak/.test(obsResult.error.message)) {
+          kolomSampelAktif = false;
+          const lama = await supabase.from("pengamatan")
+            .select("tanggal, petak_id, jenis, tingkat, jumlah_mati, tindakan")
+            .eq("siklus_id", siklus.id).neq("jenis", "cuaca")
+            .gte("tanggal", dari).lte("tanggal", sampai)
+            .order("tanggal", { ascending: true });
+          if (lama.error) throw lama.error;
+          obs = (lama.data ?? []).map((o) => ({ ...o, jumlah_diperiksa: null, jumlah_terdampak: null }));
+          Alert.alert("Migrasi sampel belum terpasang", "Laporan tetap dibuat, tetapi persentase hama/penyakit baru tampil setelah migrasi 0072 dijalankan.");
+        } else if (obsResult.error) throw obsResult.error;
+        const perPetak = new Map<string, { totalMati: number; pengamatan: number; jumlahDiperiksa: number; jumlahTerdampak: number }>();
         for (const o of obs ?? []) {
           const nama = o.petak_id ? petakMap.get(o.petak_id) ?? "-" : "Umum";
-          const cur = perPetak.get(nama) ?? { totalMati: 0, pengamatan: 0 };
+          const cur = perPetak.get(nama) ?? { totalMati: 0, pengamatan: 0, jumlahDiperiksa: 0, jumlahTerdampak: 0 };
           cur.totalMati += Number(o.jumlah_mati ?? 0);
           cur.pengamatan += 1;
+          cur.jumlahDiperiksa += Number(o.jumlah_diperiksa ?? 0);
+          cur.jumlahTerdampak += Number(o.jumlah_terdampak ?? 0);
           perPetak.set(nama, cur);
         }
         cetakLaporanKesehatan({
@@ -497,10 +512,18 @@ export default function LaporanScreen({
             jenis: o.jenis,
             tingkat: o.tingkat ?? "",
             jumlah_mati: o.jumlah_mati != null ? Number(o.jumlah_mati) : null,
+            jumlah_diperiksa: kolomSampelAktif && o.jumlah_diperiksa != null ? Number(o.jumlah_diperiksa) : null,
+            jumlah_terdampak: kolomSampelAktif && o.jumlah_terdampak != null ? Number(o.jumlah_terdampak) : null,
+            persentase_terdampak_bps: kolomSampelAktif && o.jumlah_diperiksa != null && o.jumlah_terdampak != null
+              ? hitungPersentaseTerdampak(Number(o.jumlah_terdampak), Number(o.jumlah_diperiksa)) : null,
             tindakan: o.tindakan ?? "",
           })),
           perPetak: [...perPetak.entries()]
-            .map(([petak, v]) => ({ petak, ...v }))
+            .map(([petak, v]) => ({
+              petak, ...v,
+              persentaseTerdampakBps: v.jumlahDiperiksa > 0
+                ? hitungPersentaseTerdampak(v.jumlahTerdampak, v.jumlahDiperiksa) : null,
+            }))
             .sort((a, b) => b.totalMati - a.totalMati),
         });
       } else if (jenis === "pemakaian") {

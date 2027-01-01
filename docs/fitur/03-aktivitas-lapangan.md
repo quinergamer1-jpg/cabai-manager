@@ -5,14 +5,14 @@ Mencatat pemupukan, kocor, semprot, dan kondisi tanaman, dengan input cepat.
 
 ## Data
 - `aplikasi`: tanggal, jenis (pupuk_dasar, pupuk_susulan, kocor, semprot), petak, produk, dosis, satuan_dosis, volume_air_liter, jumlah_habis, operator, cuaca, suhu, catatan, bukti_ref.
-- `pengamatan`: tanggal, petak, jenis (pertumbuhan, hama, penyakit), tingkat (ringan, sedang, berat), tindakan, bukti_ref.
+- `pengamatan`: tanggal, petak, jenis (pertumbuhan, hama, penyakit), tingkat (ringan, sedang, berat), tindakan, jumlah_diperiksa, jumlah_terdampak, bukti_ref.
 - `petak`: nama, luas_m2.
 
 ## Layar
 - Form semprot, kocor, pupuk: produk (dari stok), dosis, volume air, jumlah habis, petak, cuaca.
 - Input cepat: tanggal hari ini, produk terakhir, dosis terakhir, cuaca terakhir.
 - Riwayat aplikasi: kartu per entri, filter jenis dan tanggal.
-- Form pengamatan: jenis, tingkat, petak, tindakan. Foto dikirim lewat Telegram.
+- Form pengamatan: jenis, tingkat, petak, tindakan. Untuk hama/penyakit, pengguna boleh mengisi jumlah sampel yang benar-benar diperiksa dan terdampak; persentase dihitung otomatis dari dua angka tersebut. Kedua angka harus diisi bersama, dan terdampak tidak boleh lebih besar dari diperiksa. Foto dikirim lewat Telegram.
 - Kamera pengamatan & kejadian (auto-stamp):
   - Mengambil foto langsung dari kamera atau galeri, lalu menempelkan *watermark/overlay* di dalam gambar secara otomatis:
     - Waktu kejadian (WIB, otomatis saat foto diambil)
@@ -27,6 +27,7 @@ Mencatat pemupukan, kocor, semprot, dan kondisi tanaman, dengan input cepat.
 - Cuaca wajib diisi. Pilihan: cerah, mendung, hujan, angin_kencang. Suhu opsional.
 - Tidak ada validasi IRAC/FRAC atau masa tunggu (keputusan pengelola). Ditulis sebagai catatan manual di kolom catatan bila perlu.
 - Pengamatan dengan tingkat berat memunculkan pengingat untuk mencatat tindakan.
+- Persentase sampel bukan estimasi seluruh tanaman; sistem tidak mengarang jumlah terdampak jika angka sampel tidak diisi.
 
 ## Telegram
 - `/semprot`, `/kocor`, `/pupuk`. Lihat `docs/bot.md`.

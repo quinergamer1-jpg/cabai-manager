@@ -32,6 +32,9 @@ import {
   cekDuaPetikanDiBawahBiaya,
   hitungBiayaPerKejadianPetik,
   hitungBiayaProdukFifo,
+  hitungPersentaseTerdampak,
+  hitungEstimasiKondisiSiklus,
+  validasiAlokasiBiayaPetikan,
 } from "../src/index.ts";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -136,6 +139,31 @@ describe("Rumus modal, porsi, dan status dana (MoU Pasal 3, 4, 15)", () => {
 });
 
 describe("Rumus operasional: pembelian, stok, dan petikan", () => {
+  it("menghitung persentase terdampak dari sampel dan menolak hitungan mustahil", () => {
+    assert.equal(hitungPersentaseTerdampak(25, 100), 2500);
+    assert.equal(hitungPersentaseTerdampak(0, 20), 0);
+    assert.equal(hitungPersentaseTerdampak(null, null), null);
+    assert.throws(() => hitungPersentaseTerdampak(21, 20), /tidak boleh melebihi/);
+  });
+
+  it("membuat estimasi modal/cadangan dari rekap aktual terakhir saja", () => {
+    const hasil = hitungEstimasiKondisiSiklus({
+      sisaModal: 9000,
+      pengembalianPeriode: [1000, 2000, 3000],
+      saldoCadangan: 5000,
+      pengeluaranCadanganPeriode: [1000, 2000, 3000],
+    });
+    assert.equal(hasil.periodeModalEstimasi, 5);
+    assert.equal(hasil.periodeCadanganEstimasi, 3);
+    assert.equal(hitungEstimasiKondisiSiklus({sisaModal: 9000,pengembalianPeriode:[],saldoCadangan:0,pengeluaranCadanganPeriode:[]}).periodeModalEstimasi, null);
+  });
+
+  it("memvalidasi alokasi biaya per petikan tanpa melampaui biaya sumber", () => {
+    assert.deepEqual(validasiAlokasiBiayaPetikan(1000, [400, 300]), {valid:true,teralokasi:700,sisa:300});
+    assert.equal(validasiAlokasiBiayaPetikan(1000, [700, 301]).valid, false);
+    assert.equal(validasiAlokasiBiayaPetikan(1000, [-1]).valid, false);
+  });
+
   it("meminta keputusan hanya setelah dua petikan berturut-turut di bawah biaya teralokasi", () => {
     const hasil = cekDuaPetikanDiBawahBiaya([
       { id: "p1", tanggal: "2027-01-01", omzet: 1000, biayaPanen: 500, biayaPerawatanTerpakai: 100 },

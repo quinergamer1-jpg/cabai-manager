@@ -24,6 +24,7 @@ import {
   statusRiwayatProduk,
   ringkasHargaKemasan,
   validasiPemakaianStok,
+  hitungPersentaseTerdampak,
   type BeliRow,
   type AppRow,
 } from "@cabai/core";
@@ -231,6 +232,7 @@ export default function CatatScreen({
   const [riwayatStokBeli, setRiwayatStokBeli] = useState<BeliRow[]>([]);
   const [riwayatStokPakai, setRiwayatStokPakai] = useState<AppRow[]>([]);
   const [petikanList, setPetikanList] = useState<PetikanRow[]>([]);
+  const [biayaPerPetikan, setBiayaPerPetikan] = useState<Record<string, number>>({});
   const [piutangList, setPiutangList] = useState<PiutangRow[]>([]);
   const [aplikasiList, setAplikasiList] = useState<AplikasiRow[]>([]);
   const [jadwal, setJadwal] = useState<{
@@ -355,6 +357,8 @@ export default function CatatScreen({
   const [obsPetakId, setObsPetakId] = useState<string | null>(null);
   const [obsTindakan, setObsTindakan] = useState("");
   const [obsJumlahMati, setObsJumlahMati] = useState("");
+  const [obsJumlahDiperiksa, setObsJumlahDiperiksa] = useState("");
+  const [obsJumlahTerdampak, setObsJumlahTerdampak] = useState("");
   const [obsBukti, setObsBukti] = useState("");
   const [obsCuaca, setObsCuaca] = useState<"cerah" | "mendung" | "hujan" | "angin_kencang" | null>(null);
   const [obsTanggal, setObsTanggal] = useState(todayIso());
@@ -370,6 +374,7 @@ export default function CatatScreen({
     | "tenaga_kerja" | "penanaman" | "penaburan" | "irigasi" | "pemangkasan"
     | "penyiangan" | "perawatan" | "transport" | "lain"
   >("lain");
+  const [keluarPetikanId, setKeluarPetikanId] = useState<string | null>(null);
   const [keluarBarang, setKeluarBarang] = useState("");
   const [keluarTotalStr, setKeluarTotalStr] = useState("");
   const [keluarSumber, setKeluarSumber] = useState<"kas" | "cadangan">("kas");
@@ -473,7 +478,7 @@ export default function CatatScreen({
 
       if (!aktifId) return;
 
-      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData, error: ptkError }, { data: pekData }, { data: appSemua }, { data: cuacaData }] =
+      const [{ data: beliData }, { data: appData }, { data: petData }, { data: piuData }, { data: pelData }, { data: ptkData, error: ptkError }, { data: pekData }, { data: appSemua }, { data: cuacaData }, { data: biayaPetikRows, error: biayaPetikError }] =
         await Promise.all([
           supabase.from("pembelian").select("produk_id, jumlah, tanggal, total").eq("siklus_id", aktifId),
           supabase.from("aplikasi").select("id, tanggal, jenis, produk_id, jumlah_habis, cuaca, catatan").eq("siklus_id", aktifId).order("tanggal", { ascending: false }).limit(10),
@@ -515,7 +520,14 @@ export default function CatatScreen({
             .eq("jenis", "cuaca")
             .order("tanggal", { ascending: false })
             .limit(1),
+          supabase.from("pengeluaran").select("petikan_id, total").eq("siklus_id", aktifId).not("petikan_id", "is", null).limit(3000),
         ]);
+      if (biayaPetikError) masalah.push("Rincian biaya petikan: " + getErrMsg(biayaPetikError, "Gagal memuat."));
+      const biayaPerPetik: Record<string, number> = {};
+      for (const biaya of biayaPetikRows ?? []) {
+        if (biaya.petikan_id) biayaPerPetik[biaya.petikan_id] = (biayaPerPetik[biaya.petikan_id] ?? 0) + Number(biaya.total ?? 0);
+      }
+      setBiayaPerPetikan(biayaPerPetik);
       if (ptkError) masalah.push("Petak/lahan: " + getErrMsg(ptkError, "Gagal memuat."));
       setRiwayatStokBeli((beliData ?? []).map((b) => ({ produk_id: b.produk_id, tanggal: b.tanggal, jumlah: Number(b.jumlah), total: Number(b.total) })));
       setRiwayatStokPakai((appSemua ?? []).map((a) => ({ produk_id: a.produk_id, tanggal: a.tanggal, jumlah_habis: Number(a.jumlah_habis), created_at: a.created_at })));
@@ -1739,10 +1751,21 @@ export default function CatatScreen({
       Alert.alert("Wajib pilih lahan", "Pilih petak/lahan terlebih dahulu sebelum mencatat pengamatan.");
       return;
     }
+    const jumlahDiperiksa = obsJumlahDiperiksa.trim() ? Number(obsJumlahDiperiksa.replace(/\D/g, "")) : null;
+    const jumlahTerdampak = obsJumlahTerdampak.trim() ? Number(obsJumlahTerdampak.replace(/\D/g, "")) : null;
+    if ((jumlahDiperiksa === null) !== (jumlahTerdampak === null) ||
+        (jumlahDiperiksa !== null && (jumlahDiperiksa <= 0 || jumlahTerdampak! > jumlahDiperiksa))) {
+      Alert.alert("Periksa jumlah sampel", "Isi jumlah tanaman diperiksa dan terdampak bersama. Jumlah terdampak tidak boleh melebihi jumlah diperiksa.");
+      return;
+    }
+    if (obsJenis !== "hama" && obsJenis !== "penyakit" && jumlahDiperiksa !== null) {
+      Alert.alert("Sampel hanya untuk hama/penyakit", "Kosongkan angka sampel untuk catatan pertumbuhan.");
+      return;
+    }
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
-      const { error } = await supabase.from("pengamatan").insert({
+      const pengamatanBaru = {
         id: makeUuid(),
         siklus_id: siklusId,
         petak_id: obsPetakId,
@@ -1759,15 +1782,27 @@ export default function CatatScreen({
           obsJenis === "cuaca" || !obsJumlahMati.trim()
             ? null
             : Number(obsJumlahMati.replace(/\D/g, "") || "0"),
+        jumlah_diperiksa: obsJenis === "hama" || obsJenis === "penyakit" ? jumlahDiperiksa : null,
+        jumlah_terdampak: obsJenis === "hama" || obsJenis === "penyakit" ? jumlahTerdampak : null,
         bukti_ref: obsBukti.trim() || null,
         created_by: penggunaId,
-      });
+      };
+      let { error } = await supabase.from("pengamatan").insert(pengamatanBaru);
+      if (error?.code === "42703" && jumlahDiperiksa === null && jumlahTerdampak === null) {
+        const { jumlah_diperiksa: _diperiksa, jumlah_terdampak: _terdampak, ...pengamatanLama } = pengamatanBaru;
+        const ulang = await supabase.from("pengamatan").insert(pengamatanLama);
+        error = ulang.error;
+      } else if (error?.code === "42703" && jumlahDiperiksa !== null) {
+        throw new Error("Migrasi 0072 belum dipasang. Jalankan migrasi sampel tanaman sebelum menyimpan jumlah diperiksa/terdampak.");
+      }
       if (error) throw error;
       if (obsJenis !== "cuaca" && obsTingkat === "berat") {
         Alert.alert("Pengingat", "Serangan tingkat berat tercatat. Segera lakukan tindakan pengendalian.");
       }
       setObsTindakan("");
       setObsJumlahMati("");
+      setObsJumlahDiperiksa("");
+      setObsJumlahTerdampak("");
       setObsBukti("");
       setObsCurahHujan("");
       setObsKeteranganCuaca("");
@@ -2289,6 +2324,7 @@ export default function CatatScreen({
           jumlah_hari: lamaHari,
           upah: rincian.upahPerPekerja,
           status_bayar: keluarStatusBayarUpah === "sudah" ? "lunas" : "belum",
+          petikan_id: keluarPetikanId,
           created_by: penggunaId,
         }));
         const { error: errAbs } = await supabase.from("absensi").insert(absensiRows);
@@ -2302,6 +2338,7 @@ export default function CatatScreen({
             kategori: "tenaga_kerja",
             barang_jasa: `Upah ${jmlPekerja} org x ${lamaHari} hari (${kegiatanLabel})`,
             kegiatan: kegiatanLabel,
+            petikan_id: keluarPetikanId,
             total: rincian.totalUpah,
             sumber_dana: keluarSumber,
             status_anggaran: "dalam_pagu",
@@ -2318,6 +2355,7 @@ export default function CatatScreen({
             kategori: keluarKategori,
             barang_jasa: `Rokok/Makan (${kegiatanLabel})`,
             kegiatan: kegiatanLabel,
+            petikan_id: keluarPetikanId,
             total: rincian.biayaTambahan,
             sumber_dana: keluarSumber,
             status_anggaran: "dalam_pagu",
@@ -2335,6 +2373,7 @@ export default function CatatScreen({
           kategori: keluarKategori,
           barang_jasa: kegiatanLabel,
           kegiatan: kegiatanLabel,
+          petikan_id: keluarPetikanId,
           total: totalManual,
           sumber_dana: keluarSumber,
           status_anggaran: "dalam_pagu",
@@ -2381,6 +2420,7 @@ export default function CatatScreen({
       }
 
       setKeluarBarang("");
+      setKeluarPetikanId(null);
       setOpsParts([]);
       setOpsAdminStr("");
       setKeluarTotalStr("");
@@ -2927,6 +2967,7 @@ export default function CatatScreen({
               {pt.tanggal} · Omzet {formatRupiah(Number(pt.omzet))}
               {pt.pembeli ? ` · ${pt.pembeli}` : ""}
             </Text>
+            <Text style={styles.muted}>Biaya langsung tercatat {formatRupiah(biayaPerPetikan[pt.id] ?? 0)} · produk pemeliharaan dihitung saat dipakai (FIFO)</Text>
             <Text
               style={{
                 fontSize: 11,
@@ -4544,6 +4585,19 @@ export default function CatatScreen({
               placeholder="Contoh: 12 (kosongkan bila tidak ada)"
               keyboardType="numeric"
             />
+            {(obsJenis === "hama" || obsJenis === "penyakit") ? (
+              <View style={styles.subBox}>
+                <Text style={styles.label}>Sampel pemeriksaan (opsional)</Text>
+                <Text style={styles.muted}>Masukkan jumlah tanaman yang benar-benar diperiksa dan jumlah yang terdampak. Persentase dihitung dari sampel ini, bukan dari perkiraan seluruh lahan.</Text>
+                <Text style={styles.label}>Tanaman diperiksa</Text>
+                <TextInput style={styles.input} value={obsJumlahDiperiksa} onChangeText={(t) => setObsJumlahDiperiksa(t.replace(/\D/g, ""))} placeholder="Contoh: 100" keyboardType="numeric" />
+                <Text style={styles.label}>Tanaman terdampak</Text>
+                <TextInput style={styles.input} value={obsJumlahTerdampak} onChangeText={(t) => setObsJumlahTerdampak(t.replace(/\D/g, ""))} placeholder="Contoh: 25" keyboardType="numeric" />
+                {obsJumlahDiperiksa && obsJumlahTerdampak && Number(obsJumlahDiperiksa) > 0 && Number(obsJumlahTerdampak) <= Number(obsJumlahDiperiksa) ? (
+                  <Text style={styles.muted}>Terdampak {(hitungPersentaseTerdampak(Number(obsJumlahTerdampak), Number(obsJumlahDiperiksa))! / 100).toFixed(1)}% dari sampel</Text>
+                ) : null}
+              </View>
+            ) : null}
             <Text style={styles.label}>Tindakan</Text>
             <TextInput
               style={styles.input}
@@ -4595,6 +4649,7 @@ export default function CatatScreen({
                         : [
                             `Tingkat: ${obsTingkat}`,
                             `Tanaman mati: ${obsJumlahMati.trim() ? obsJumlahMati.trim() : "-"}`,
+                            ...((obsJenis === "hama" || obsJenis === "penyakit") ? [`Sampel terdampak: ${obsJumlahDiperiksa || "-"} diperiksa, ${obsJumlahTerdampak || "-"} terdampak`] : []),
                             `Tindakan: ${obsTindakan.trim() || "-"}`,
                           ]),
                     ],
@@ -5189,6 +5244,19 @@ export default function CatatScreen({
                 placeholder="Contoh: Olah lahan / sewa mesin / ajir"
               />
 
+              <Text style={styles.label}>Kaitkan ke petikan (opsional)</Text>
+              <Text style={styles.muted}>Pilih jika biaya ini khusus untuk satu petikan. Biaya yang tidak dipilih tetap masuk estimasi umum antarpetikan.</Text>
+              <View style={styles.chipRow}>
+                <TouchableOpacity style={[styles.chip, !keluarPetikanId && styles.chipActive]} onPress={() => setKeluarPetikanId(null)}>
+                  <Text style={[styles.chipText, !keluarPetikanId && styles.chipTextActive]}>Biaya umum</Text>
+                </TouchableOpacity>
+                {petikanList.map((p, i) => (
+                  <TouchableOpacity key={p.id} style={[styles.chip, keluarPetikanId === p.id && styles.chipActive]} onPress={() => setKeluarPetikanId(p.id)}>
+                    <Text style={[styles.chipText, keluarPetikanId === p.id && styles.chipTextActive]}>{p.tanggal} · petikan {petikanList.length - i} · {p.kg} kg</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
               <Text style={styles.label}>Pilih Pekerja (opsional, terhubung ke Absensi & Hutang)</Text>
               <View style={styles.chipRow}>
                 {pekerjaList.map((p) => {
@@ -5427,6 +5495,7 @@ export default function CatatScreen({
                       judul: "Konfirmasi Pengeluaran Operasional",
                       baris: [
                         `Kegiatan: ${keluarBarang.trim() || "Operasional Lapangan"}`,
+                        `Alokasi biaya: ${keluarPetikanId ? `Petikan ${petikanList.find((p) => p.id === keluarPetikanId)?.tanggal ?? ""}` : "Umum (estimasi antarpetikan)"}`,
                         `Pekerja: ${keluarPekerjaIds.length} org | Total Upah: ${formatRupiah(rincian.totalUpah)} (${keluarStatusBayarUpah === "belum" ? "Tempo/Hutang" : "Tunai"})`,
                         `Rokok/Makan: ${formatRupiah(rincian.biayaTambahan)}`,
                         `Biaya Barang/Sewa: ${formatRupiah(totalManual)}`,

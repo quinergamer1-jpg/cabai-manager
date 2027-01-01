@@ -19,6 +19,7 @@ Mencatat petikan, omzet, dan piutang. Dasar perhitungan kas dan periode.
 - Kas tersedia (dipakai di periode) hanya dari pembayaran yang sudah diterima dan kewajiban.
 - Biaya panen langsung (upah petik, sortir, pikul, kirim, konsumsi) tertaut ke kejadian petik. Biaya pemupukan/semprot dihitung dari produk yang benar-benar dipakai dengan FIFO, bukan dari total pembelian stok.
 - Biaya umum di antara dua kejadian petik dipakai sebagai estimasi biaya jendela tersebut. Pembelian produk dari kas atau cadangan tetap menjadi arus keluar dan persediaan; tidak dihitung lagi sebagai biaya sampai produknya dipakai.
+- Pengeluaran operasional dan upah dapat ditautkan ke petikan tertentu. Jika tidak dipilih, pengeluaran tetap menjadi biaya umum pada estimasi jendela antarpetikan. Kartu petikan menampilkan biaya langsung yang tercatat; biaya produk tetap dihitung saat pemakaian FIFO.
 - Jika stok yang dipakai belum memiliki harga pembelian, status perbandingan petikan menjadi "pantau" dan tidak memicu kesimpulan biaya di bawah hasil.
 - Setelah dua kejadian petik berturut-turut omzetnya di bawah biaya yang tercatat/teralokasi, tampilkan "perlu keputusan". Sistem hanya memberi peringatan; keputusan tetap dicatat pengelola.
 - Pengingat petik menggunakan interval yang dapat diatur per siklus di Pengaturan; nilai bawaan 5 hari.

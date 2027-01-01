@@ -3,6 +3,7 @@
 ## 1. Penghentian panen (MoU 8)
 - Sistem memeriksa 2 kejadian petik terakhir. Baris grade dari satu tanggal digabung menjadi satu kejadian.
 - Biaya panen langsung tertaut ke petikan. Biaya operasional umum dan upah yang belum dibayar masuk ke jendela sejak petikan sebelumnya.
+- Pengeluaran operasional dan upah dapat ditautkan langsung ke petikan tertentu; biaya tanpa tautan tetap dihitung sebagai estimasi umum antarpetikan.
 - Biaya pupuk/obat dihitung dari jumlah yang benar-benar dipakai menggunakan FIFO. Pembelian stok tidak dihitung lagi sebagai biaya pemakaian.
 - Jika produk yang dipakai belum punya harga/lot yang dapat dinilai, statusnya "Pantau data biaya" dan sistem tidak menyimpulkan hasil di bawah biaya.
 - Bila kedua kejadian petik terakhir masing-masing bernilai di bawah biaya yang tercatat/teralokasi, muncul status "Perlu keputusan".

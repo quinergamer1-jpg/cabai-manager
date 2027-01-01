@@ -992,9 +992,12 @@ export function cetakLaporanKesehatan(params: {
     jenis: string;
     tingkat: string;
     jumlah_mati: number | null;
+    jumlah_diperiksa: number | null;
+    jumlah_terdampak: number | null;
+    persentase_terdampak_bps: number | null;
     tindakan: string;
   }[];
-  perPetak: { petak: string; totalMati: number; pengamatan: number }[];
+  perPetak: { petak: string; totalMati: number; pengamatan: number; jumlahDiperiksa: number; jumlahTerdampak: number; persentaseTerdampakBps: number | null }[];
 }) {
   const rows = params.baris
     .map(
@@ -1003,6 +1006,7 @@ export function cetakLaporanKesehatan(params: {
           <td>${b.tanggal}</td><td>${b.petak}</td><td>${b.jenis}</td>
           <td>${b.tingkat || "-"}</td>
           <td style="text-align:right">${b.jumlah_mati != null ? b.jumlah_mati : "-"}</td>
+          <td style="text-align:right">${b.jumlah_diperiksa != null && b.jumlah_terdampak != null && b.persentase_terdampak_bps != null ? `${b.jumlah_terdampak}/${b.jumlah_diperiksa} (${(b.persentase_terdampak_bps / 100).toFixed(1)}%)` : "-"}</td>
           <td>${b.tindakan || "-"}</td>
         </tr>`,
     )
@@ -1010,7 +1014,7 @@ export function cetakLaporanKesehatan(params: {
   const rowsPetak = params.perPetak
     .map(
       (p) =>
-        `<tr><td>${p.petak}</td><td style="text-align:right">${p.pengamatan}</td><td style="text-align:right">${p.totalMati}</td></tr>`,
+        `<tr><td>${p.petak}</td><td style="text-align:right">${p.pengamatan}</td><td style="text-align:right">${p.totalMati}</td><td style="text-align:right">${p.jumlahDiperiksa && p.persentaseTerdampakBps != null ? `${p.jumlahTerdampak}/${p.jumlahDiperiksa} (${(p.persentaseTerdampakBps / 100).toFixed(1)}%)` : "-"}</td></tr>`,
     )
     .join("");
   const totalMati = params.baris.reduce((a, b) => a + (b.jumlah_mati ?? 0), 0);
@@ -1019,13 +1023,13 @@ export function cetakLaporanKesehatan(params: {
     <p>Total kematian tercatat: <strong>${totalMati} tanaman</strong> dari ${params.baris.length} pengamatan.</p>
     <h3 style="text-align:left;font-size:14px">Rincian pengamatan</h3>
     <table>
-      <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Tingkat</th><th>Mati</th><th>Tindakan</th></tr></thead>
-      <tbody>${rows || "<tr><td colspan='6'>Tidak ada pengamatan pada periode ini.</td></tr>"}</tbody>
+      <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Tingkat</th><th>Mati</th><th>Sampel terdampak</th><th>Tindakan</th></tr></thead>
+      <tbody>${rows || "<tr><td colspan='7'>Tidak ada pengamatan pada periode ini.</td></tr>"}</tbody>
     </table>
     <h3 style="text-align:left;font-size:14px">Rekap per petak</h3>
     <table>
-      <thead><tr><th>Petak</th><th>Jumlah Pengamatan</th><th>Total Mati</th></tr></thead>
-      <tbody>${rowsPetak || "<tr><td colspan='3'>-</td></tr>"}</tbody>
+      <thead><tr><th>Petak</th><th>Jumlah Pengamatan</th><th>Total Mati</th><th>Sampel terdampak gabungan</th></tr></thead>
+      <tbody>${rowsPetak || "<tr><td colspan='4'>-</td></tr>"}</tbody>
     </table>
     <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
     <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>

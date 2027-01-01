@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungBiayaPerKejadianPetik, cekDuaPetikanDiBawahBiaya } from "@cabai/core";
+import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungBiayaPerKejadianPetik, cekDuaPetikanDiBawahBiaya, hitungEstimasiKondisiSiklus } from "@cabai/core";
 import { formatHst, formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
@@ -21,6 +21,7 @@ interface RingkasanBeranda {
   terkumpul: number;
   saldoCadangan: number;
   modalKembali: number;
+  sisaModal: number;
   petikanTerakhir: PetikanSingkat | null;
   grafikPetikan: PetikanSingkat[];
   danaInvestorStatus: "cukup" | "kurang" | "telat";
@@ -30,6 +31,7 @@ interface RingkasanBeranda {
   targetOmzet: number | null;
   proyeksi: (ProyeksiBerjalan & { roiPersen: number }) | null;
   peringatanBiayaPetikan: ReturnType<typeof cekDuaPetikanDiBawahBiaya> | null;
+  estimasiKondisi: ReturnType<typeof hitungEstimasiKondisiSiklus>;
 }
 
 export default function BerandaScreen({
@@ -95,7 +97,7 @@ export default function BerandaScreen({
             .limit(1),
           supabase
             .from("periode")
-            .select("pengembalian_modal")
+            .select("nomor, pengembalian_modal, pengeluaran_cadangan, status")
             .eq("siklus_id", s.id),
           supabase
             .from("petikan")
@@ -134,9 +136,16 @@ export default function BerandaScreen({
       }
 
       const modalKembali = (perList ?? []).reduce(
-        (acc, r) => acc + Number(r.pengembalian_modal),
+        (acc, r) => acc + (r.status === "dikunci" ? Number(r.pengembalian_modal) : 0),
         0,
       );
+      const rekapTerkunci = (perList ?? []).filter((r) => r.status === "dikunci").sort((a, b) => Number(a.nomor) - Number(b.nomor));
+      const estimasiKondisi = hitungEstimasiKondisiSiklus({
+        sisaModal: Math.max(0, Number(s.kebutuhan_modal) - modalKembali),
+        pengembalianPeriode: rekapTerkunci.map((r) => Number(r.pengembalian_modal ?? 0)),
+        saldoCadangan: Number(cadList?.[0]?.saldo_sesudah ?? 0),
+        pengeluaranCadanganPeriode: rekapTerkunci.map((r) => Number(r.pengeluaran_cadangan ?? 0)),
+      });
 
       const grafikPetikan = (petList ?? [])
         .slice(0, 7)
@@ -201,6 +210,8 @@ export default function BerandaScreen({
         terkumpul,
         saldoCadangan: Number(cadList?.[0]?.saldo_sesudah ?? 0),
         modalKembali,
+        sisaModal: Math.max(0, Number(s.kebutuhan_modal) - modalKembali),
+        estimasiKondisi,
         petikanTerakhir: petList?.[0]
           ? {
               tanggal: petList[0].tanggal,
@@ -342,6 +353,16 @@ export default function BerandaScreen({
       <View style={styles.card}>
         <Text style={styles.label}>Modal kembali</Text>
         <Text style={styles.valueBig}>{formatRupiah(data.modalKembali)}</Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.label}>Perkiraan dari rekap terkunci</Text>
+        {data.estimasiKondisi.periodeModalEstimasi !== null ? (
+          <Text style={styles.muted}>Sisa modal {formatRupiah(data.sisaModal)} · sekitar {data.estimasiKondisi.periodeModalEstimasi} periode lagi</Text>
+        ) : <Text style={styles.muted}>Belum cukup data pengembalian modal untuk membuat perkiraan.</Text>}
+        {data.estimasiKondisi.periodeCadanganEstimasi !== null ? (
+          <Text style={styles.muted}>Cadangan saat ini diperkirakan menutup sekitar {data.estimasiKondisi.periodeCadanganEstimasi} periode berdasarkan pengeluaran cadangan terakhir.</Text>
+        ) : <Text style={styles.muted}>Belum ada pola pengeluaran cadangan yang cukup untuk memperkirakan daya tahannya.</Text>}
+        <Text style={styles.muted}>Perkiraan memakai maksimal 3 rekap terkunci terakhir; ini bukan tanggal pasti dan akan berubah mengikuti transaksi.</Text>
       </View>
       <View style={styles.card}>
         <Text style={styles.label}>Setoran dana tunai terkumpul</Text>
