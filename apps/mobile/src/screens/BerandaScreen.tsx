@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungBiayaPerKejadianPetik, cekDuaPetikanDiBawahBiaya, hitungEstimasiKondisiSiklus } from "@cabai/core";
+import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungBiayaPerKejadianPetik, cekDuaPetikanDiBawahBiaya, hitungEstimasiKondisiSiklus, RENCANA_KERJA_SIKLUS, RINGKASAN_TAHAP_RENCANA, TUJUAN_BUDIDAYA, varianUntukLahanBaru } from "@cabai/core";
 import { formatHst, formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
@@ -32,6 +32,7 @@ interface RingkasanBeranda {
   proyeksi: (ProyeksiBerjalan & { roiPersen: number }) | null;
   peringatanBiayaPetikan: ReturnType<typeof cekDuaPetikanDiBawahBiaya> | null;
   estimasiKondisi: ReturnType<typeof hitungEstimasiKondisiSiklus>;
+  lahanBaru: boolean | null;
 }
 
 export default function BerandaScreen({
@@ -52,6 +53,7 @@ export default function BerandaScreen({
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<RingkasanBeranda | null>(null);
   const [pengingatJadwal, setPengingatJadwal] = useState<string[]>([]);
+  const [rencanaTerbuka, setRencanaTerbuka] = useState(false);
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -105,7 +107,7 @@ export default function BerandaScreen({
             .eq("siklus_id", s.id)
             .order("tanggal", { ascending: false })
             .limit(3000),
-          supabase.from("petak").select("id").eq("siklus_id", s.id),
+          supabase.from("petak").select("id, nama").eq("siklus_id", s.id),
           supabase
             .from("aplikasi")
             .select("jenis, tanggal, produk_id, jumlah_habis, created_at")
@@ -124,6 +126,19 @@ export default function BerandaScreen({
         ]);
       const expenseRows = expenseResult.data;
       const biayaBelumTersedia = !!expenseResult.error;
+
+      // Deteksi lahan baru vs bekas: ada petak bernama sama di siklus lain = lahan bekas.
+      const namaPetak = (ptkList ?? []).map((p) => (p as { nama?: string }).nama).filter(Boolean) as string[];
+      let lahanBaru: boolean | null = null;
+      if (namaPetak.length > 0) {
+        const { data: petakLama } = await supabase
+          .from("petak")
+          .select("id")
+          .in("nama", namaPetak)
+          .neq("siklus_id", s.id)
+          .limit(1);
+        lahanBaru = (petakLama ?? []).length === 0;
+      }
 
       let terkumpul = 0;
       const invIds = (invList ?? []).map((i) => i.id);
@@ -212,6 +227,7 @@ export default function BerandaScreen({
         modalKembali,
         sisaModal: Math.max(0, Number(s.kebutuhan_modal) - modalKembali),
         estimasiKondisi,
+        lahanBaru,
         petikanTerakhir: petList?.[0]
           ? {
               tanggal: petList[0].tanggal,
@@ -344,6 +360,33 @@ export default function BerandaScreen({
           </TouchableOpacity>
         ) : null}
       </View>
+      <TouchableOpacity style={styles.card} onPress={() => setRencanaTerbuka(!rencanaTerbuka)} activeOpacity={0.7}>
+        <Text style={styles.label}>🗂 Rencana Kerja Siklus {rencanaTerbuka ? "▲" : "▼"}</Text>
+        <Text style={styles.muted}>{RINGKASAN_TAHAP_RENCANA}</Text>
+        {rencanaTerbuka ? (
+          <View style={{ marginTop: 6 }}>
+            <Text style={[styles.muted, { fontSize: 12 }]}>{TUJUAN_BUDIDAYA}</Text>
+            {RENCANA_KERJA_SIKLUS.map((t) => (
+              <View key={t.judul} style={{ marginTop: 6 }}>
+                <Text style={[styles.muted, { fontSize: 12, fontWeight: "700" }]}>
+                  {t.judul} — {t.deskripsi}
+                </Text>
+                {varianUntukLahanBaru(t.varian, data.lahanBaru).map((v) => (
+                  <View key={v.label}>
+                    <Text style={[styles.muted, { fontSize: 11, fontWeight: "700" }]}>{v.label}:</Text>
+                    {v.kegiatan.map((k, i) => (
+                      <Text key={i} style={[styles.muted, { fontSize: 11 }]}>• {k}</Text>
+                    ))}
+                  </View>
+                ))}
+                {(t.kegiatan ?? []).map((k, i) => (
+                  <Text key={i} style={[styles.muted, { fontSize: 11 }]}>• {k}</Text>
+                ))}
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </TouchableOpacity>
       <View style={styles.card}>
         <Text style={styles.label}>
           Dana pemeliharaan (maks. {formatRupiah(DEFAULT_BATAS_CADANGAN)})

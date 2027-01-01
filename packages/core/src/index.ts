@@ -20,3 +20,4 @@ export * from "./lokasiCadangan.ts";
 export * from "./rekapBiaya.ts";
 export * from "./alokasiLaba.ts";
 export * from "./rekapModal.ts";
+export * from "./rencanaKerja.ts";
