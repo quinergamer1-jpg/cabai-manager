@@ -16,7 +16,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { muatLokasiCadangan } from "../lib/cadangan";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
-import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
 
 interface PiutangItem {
   id: string;
@@ -611,7 +611,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       setPiuTarget(null);
       await muatData();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pelunasan piutang."));
+      tampilkanError("Gagal mencatat pelunasan piutang", getErrMsg(e, "Pelunasan piutang belum tersimpan."));
     }
       },
     );
@@ -813,7 +813,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       setTalTarget(null);
       await muatData();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pembayaran talangan."));
+      tampilkanError("Gagal mencatat pembayaran talangan", getErrMsg(e, "Pembayaran talangan belum tersimpan."));
     } finally {
       setSaving(false);
     }
@@ -896,7 +896,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       setUtangAdminAkunId(null);
       await muatData();
     } catch (e) {
-      Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat pembayaran utang."));
+      tampilkanError("Gagal mencatat pembayaran utang", getErrMsg(e, "Pembayaran utang belum tersimpan."));
     } finally {
       setSaving(false);
     }
@@ -942,7 +942,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           setCuJenis("jasa");
           await muatData();
         } catch (e) {
-          Alert.alert("Gagal", getErrMsg(e, "Gagal mencatat hutang."));
+          tampilkanError("Gagal mencatat hutang", getErrMsg(e, "Hutang belum tersimpan."));
         } finally {
           setSaving(false);
         }
