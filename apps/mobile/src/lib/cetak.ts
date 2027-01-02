@@ -176,6 +176,7 @@ export function cetakNotaSlip(params: {
   namaPekerja: string;
   tanggalBayar: string;
   metodeBayar: string;
+  pembayaran?: { jumlah: number; sumber_dana: string; metode: string | null; akun: string }[];
   totalUpah: number;
   rincian: RincianSlipItem[];
   ttdNama?: string | null;
@@ -195,10 +196,15 @@ export function cetakNotaSlip(params: {
       </tr>`,
     )
     .join("");
+  const pembayaranRows = (params.pembayaran ?? []).map((p) => `<tr>
+    <td>${escapeHtml(p.sumber_dana === "cadangan" ? "Cadangan" : p.metode ?? "Metode")}</td>
+    <td>${escapeHtml(p.akun)}</td>
+    <td style="text-align:right">${formatRupiah(p.jumlah)}</td>
+  </tr>`).join("");
 
   const html = `
     <h1>NOTA PEMBAYARAN UPAH</h1>
-    <h2>Diterima dari: Pengelola · Tanggal: ${tanggalCetak(params.tanggalBayar)} · Metode: ${params.metodeBayar === "transfer" ? "Transfer" : "Tunai"}</h2>
+    <h2>Diterima dari: Pengelola · Tanggal: ${tanggalCetak(params.tanggalBayar)} · Metode: ${escapeHtml(params.metodeBayar)}</h2>
     <table>
       <thead>
         <tr><th>No</th><th>Tanggal</th><th>Kegiatan</th><th>Hari</th><th>Upah</th></tr>
@@ -208,6 +214,7 @@ export function cetakNotaSlip(params: {
         <tr><th colspan="4" style="text-align:right">TOTAL DIBAYAR</th><th style="text-align:right">${formatRupiah(params.totalUpah)}</th></tr>
       </tfoot>
     </table>
+    ${pembayaranRows ? `<h2>Rincian pembayaran</h2><table><thead><tr><th>Sumber/metode</th><th>Akun</th><th>Nominal</th></tr></thead><tbody>${pembayaranRows}</tbody></table>` : ""}
     <p style="margin-top:16px">Telah diterima upah di atas sejumlah <strong>${formatRupiah(params.totalUpah)}</strong> untuk pekerjaan sebagai berikut, dan menyatakan tidak ada tagihan upah lain atas rincian di atas.</p>
     ${blokTtdHtml(params.ttd ?? [
       { peran: "Pekerja", nama: params.ttdNama ?? params.namaPekerja, gambar: params.ttdGambar, tanggal: params.ttdPada },

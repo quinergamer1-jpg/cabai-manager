@@ -46,6 +46,7 @@ import {
 } from "../components/FormAktivitasLahanModal";
 import { FormBeliModal } from "../components/FormBeliModal";
 import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
+import RincianSaldoSiklus from "../components/RincianSaldoSiklus";
 import { cetakNotaPenjualanInvestor, cetakNotaPenjualanPembeli } from "../lib/cetak";
 import { muatLokasiCadangan } from "../lib/cadangan";
 
@@ -1486,6 +1487,7 @@ export default function CatatScreen({
 
   function renderAkunCadangan() {
     return <View>
+      {siklusId ? <RincianSaldoSiklus siklusId={siklusId} akunList={akunList} /> : null}
       <Text style={styles.label}>Akun tempat cadangan disimpan</Text>
       <Text style={styles.muted}>Uang akan diambil dari akun ini.</Text>
       <View style={styles.chipRow}>{akunList.map((a) => <TouchableOpacity key={a.id}
@@ -1497,9 +1499,9 @@ export default function CatatScreen({
   }
 
   function akunUntukMetode(metode: "tunai" | "transfer"): AkunDana[] {
-    return akunList.filter((a) =>
-      metode === "tunai" ? a.jenis === "kas" : a.jenis === "bank" || a.jenis === "ewallet",
-    );
+    return akunList.filter((a) => a.aktif && (
+      metode === "tunai" ? a.jenis === "kas" : a.jenis === "bank" || a.jenis === "ewallet"
+    ));
   }
 
   function renderAkunPicker() {
@@ -1507,12 +1509,22 @@ export default function CatatScreen({
     if (kandidat.length === 0) {
       return (
         <View style={{ marginTop: 8 }}>
-          <Text style={styles.label}>Bayar dari Akun (opsional)</Text>
+          <Text style={styles.label}>Bayar dari akun dana</Text>
           <Text style={styles.muted}>
             {pengMetode === "tunai"
-              ? "Belum ada akun Kas Tunai — kas pengelola tetap bisa dipakai tanpa rekening."
+              ? "Belum ada akun kas aktif. Pilih metode yang tersedia atau tambahkan akun kas."
               : "Belum ada rekening Bank/E-Wallet terdaftar."}
           </Text>
+          <View style={styles.chipRow}>
+            {(["tunai", "transfer"] as const).filter((m) => akunUntukMetode(m).length > 0).map((m) => (
+              <TouchableOpacity key={m} style={[styles.chip, pengMetode === m && styles.chipActive]} onPress={() => {
+                setPengMetode(m);
+                setPengAkunId(akunDefault(m));
+              }}>
+                <Text style={[styles.chipText, pengMetode === m && styles.chipTextActive]}>{m === "transfer" ? "Transfer" : "Tunai"}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
           {onBukaAkunDana ? (
             <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 6 }]} onPress={onBukaAkunDana}>
               <Text style={styles.secondaryBtnText}>＋ Tambah Akun Dana</Text>
@@ -1523,9 +1535,10 @@ export default function CatatScreen({
     }
     return (
       <View style={{ marginTop: 8 }}>
+        {siklusId ? <RincianSaldoSiklus siklusId={siklusId} akunList={akunList} /> : null}
         <Text style={styles.label}>Bayar dari Akun (opsional)</Text>
         <View style={styles.chipRow}>
-          {(["tunai", "transfer"] as const).map((m) => (
+          {(["tunai", "transfer"] as const).filter((m) => akunUntukMetode(m).length > 0).map((m) => (
             <TouchableOpacity
               key={m}
               style={[styles.chip, pengMetode === m && styles.chipActive]}
@@ -1583,7 +1596,7 @@ export default function CatatScreen({
         {appSumber === "kas" ? (
           <>
             <View style={styles.chipRow}>
-              {(["tunai", "transfer"] as const).map((m) => (
+              {(["tunai", "transfer"] as const).filter((m) => akunUntukMetode(m).length > 0).map((m) => (
                 <TouchableOpacity
                   key={m}
                   style={[styles.chip, appMetode === m && styles.chipActive]}
@@ -1616,9 +1629,19 @@ export default function CatatScreen({
               <>
                 <Text style={styles.muted}>
                   {appMetode === "tunai"
-                    ? "Belum ada akun Kas Tunai — kas pengelola tetap bisa dipakai tanpa rekening."
+                    ? "Belum ada akun kas aktif untuk mencatat sumber uang ini."
                     : "Belum ada rekening Bank/E-Wallet terdaftar."}
                 </Text>
+                <View style={styles.chipRow}>
+                  {(["tunai", "transfer"] as const).filter((m) => akunUntukMetode(m).length > 0).map((m) => (
+                    <TouchableOpacity key={m} style={[styles.chip, appMetode === m && styles.chipActive]} onPress={() => {
+                      setAppMetode(m);
+                      setAppAkunId(akunDefault(m));
+                    }}>
+                      <Text style={[styles.chipText, appMetode === m && styles.chipTextActive]}>{m === "transfer" ? "Transfer" : "Tunai"}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
                 {onBukaAkunDana ? (
                   <TouchableOpacity
                     style={[styles.secondaryBtn, { marginTop: 6 }]}
@@ -1638,13 +1661,7 @@ export default function CatatScreen({
   }
 
   function akunDefault(metode: "tunai" | "transfer"): string | null {
-    const jenisDicari = metode === "transfer" ? "bank" : "kas";
-    return (
-      akunList.find((a) => a.jenis === jenisDicari)?.id ??
-      akunList.find((a) => a.jenis === "kas")?.id ??
-      akunList[0]?.id ??
-      null
-    );
+    return akunUntukMetode(metode)[0]?.id ?? null;
   }
 
   function partBaru(jumlah: number, metode: "tunai" | "transfer" = "tunai"): PiuPart {
@@ -3248,7 +3265,7 @@ export default function CatatScreen({
                   {part.sumber === "kas" ? (
                     <>
                       <View style={styles.chipRow}>
-                        {(["tunai", "transfer"] as const).map((m) => (
+                        {(["tunai", "transfer"] as const).filter((m) => akunUntukMetode(m).length > 0).map((m) => (
                           <TouchableOpacity
                             key={m}
                             style={[styles.chip, part.metode === m && styles.chipActive]}
@@ -4162,7 +4179,7 @@ export default function CatatScreen({
                         <Text style={styles.label}>Bagian {idx + 1}</Text>
                         <TextInput style={styles.input} value={p.jumlahStr} keyboardType="numeric" onChangeText={(t) => setPetikTerimaParts((prev) => prev.map((x, i) => i === idx ? { ...x, jumlahStr: formatInputRibuan(t) } : x))} />
                         <View style={styles.chipRow}>
-                          {(["tunai", "transfer"] as const).map((m) => (
+                          {(["tunai", "transfer"] as const).filter((m) => akunUntukMetode(m).length > 0).map((m) => (
                             <TouchableOpacity key={m} style={[styles.chip, p.metode === m && styles.chipActive]} onPress={() => setPetikTerimaParts((prev) => prev.map((x, i) => i === idx ? { ...x, metode: m, akunId: null } : x))}>
                               <Text style={styles.chipText}>{m === "tunai" ? "Tunai" : "Transfer"}</Text>
                             </TouchableOpacity>
@@ -4327,7 +4344,7 @@ export default function CatatScreen({
                 <TouchableOpacity style={styles.chip} onPress={() => setPetikBayarParts(v => v.length ? [] : [bagianBaru(), bagianBaru()])}>
                   <Text style={styles.chipText}>{petikBayarParts.length ? "Gunakan satu akun" : "Bagi biaya panen ke beberapa akun"}</Text>
                 </TouchableOpacity>
-                {petikBayarParts.length ? <BagianAkun value={petikBayarParts} onChange={setPetikBayarParts} akun={akunList} izinkanCadangan
+                {petikBayarParts.length ? <BagianAkun value={petikBayarParts} onChange={setPetikBayarParts} akun={akunList} izinkanCadangan onKelolaAkunDana={onBukaAkunDana} siklusId={siklusId}
                   total={[petikBiayaPetik,petikBiayaSortir,petikBiayaPikul,petikBiayaKirim,petikBiayaKopi,petikBiayaRokok,petikBiayaMakan,petikBiayaBbm].reduce((a,t) => a+Number(t.replace(/\D/g, "") || "0"),0)} /> : renderAkunPicker()}
               </> : petikSumberDana === "cadangan" ? renderAkunCadangan() : null}
             </View>
@@ -5400,7 +5417,7 @@ export default function CatatScreen({
                   </>
                 ) : (
                   <View style={styles.subBox}>
-                    <BagianAkun value={opsParts} onChange={setOpsParts} akun={akunList} izinkanCadangan
+                    <BagianAkun value={opsParts} onChange={setOpsParts} akun={akunList} izinkanCadangan onKelolaAkunDana={onBukaAkunDana} siklusId={siklusId}
                       total={(keluarBiayaStatusBayar === "sudah" ? Number(keluarTotalStr.replace(/\D/g, "") || 0) : 0) +
                         (keluarPekerjaIds.length ? (keluarStatusBayarUpah === "sudah" ? hitungRincianPengeluaranOps({
                           jumlahPekerja: keluarPekerjaIds.length, lamaHari: Number(keluarLamaHari.replace(",", ".") || 0),
@@ -5556,7 +5573,7 @@ export default function CatatScreen({
                     keyboardType="numeric"
                   />
                   <View style={[styles.chipRow, { marginTop: 6 }]}>
-                    {(["tunai", "transfer"] as const).map((m) => (
+                    {(["tunai", "transfer"] as const).filter((m) => akunUntukMetode(m).length > 0).map((m) => (
                       <TouchableOpacity
                         key={m}
                         style={[styles.chip, part.metode === m && styles.chipActive]}

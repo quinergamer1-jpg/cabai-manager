@@ -15,6 +15,7 @@ import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, todayIso } from "../lib/utils";
 import { muatLokasiCadangan } from "../lib/cadangan";
 import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
+import RincianSaldoSiklus from "../components/RincianSaldoSiklus";
 import * as Print from "expo-print";
 
 interface AkunDana {
@@ -394,9 +395,10 @@ export default function PenutupanBayarScreen({
                 ) : null}
 
                 <Text style={styles.label}>Sumber dana · dapat dibagi antara kas/rekening dan cadangan</Text>
+                {!(bagianInvestor[p.id] ?? []).length && siklusId ? <RincianSaldoSiklus siklusId={siklusId} akunList={akunList as any} /> : null}
                 {(bagianInvestor[p.id] ?? []).length ? <BagianAkun value={bagianInvestor[p.id] ?? []}
                   onChange={(v) => setBagianInvestor((prev) => ({ ...prev, [p.id]: v }))}
-                  akun={akunList as any} total={totalInput} izinkanCadangan /> : <TouchableOpacity style={styles.chip}
+                  akun={akunList as any} total={totalInput} izinkanCadangan siklusId={siklusId} /> : <TouchableOpacity style={styles.chip}
                     onPress={() => setBagianInvestor((prev) => ({ ...prev, [p.id]: [bagianBaru(totalInput)] }))}>
                     <Text style={styles.chipText}>Atur akun dan metode pembayaran</Text>
                   </TouchableOpacity>}
@@ -431,8 +433,9 @@ export default function PenutupanBayarScreen({
             {sL > 0 ? <TextInput style={styles.input} keyboardType="numeric" value={b.laba}
               placeholder={`Bagian laba · sisa ${formatRupiah(sL)}`}
               onChangeText={(v) => setBayar((prev) => ({ ...prev, [key]: { ...b, laba: formatInputRibuan(v) } }))} /> : null}
+            {!(bagianPihak[key] ?? []).length && siklusId ? <RincianSaldoSiklus siklusId={siklusId} akunList={akunList as any} /> : null}
             {(bagianPihak[key] ?? []).length ? <BagianAkun value={bagianPihak[key] ?? []}
-              onChange={(v) => setBagianPihak((prev) => ({ ...prev, [key]: v }))} akun={akunList as any} total={total} izinkanCadangan /> :
+              onChange={(v) => setBagianPihak((prev) => ({ ...prev, [key]: v }))} akun={akunList as any} total={total} izinkanCadangan siklusId={siklusId} /> :
               <TouchableOpacity style={styles.chip} onPress={() => setBagianPihak((prev) => ({ ...prev, [key]: [bagianBaru(total)] }))}>
                 <Text style={styles.chipText}>Atur akun dan metode pembayaran</Text></TouchableOpacity>}
             <TouchableOpacity style={[styles.primaryBtn, saving && { backgroundColor: warna.nonaktif }]} disabled={saving} onPress={() => bayarPihakPengelola(pihak)}>

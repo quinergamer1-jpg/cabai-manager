@@ -20,6 +20,7 @@ import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { muatLokasiCadangan } from "../lib/cadangan";
 import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
+import RincianSaldoSiklus from "../components/RincianSaldoSiklus";
 
 interface InvestorRow {
   id: string;
@@ -898,8 +899,9 @@ ${(function () {
               setBayarSumber("kas");
               setBagianBayar(v => v.length ? [] : [bagianBaru(Number(bayarJumlahStr.replace(/\D/g, "") || "0")), bagianBaru()]);
             }}><Text style={styles.chipText}>{bagianBayar.length ? "Gunakan satu akun" : "Bagi pembayaran ke beberapa akun"}</Text></TouchableOpacity>
-            {bagianBayar.length ? <BagianAkun value={bagianBayar} onChange={setBagianBayar} akun={akunList} izinkanCadangan
+            {bagianBayar.length ? <BagianAkun value={bagianBayar} onChange={setBagianBayar} akun={akunList} izinkanCadangan siklusId={siklusId}
               total={Number(bayarJumlahStr.replace(/\D/g, "") || "0")} /> : <>
+            {siklusId ? <RincianSaldoSiklus siklusId={siklusId} akunList={akunList} /> : null}
             <Text style={styles.fieldLabel}>Sumber dana</Text>
             <View style={{ flexDirection: "row", gap: 8 }}>
               {(["kas", "cadangan"] as const).map((s) => (

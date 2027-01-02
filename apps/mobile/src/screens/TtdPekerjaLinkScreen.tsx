@@ -28,6 +28,7 @@ interface SlipData {
   jumlah_catatan: number;
   rincian: RincianSlipItem[];
   metode_bayar: string;
+  pembayaran?: { jumlah: number; sumber_dana: string; metode: string | null; akun: string }[];
   created_at: string;
   status_ttd: "menunggu" | "ditandatangani";
   ttd_pekerja: string | null;
@@ -107,11 +108,15 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
           const rincianLines = (slip.rincian ?? [])
             .map((it) => `• ${formatTanggalNota(it.tanggal, true)} ${it.kegiatan ?? ""} (${it.jumlah_hari}h) ${formatRupiah(Number(it.upah))}`)
             .join("\n");
+          const pembayaranLines = (slip.pembayaran ?? []).map((p) =>
+            `• ${p.sumber_dana === "cadangan" ? "Cadangan" : p.metode ?? "Metode"} · ${p.akun}: ${formatRupiah(Number(p.jumlah))}`,
+          ).join("\n");
           const link = typeof window !== "undefined" ? window.location.href : "";
           const caption = [
             "✓ TTD NOTA UPAH",
             `Penerima: ${paraf.trim() || slip.nama_pekerja}`,
-            `Total: ${formatRupiah(Number(slip.total_upah))} (${slip.metode_bayar === "transfer" ? "Transfer" : "Tunai"})`,
+            `Total: ${formatRupiah(Number(slip.total_upah))} (${slip.metode_bayar})`,
+            pembayaranLines ? `Pembagian pembayaran:\n${pembayaranLines}` : "Rincian akun tidak tersedia untuk slip lama.",
             `Rincian (${slip.jumlah_catatan} catatan):`,
             rincianLines,
             link ? `\nLihat nota: ${link}` : "",
@@ -146,6 +151,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
       namaPekerja: slip.nama_pekerja,
       tanggalBayar: formatTanggal(slip.created_at),
       metodeBayar: slip.metode_bayar,
+      pembayaran: slip.pembayaran ?? [],
       totalUpah: Number(slip.total_upah),
       rincian: slip.rincian ?? [],
       ttdNama: slip.ttd_pekerja,
@@ -181,11 +187,17 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
       <Text style={styles.title}>NOTA PEMBAYARAN UPAH</Text>
       <Text style={styles.subtitle}>
         {slip.nama_pekerja} · {formatTanggal(slip.created_at)} ·{" "}
-        {slip.metode_bayar === "transfer" ? "Transfer" : "Tunai"}
+        {slip.metode_bayar}
       </Text>
 
       <View style={styles.card}>
         <Text style={styles.total}>Total Dibayar: {formatRupiah(Number(slip.total_upah))}</Text>
+        <Text style={styles.muted}>Rincian pembayaran:</Text>
+        {(slip.pembayaran ?? []).length ? (slip.pembayaran ?? []).map((p, i) => (
+          <Text key={`${p.akun}-${i}`} style={styles.itemText}>
+            • {p.sumber_dana === "cadangan" ? "Cadangan" : p.metode} · {p.akun}: {formatRupiah(Number(p.jumlah))}
+          </Text>
+        )) : <Text style={styles.muted}>Rincian akun tidak tersedia untuk slip lama.</Text>}
         <Text style={styles.muted}>Rincian ({slip.jumlah_catatan} catatan):</Text>
         {(slip.rincian ?? []).map((it, i) => (
           <View key={i} style={styles.itemRow}>

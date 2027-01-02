@@ -15,6 +15,8 @@ Mencatat pekerja, absensi, dan upah. Nama pekerja boleh dikosongkan.
 - Di form aktivitas lapangan, metode upah `Hutang (Belum Dibayar)` mencatat upah sebagai saldo belum dibayar pada absensi masing-masing pekerja. Pekerja tersebut adalah pihak yang berpiutang; pembayaran baru memotong akun ketika dicatat di menu Utang Piutang.
 - Simpan aktivitas lapangan, absensi, pembayaran upah langsung, biaya tambahan, dan hutang biaya aktivitas dilakukan satu transaksi database.
 - Operasional yang mencatat absensi, biaya multi-akun, atau hutang juga disimpan satu transaksi. Jika ada bagian gagal, seluruh penyimpanan dibatalkan.
+- Pembayaran slip upah dapat dibagi per bagian ke beberapa kas, rekening/e-wallet, dan cadangan. Nominal bagian wajib tepat sama dengan total upah yang dibayar; database memeriksa saldo tersedia per siklus dan menyimpan seluruh bagian bersama slip, absensi, serta pengeluaran dalam satu transaksi.
+- Slip pekerja, bukti Telegram, dan PDF menampilkan nominal, sumber/metode, serta nama akun untuk setiap bagian pembayaran. Slip lama yang belum menyimpan rincian akun tetap menampilkan catatan bahwa rincian tersebut belum tersedia.
 - Koreksi absensi belum dibayar dilakukan dengan catatan pembalik dan catatan pengganti dalam satu transaksi, serta wajib mencatat alasan. Catatan yang sudah dibayar tidak dapat dikoreksi langsung agar slip dan saldo tetap selaras.
 
 ## Aturan

@@ -19,6 +19,8 @@ import { muatLokasiCadangan } from "../lib/cadangan";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
 import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
 import { salinTautan } from "../lib/salinTautan";
+import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
+import RincianSaldoSiklus from "../components/RincianSaldoSiklus";
 
 interface PiutangItem {
   id: string;
@@ -112,15 +114,18 @@ function PartEditor({
   akunList,
   akunDefault,
   denganCadangan = false,
+  siklusId,
 }: {
   parts: PiuPart[];
   onChange: (next: PiuPart[]) => void;
   akunList: SaldoAkun[];
   akunDefault: (m: "tunai" | "transfer") => string | null;
   denganCadangan?: boolean;
+  siklusId?: string | null;
 }) {
   return (
     <>
+      {siklusId ? <RincianSaldoSiklus siklusId={siklusId} akunList={akunList} /> : null}
       {parts.map((part, idx) => (
         <View key={idx} style={{ marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: warna.garis, gap: 6 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
@@ -187,7 +192,9 @@ function PartEditor({
           ) : (
             <>
               <View style={{ flexDirection: "row", gap: 8 }}>
-                {(["tunai", "transfer"] as const).map((m) => (
+                {(["tunai", "transfer"] as const).filter((m) =>
+                  akunList.some((a) => a.aktif && (m === "tunai" ? a.jenis === "kas" : a.jenis === "bank" || a.jenis === "ewallet")),
+                ).map((m) => (
                   <TouchableOpacity
                     key={m}
                     style={[
@@ -209,9 +216,9 @@ function PartEditor({
                   </TouchableOpacity>
                 ))}
               </View>
-              {akunList.length > 0 ? (
+              {akunList.filter((a) => a.aktif && (part.metode === "tunai" ? a.jenis === "kas" : a.jenis === "bank" || a.jenis === "ewallet")).length > 0 ? (
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                  {akunList.map((a) => (
+                  {akunList.filter((a) => a.aktif && (part.metode === "tunai" ? a.jenis === "kas" : a.jenis === "bank" || a.jenis === "ewallet")).map((a) => (
                     <TouchableOpacity
                       key={a.id}
                       style={[
@@ -227,7 +234,7 @@ function PartEditor({
                     </TouchableOpacity>
                   ))}
                 </View>
-              ) : null}
+              ) : <Text style={styles.muted}>Tidak ada akun aktif untuk metode ini. Tambahkan akun yang sesuai sebelum menyimpan pembayaran.</Text>}
             </>
           )}
         </View>
@@ -278,14 +285,12 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   const [talangan, setTalangan] = useState<TalanganItem[]>([]);
   const [piuTarget, setPiuTarget] = useState<PiutangItem | null>(null);
   const [piuParts, setPiuParts] = useState<PiuPart[]>([]);
-  const [slipAkunId, setSlipAkunId] = useState<string | null>(null);
+  const [slipParts, setSlipParts] = useState<BagianAkunInput[]>([]);
   const [akunList, setAkunList] = useState<SaldoAkun[]>([]);
   const [terpilih, setTerpilih] = useState<Set<string>>(new Set());
   const [slipItems, setSlipItems] = useState<UpahItem[] | null>(null);
   const [slipBayar, setSlipBayar] = useState<Record<string, string>>({});
   const [slipTersimpan, setSlipTersimpan] = useState<{ token: string; nama: string; total: number; noHp: string | null } | null>(null);
-  const [metodeBayar, setMetodeBayar] = useState<"tunai" | "transfer">("tunai");
-  const [sumberDana, setSumberDana] = useState<"kas" | "cadangan">("kas");
   const [talTarget, setTalTarget] = useState<TalanganItem | null>(null);
   const [talParts, setTalParts] = useState<PiuPart[]>([]);
   const [utang, setUtang] = useState<UtangItem[]>([]);
@@ -515,13 +520,15 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
   }, [muatData]);
 
   function akunDefault(metode: "tunai" | "transfer"): string | null {
-    const jenisDicari = metode === "transfer" ? "bank" : "kas";
-    return (
-      akunList.find((a) => a.jenis === jenisDicari)?.id ??
-      akunList.find((a) => a.jenis === "kas")?.id ??
-      akunList[0]?.id ??
-      null
-    );
+    return akunList.find((a) => a.aktif && (metode === "tunai"
+      ? a.jenis === "kas"
+      : a.jenis === "bank" || a.jenis === "ewallet"))?.id ?? null;
+  }
+
+  function akunUntukMetode(metode: "tunai" | "transfer"): SaldoAkun[] {
+    return akunList.filter((a) => a.aktif && (metode === "tunai"
+      ? a.jenis === "kas"
+      : a.jenis === "bank" || a.jenis === "ewallet"));
   }
 
   function partBaru(jumlah: number, metode: "tunai" | "transfer" = "tunai"): PiuPart {
@@ -640,29 +647,35 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       return;
     }
     const totalBayarSlip = bayarPerItem.reduce((a, b) => a + b.bayar, 0);
-    if (sumberDana === "cadangan") {
-      if (!slipAkunId || bayarPerItem.some((b) => !b.item.siklusId)) {
-        Alert.alert("Validasi", "Pilih akun cadangan dan pastikan semua upah terkait siklus.");
+    const bagian = angkaBagian(slipParts);
+    if (!bagian.length || bagian.some((p) => p.jumlah <= 0 || !p.akunId)) {
+      Alert.alert("Rincian pembayaran belum lengkap", "Isi nominal dan pilih akun untuk setiap bagian pembayaran.");
+      return;
+    }
+    const jumlahBagian = bagian.reduce((a, p) => a + p.jumlah, 0);
+    if (jumlahBagian !== totalBayarSlip) {
+      Alert.alert("Total belum cocok", `Rincian akun berjumlah ${formatRupiah(jumlahBagian)}, sedangkan upah yang akan dibayar ${formatRupiah(totalBayarSlip)}.`);
+      return;
+    }
+    for (const p of bagian) {
+      const a = akunList.find((x) => x.id === p.akunId && x.aktif);
+      if (!a || (p.sumber !== "cadangan" && (p.metode === "tunai" ? a.jenis !== "kas" : a.jenis !== "bank" && a.jenis !== "ewallet"))) {
+        Alert.alert("Akun tidak cocok", "Periksa akun aktif yang dipilih untuk metode setiap bagian pembayaran.");
         return;
       }
-      const perSiklus = new Map<string, number>();
-      for (const b of bayarPerItem) {
-        const id = b.item.siklusId!;
-        perSiklus.set(id, (perSiklus.get(id) ?? 0) + b.bayar);
+    }
+    try {
+      const cadanganPerAkun = new Map<string, number>();
+      for (const p of bagian) if (p.sumber === "cadangan" && p.akunId) {
+        cadanganPerAkun.set(p.akunId, (cadanganPerAkun.get(p.akunId) ?? 0) + p.jumlah);
       }
-      try {
-        for (const [id, jumlah] of perSiklus) {
-          const pesan = await validasiBagianCadangan([{ sumber: "cadangan", akunId: slipAkunId, jumlah }], id);
-          if (pesan) { Alert.alert("Periksa cadangan", pesan); return; }
-        }
-        if ((akunList.find((a) => a.id === slipAkunId)?.saldo ?? 0) < totalBayarSlip) {
-          Alert.alert("Saldo tidak cukup", "Saldo akun tidak cukup untuk seluruh slip.");
-          return;
-        }
-      } catch (e) {
-        Alert.alert("Gagal memeriksa cadangan", getErrMsg(e, "Muat ulang lokasi cadangan."));
-        return;
+      for (const [akunId, jumlah] of cadanganPerAkun) {
+        const pesan = await validasiBagianCadangan([{ sumber: "cadangan", akunId, jumlah }], siklusSlip);
+        if (pesan) { Alert.alert("Periksa cadangan", pesan); return; }
       }
+    } catch (e) {
+      Alert.alert("Gagal memeriksa cadangan", getErrMsg(e, "Muat ulang lokasi cadangan."));
+      return;
     }
     const adaParsial = bayarPerItem.some((b) => b.bayar < sisaUpah(b.item));
     const rincianRingkas = bayarPerItem
@@ -673,7 +686,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
       .join("\n");
     konfirmasiSimpan(
       "Buat Slip Pembayaran Upah",
-      `Pekerja: ${targets[0].pekerjaNama}\nJumlah catatan: ${targets.length}\nTotal dibayar: ${formatRupiah(totalBayarSlip)}${adaParsial ? " (ada pembayaran sebagian)" : ""}\nMetode: ${metodeBayar.toUpperCase()}\nSumber dana: ${sumberDana}${slipAkunId ? ` · ${akunList.find((a) => a.id === slipAkunId)?.nama ?? ""}` : ""}\n\n${rincianRingkas}`,
+      `Pekerja: ${targets[0].pekerjaNama}\nJumlah catatan: ${targets.length}\nTotal dibayar: ${formatRupiah(totalBayarSlip)}${adaParsial ? " (ada pembayaran sebagian)" : ""}\nPembagian pembayaran:\n${bagian.map((p) => `• ${p.sumber === "cadangan" ? "Cadangan" : p.metode} · ${akunList.find((a) => a.id === p.akunId)?.nama ?? "Akun"}: ${formatRupiah(p.jumlah)}`).join("\n")}\n\n${rincianRingkas}`,
       async () => {
     setSaving(true);
     try {
@@ -689,19 +702,21 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
         sisa_setelah: sisaUpah(b.item) - b.bayar,
       }));
 
-      const pengeluaran = [{
+      const pengeluaran = bagian.map((p) => ({
         id: makeUuid(),
         siklus_id: siklusSlip,
         tanggal: todayIso(),
         kategori: "tenaga_kerja",
-        barang_jasa: `Pelunasan Upah ${targets[0].pekerjaNama} (${targets.length} catatan, slip, ${metodeBayar.toUpperCase()})${adaParsial ? " [sebagian]" : ""}`,
-        total: totalBayarSlip,
-        sumber_dana: sumberDana === "cadangan" ? "cadangan" : "kas",
-        akun_id: slipAkunId,
-        metode: metodeBayar,
+        barang_jasa: `Pembayaran upah ${targets[0].pekerjaNama} · ${p.sumber === "cadangan" ? "cadangan" : p.metode}${adaParsial ? " · sebagian" : ""}`,
+        total: p.jumlah,
+        sumber_dana: p.sumber === "cadangan" ? "cadangan" : "kas",
+        akun_id: p.akunId,
+        metode: p.sumber === "cadangan" ? null : p.metode,
         status_anggaran: "dalam_pagu",
         created_by: penggunaId,
-      }];
+      }));
+      const metodeRingkas = bagian.length > 1 ? "campuran" : bagian[0].sumber === "cadangan" ? "cadangan" : bagian[0].metode;
+      const sumberRingkas = new Set(bagian.map((p) => p.sumber ?? "kas")).size > 1 ? "campuran" : bagian[0].sumber ?? "kas";
       const { data: hasil, error } = await supabase.rpc("bayar_upah_terpadu", {
         p_slip: {
           pekerja_id: targets[0].pekerja_id,
@@ -710,8 +725,9 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
           total_upah: totalBayarSlip,
           jumlah_catatan: targets.length,
           rincian,
-          metode_bayar: metodeBayar,
-          sumber_dana: sumberDana,
+          metode_bayar: metodeRingkas,
+          sumber_dana: sumberRingkas,
+          bagian_pembayaran: bagian.map((p) => ({ jumlah: p.jumlah, metode: p.sumber === "cadangan" ? null : p.metode, sumber_dana: p.sumber ?? "kas", akun_id: p.akunId })),
           created_by: penggunaId,
         },
         p_pembayaran: bayarPerItem.map((b) => ({ absensi_id: b.item.id, dibayar: b.bayar })),
@@ -1145,10 +1161,10 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                           style={[styles.secondaryBtn, { marginTop: 6, backgroundColor: warna.hijauTua }]}
                           onPress={() => {
                             setSlipItems(dipilih);
-                            setSlipAkunId(akunDefault("tunai"));
                             setSlipBayar(
                               Object.fromEntries(dipilih.map((d) => [d.id, formatInputRibuan(String(sisaUpah(d)))])),
                             );
+                            setSlipParts([{ ...bagianBaru(total), akunId: akunDefault("tunai") }]);
                           }}
                         >
                           <Text style={[styles.secondaryBtnText, { color: warna.putih }]}>
@@ -1360,7 +1376,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
               {piuTarget?.pembeli} · Tagihan {formatRupiah(piuTarget?.jumlah ?? 0)} · Sisa{" "}
               {formatRupiah((piuTarget?.jumlah ?? 0) - (piuTarget?.terbayar ?? 0))}
             </Text>
-            <PartEditor parts={piuParts} onChange={setPiuParts} akunList={akunList} akunDefault={akunDefault} />
+            <PartEditor parts={piuParts} onChange={setPiuParts} akunList={akunList} akunDefault={akunDefault} siklusId={piuTarget?.siklus_id} />
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
               <Text style={styles.muted}>
                 Total: {formatRupiah(piuParts.reduce((a, p) => a + Number(p.jumlahStr.replace(/\D/g, "") || "0"), 0))} / Sisa {formatRupiah((piuTarget?.jumlah ?? 0) - (piuTarget?.terbayar ?? 0))}
@@ -1428,77 +1444,15 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
                 </View>
               );
             })}
-            <Text style={[styles.muted, { marginTop: 8 }]}>Metode Pembayaran:</Text>
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
-              {(["tunai", "transfer"] as const).map((m) => (
-                <TouchableOpacity
-                  key={m}
-                  style={[
-                    styles.secondaryBtn,
-                    { flex: 1 },
-                    metodeBayar === m && { backgroundColor: warna.hijauGelap, borderColor: warna.hijauGelap },
-                  ]}
-                  onPress={() => {
-                    setMetodeBayar(m);
-                    setSlipAkunId(akunDefault(m));
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.secondaryBtnText,
-                      metodeBayar === m && { color: warna.putih },
-                    ]}
-                  >
-                    {m === "tunai" ? "Tunai" : "Transfer"}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <Text style={[styles.muted, { marginTop: 8 }]}>Sumber Dana (otomatis potong saldo):</Text>
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
-              {(["kas", "cadangan"] as const).map((s) => (
-                <TouchableOpacity
-                  key={s}
-                  style={[
-                    styles.secondaryBtn,
-                    { flex: 1 },
-                    sumberDana === s && { backgroundColor: warna.hijauGelap, borderColor: warna.hijauGelap },
-                  ]}
-                  onPress={() => setSumberDana(s)}
-                >
-                  <Text
-                    style={[
-                      styles.secondaryBtnText,
-                      sumberDana === s && { color: warna.putih },
-                    ]}
-                  >
-                    {s === "kas" ? "Kas / rekening" : "Dana cadangan"}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            {akunList.length > 0 ? (
-              <>
-                <Text style={[styles.muted, { marginTop: 8 }]}>Dibayar dari Akun:</Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
-                  {akunList.map((a) => (
-                    <TouchableOpacity
-                      key={a.id}
-                      style={[
-                        styles.secondaryBtn,
-                        { paddingHorizontal: 12, minHeight: 36 },
-                        slipAkunId === a.id && { backgroundColor: warna.hijauGelap, borderColor: warna.hijauGelap },
-                      ]}
-                      onPress={() => setSlipAkunId(a.id)}
-                    >
-                      <Text style={[styles.secondaryBtnText, slipAkunId === a.id && { color: warna.putih }]}>
-                        {a.nama}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </>
-            ) : null}
+            <Text style={[styles.muted, { marginTop: 10, fontWeight: "700" }]}>Pembagian pembayaran (tunai, transfer, dan/atau cadangan)</Text>
+            <BagianAkun
+              value={slipParts}
+              onChange={setSlipParts}
+              akun={akunList}
+              total={(slipItems ?? []).reduce((a, b) => a + Number((slipBayar[b.id] ?? "").replace(/\D/g, "") || "0"), 0)}
+              izinkanCadangan
+              siklusId={slipItems?.[0]?.siklusId}
+            />
             <Text style={[styles.muted, { marginTop: 8, color: warna.cokelat }]}>
               Setelah slip dibuat, pembayaran dicatat per catatan — catatan lunas hanya bila terbayar penuh,
               sisanya tetap hutang. Ubah nominal di atas untuk bayar sebagian. Pekerja menandatangani lewat link nota.
@@ -1574,7 +1528,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
               {talTarget?.tujuan}
             </Text>
             <Text style={[styles.muted, { marginTop: 8, fontWeight: "700" }]}>Pembayaran (bisa multi-akun / cicilan):</Text>
-            <PartEditor parts={talParts} onChange={setTalParts} akunList={akunList} akunDefault={akunDefault} denganCadangan />
+            <PartEditor parts={talParts} onChange={setTalParts} akunList={akunList} akunDefault={akunDefault} denganCadangan siklusId={talTarget?.siklusId} />
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
               <Text style={styles.muted}>
                 Total: {formatRupiah(partsAngka(talParts).reduce((a, p) => a + p.jumlah, 0))} / Sisa{" "}
@@ -1620,7 +1574,7 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
               {formatRupiah(Math.max(0, (utangTarget?.jumlah ?? 0) - (utangTarget?.terbayar ?? 0)))}
             </Text>
             <Text style={[styles.muted, { marginTop: 8, fontWeight: "700" }]}>Pembayaran (multi-akun / cicilan):</Text>
-            <PartEditor parts={utangParts} onChange={setUtangParts} akunList={akunList} akunDefault={akunDefault} denganCadangan />
+            <PartEditor parts={utangParts} onChange={setUtangParts} akunList={akunList} akunDefault={akunDefault} denganCadangan siklusId={utangTarget?.siklusId} />
             <Text style={styles.muted}>Biaya admin (Rp, opsional)</Text>
             <TextInput style={styles.input} value={utangAdminStr} onChangeText={(t) => setUtangAdminStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="0" />
             {Number(utangAdminStr.replace(/\D/g, "") || "0") > 0 && (

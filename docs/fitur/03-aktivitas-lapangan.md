@@ -13,6 +13,7 @@ Mencatat pemupukan, kocor, semprot, dan kondisi tanaman, dengan input cepat.
 - Biaya tambahan aktivitas (kopi, rokok, makan, BBM) dapat dibayar langsung atau dicatat sebagai hutang. Jika hutang, pihak pemberi hutang wajib diisi per biaya; hanya tabel `utang` yang dicatat saat itu, tanpa mengurangi akun dana atau membuat pengeluaran sampai pelunasan.
 - Aplikasi, absensi, biaya yang dibayar, dan utang biaya aktivitas disimpan atomik. Kegagalan saldo, stok, atau validasi membatalkan seluruh pencatatan. Stok dicek ulang di database saat penyimpanan agar dua aktivitas bersamaan tidak memakai stok yang sama.
 - Form aktivitas yang mencatat pembayaran upah atau biaya menyediakan panel rincian saldo siklus: saldo fisik akun, alokasi siklus, cadangan, dan saldo tersedia. Saldo rekening fisik gabungan dibedakan jelas dari dana siklus.
+- Form pembayaran multi-akun menampilkan panel saldo siklus yang sama. Pemeriksaan akhir saldo tetap dilakukan atomik oleh database ketika transaksi disimpan.
 - Input cepat: tanggal hari ini, produk terakhir, dosis terakhir, cuaca terakhir.
 - Riwayat aplikasi: kartu per entri, filter jenis dan tanggal.
 - Form pengamatan: jenis, tingkat, petak, tindakan. Untuk hama/penyakit, pengguna boleh mengisi jumlah sampel yang benar-benar diperiksa dan terdampak; persentase dihitung otomatis dari dua angka tersebut. Kedua angka harus diisi bersama, dan terdampak tidak boleh lebih besar dari diperiksa. Foto dikirim lewat Telegram.

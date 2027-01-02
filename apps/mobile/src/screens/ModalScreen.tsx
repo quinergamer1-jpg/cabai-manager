@@ -27,6 +27,7 @@ import { hitungProyeksiBerjalan, type ProyeksiBerjalan } from "../lib/proyeksi";
 import { waLink, getPenggunaId, getPenggunaNama } from "../lib/utils";
 import { useModalTtd } from "../components/TtdMultiModal";
 import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
+import RincianSaldoSiklus from "../components/RincianSaldoSiklus";
 import KontribusiNonTunai from "../components/KontribusiNonTunai";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { salinTautan } from "../lib/salinTautan";
@@ -103,9 +104,11 @@ async function sha256Hex(text: string): Promise<string> {
 export default function ModalScreen({
   siklusId,
   onSiklusDibuat,
+  onKelolaAkunDana,
 }: {
   siklusId?: string | null;
   onSiklusDibuat?: (id: string) => Promise<void> | void;
+  onKelolaAkunDana?: () => void;
 }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -160,6 +163,8 @@ export default function ModalScreen({
   const [saldoAkunSetoran, setSaldoAkunSetoran] = useState<Record<string, SaldoAkunSiklus>>({});
   const [akunSetoranError, setAkunSetoranError] = useState<string | null>(null);
   const [savingSetoran, setSavingSetoran] = useState(false);
+  const akunKasAktif = akunList.filter((a) => a.aktif && a.jenis === "kas");
+  const akunNonKasAktif = akunList.filter((a) => a.aktif && a.jenis !== "kas");
 
   // Blok TTD bersama untuk semua dokumen cetak
   const { mintaTtd, modalTtd } = useModalTtd();
@@ -843,7 +848,9 @@ export default function ModalScreen({
               return;
             }
             setSelectedInvestorId(investors[0].id);
-            const cocok = akunList.filter((a) => a.aktif && (caraBayar === "transfer" ? a.jenis !== "kas" : a.jenis === "kas"));
+            const metodeAwal = akunNonKasAktif.length > 0 ? "transfer" : "tunai";
+            setCaraBayar(metodeAwal);
+            const cocok = metodeAwal === "transfer" ? akunNonKasAktif : akunKasAktif;
             setAkunId(cocok.length === 1 ? cocok[0].id : null);
             setShowSetoranModal(true);
           }}
@@ -1089,10 +1096,11 @@ export default function ModalScreen({
             <TouchableOpacity style={styles.chip} onPress={() => setBagianSetoran(v => v.length ? [] : [bagianBaru(jumlahDraftSetoran), bagianBaru()])}>
               <Text style={styles.chipText}>{bagianSetoran.length ? "Gunakan satu akun" : "Bagi ke beberapa akun"}</Text>
             </TouchableOpacity>
-            {bagianSetoran.length ? <BagianAkun value={bagianSetoran} onChange={setBagianSetoran} akun={akunList} total={jumlahDraftSetoran} rincianSaldoAkun={saldoAkunSetoran} /> : <>
+            {bagianSetoran.length ? <BagianAkun value={bagianSetoran} onChange={setBagianSetoran} akun={akunList} total={jumlahDraftSetoran} rincianSaldoAkun={saldoAkunSetoran} onKelolaAkunDana={onKelolaAkunDana} siklusId={siklus?.id} /> : <>
+            {siklus?.id ? <RincianSaldoSiklus siklusId={siklus.id} akunList={akunList} /> : null}
             <Text style={styles.label}>Cara bayar</Text>
             <View style={styles.chipRow}>
-              {(["transfer", "tunai"] as const).map((cb) => (
+              {([...(akunNonKasAktif.length ? ["transfer" as const] : []), ...(akunKasAktif.length ? ["tunai" as const] : [])]).map((cb) => (
                 <TouchableOpacity
                   key={cb}
                   style={[styles.chip, caraBayar === cb && styles.chipActive]}
@@ -1109,10 +1117,10 @@ export default function ModalScreen({
               ))}
             </View>
 
-            {akunList.length > 0 ? (
+            {akunKasAktif.length > 0 || akunNonKasAktif.length > 0 ? (
               <>
                 <Text style={styles.label}>Masuk ke Akun</Text>
-                <Text style={styles.muted}>Setiap akun menampilkan saldo fisik seluruh siklus dan alokasi siklus ini. Nilai Rp0 tetap ditampilkan.</Text>
+                <Text style={styles.muted}>Akun kas, rekening, dan e-wallet adalah daftar bersama untuk semua siklus. Saldo dirinci untuk siklus yang dipilih; nilai Rp0 juga ditampilkan.</Text>
                 {akunSetoranError ? <Text style={styles.errorText}>{akunSetoranError}</Text> : null}
                 {akunSetoranError ? <TouchableOpacity style={styles.refreshAccountsBtn} onPress={() => void muatData()}>
                   <Text style={styles.refreshAccountsText}>Muat ulang akun dan saldo</Text>
@@ -1134,12 +1142,13 @@ export default function ModalScreen({
                     </TouchableOpacity>
                   ))}
                 </View>
-                {akunList.filter((a) => a.aktif && (caraBayar === "transfer" ? a.jenis !== "kas" : a.jenis === "kas")).length === 0
-                  ? <Text style={styles.errorText}>Tidak ada akun aktif untuk metode {caraBayar === "tunai" ? "tunai" : "transfer"}. Tambahkan akun kas atau rekening/e-wallet yang sesuai.</Text>
-                  : null}
               </>
             ) : <>
-              <Text style={styles.errorText}>{akunSetoranError ?? "Belum ada akun dana aktif. Tambahkan akun dana sebelum mencatat setoran."}</Text>
+              <Text style={styles.errorText}>{akunSetoranError ?? "Belum ada akun dana aktif. Tambahkan akun kas, rekening, atau e-wallet sebelum mencatat setoran."}</Text>
+              <Text style={styles.muted}>Akun dana berlaku lintas siklus. Setelah akun aktif dibuat, metode pembayarannya akan muncul di sini.</Text>
+              {onKelolaAkunDana ? <TouchableOpacity style={styles.refreshAccountsBtn} onPress={onKelolaAkunDana}>
+                <Text style={styles.refreshAccountsText}>+ Kelola / Tambah Akun Dana</Text>
+              </TouchableOpacity> : null}
               {akunSetoranError ? <TouchableOpacity style={styles.refreshAccountsBtn} onPress={() => void muatData()}>
                 <Text style={styles.refreshAccountsText}>Muat ulang akun dan saldo</Text>
               </TouchableOpacity> : null}

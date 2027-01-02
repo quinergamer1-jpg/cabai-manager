@@ -42,6 +42,7 @@ export default function App() {
   const [subLainnya, setSubLainnya] = useState<
     null | "petak" | "pekerja" | "tutup_siklus" | "khusus" | "pengaturan" | "log" | "utang_piutang" | "status_dana" | "grafik" | "akun_dana" | "penutupan_bayar" | "kinerja" | "laporan" | "simulasi" | "biaya_berjalan"
   >(null);
+  const [akunDanaKembaliKeModal, setAkunDanaKembaliKeModal] = useState(false);
   const [siklusList, setSiklusList] = useState<{ id: string; nama: string }[]>([]);
   const [selectedSiklusId, setSelectedSiklusId] = useState<string | null>(null);
   const [showSiklusPicker, setShowSiklusPicker] = useState(false);
@@ -136,6 +137,7 @@ export default function App() {
     if (key === "lainnya") {
       // Selalu kembali ke menu utama Lainnya, bukan sub-menu terakhir
       setSubLainnya(null);
+      setAkunDanaKembaliKeModal(false);
     }
     setTab(key);
   }
@@ -309,7 +311,15 @@ export default function App() {
           />
         )}
 
-        {tab === "modal" && <ModalScreen siklusId={selectedSiklusId} onSiklusDibuat={muatDaftarSiklus} />}
+        {tab === "modal" && <ModalScreen
+          siklusId={selectedSiklusId}
+          onSiklusDibuat={muatDaftarSiklus}
+          onKelolaAkunDana={() => {
+            setAkunDanaKembaliKeModal(true);
+            setTab("lainnya");
+            setSubLainnya("akun_dana");
+          }}
+        />}
 
         {tab === "periode" && <PeriodeScreen siklusId={selectedSiklusId} />}
 
@@ -350,7 +360,13 @@ export default function App() {
         )}
 
         {tab === "lainnya" && subLainnya === "akun_dana" && (
-          <AkunDanaScreen onBack={() => setSubLainnya(null)} siklusId={selectedSiklusId} />
+          <AkunDanaScreen onBack={() => {
+            setSubLainnya(null);
+            if (akunDanaKembaliKeModal) {
+              setTab("modal");
+              setAkunDanaKembaliKeModal(false);
+            }
+          }} siklusId={selectedSiklusId} />
         )}
 
         {tab === "lainnya" && subLainnya === "penutupan_bayar" && (

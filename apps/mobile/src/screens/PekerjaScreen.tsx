@@ -22,6 +22,7 @@ import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { cetakLaporanPekerja } from "../lib/cetak";
 import { hitungSemuaSaldoAkun, validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { salinTautan } from "../lib/salinTautan";
+import RincianSaldoSiklus from "../components/RincianSaldoSiklus";
 
 const PILIHAN_UPAH = [30_000, 40_000, 50_000, 55_000] as const;
 
@@ -1166,6 +1167,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
             ) : null}
             {absMetode !== "hutang" ? (
               <>
+                {siklusId ? <RincianSaldoSiklus siklusId={siklusId} akunList={akunList} /> : null}
                 <Text style={styles.label}>{absMetode === "cadangan" ? "Akun penyimpan cadangan" : absMetode === "tunai" ? "Kas yang membayar" : "Rekening yang membayar"}</Text>
                 <View style={styles.chipRow}>
                   {kandidatAkunAbsensi.map((akun) => (
