@@ -1,8 +1,8 @@
 # Status Verifikasi Aplikasi
 
 **Pembaruan:** 2 Januari 2027 (WIB)  
-**Commit web terbaru yang sudah terbit:** `bc98e2a` — daftar siklus dimuat ulang setelah siklus dibuat
-**Status deploy GitHub Pages:** commit `bc98e2a` berhasil terbit; ditemukan masalah pemilihan siklus di Beranda dan perbaikannya sedang dikerjakan
+**Commit web terbaru yang sudah terbit:** `09dfd05` — mencegah ringkasan Beranda memakai siklus lain
+**Status deploy GitHub Pages:** terbit dan diverifikasi langsung di Chrome pada 2 Januari 2027
 **Status kesiapan transaksi nyata:** belum terverifikasi penuh
 
 Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsung. Lulus build atau tes rumus tidak otomatis berarti seluruh alur transaksi sudah terbukti berhasil.
@@ -12,11 +12,12 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 | Area | Yang diuji | Hasil | Batas pemeriksaan |
 |---|---|---|---|
 | Rumus `packages/core` | Tes unit termasuk fixture `tests/fixtures/contoh-uji.json` | Lulus, 77/77 | Menguji aturan dan hitungan, bukan penyimpanan Supabase end-to-end |
-| Tes umum repo | `tests/*.test.ts` | Lulus, 2/2 | Cakupan format angka dan tanggal nota |
+| Tes umum repo | `tests/*.test.ts` | Lulus, 4/4 | Termasuk dua tes konteks siklus Beranda |
 | Pemeriksaan TypeScript | `npx tsc --noEmit` | Lulus | Tidak memeriksa perilaku transaksi saat runtime |
 | Build web | `npx expo export --platform web --output-dir dist` | Lulus | Membuktikan bundel dapat dibuat, bukan semua layar dan tombol bekerja |
 | Pemeriksaan perubahan | `git diff --check` | Lulus | Tidak menggantikan tes perilaku |
-| Deploy | GitHub Actions `53276877608` | Berhasil | Halaman terbit; bukan bukti semua alur transaksi benar |
+| Deploy | GitHub Pages | Commit `09dfd05` terlihat di halaman | Verifikasi halaman, bukan bukti semua alur transaksi benar |
+| Pilihan siklus Beranda | UJI → CRM → UJI lewat pemilih di halaman terbit | Lulus; nama siklus dan ringkasan berubah bersama | Baru menguji Beranda, tab lain belum seluruhnya diuji silang |
 | Utang uji tanpa saldo | Membuat utang uji Rp100; mencoba pelunasan saat saldo akun siklus Rp0 | Penolakan saldo terjadi; tidak ada pelunasan yang berhasil | Menguji jalur penolakan, bukan jalur pembayaran berhasil |
 
 ## Perubahan yang sudah diterbitkan
@@ -39,14 +40,16 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 - Sudah diperbaiki dan diterbitkan: query membaca kolom yang ada, mengambil cicilan aktif, lalu menghitung sisa utang lewat fungsi `packages/core` dengan validasi integer rupiah. Tes mencakup cicilan sebagian, lunas, kelebihan bayar, serta input tidak valid; tes core 77/77 lulus.
 - Setelah deploy `194fb3c`, halaman dimuat ulang dan konsol diperiksa ulang. Dua HTTP 400 tidak muncul lagi; yang tersisa hanya permintaan favicon 404 yang tidak terkait data transaksi.
 - Siklus uji `UJI E2E 20270102` berhasil dibuat lewat aplikasi, ID `37858057-58eb-4c80-be54-24c3adcaa41a`, kebutuhan modal Rp10.000. Siklus belum diisi investor atau saldo. Pada versi web saat dibuat, siklus tersimpan di Supabase tetapi tidak langsung muncul di pemilih siklus.
-- Daftar siklus diperbarui setelah siklus dibuat dan terbit pada `bc98e2a`. Uji halaman terbaru menemukan bug baru: pemilih menandai `UJI E2E 20270102`, tetapi isi Beranda masih menampilkan CRM ORI212.
-- Penyebab yang terlihat di kode: Beranda diam-diam mengambil siklus default saat pembacaan siklus pilihan gagal, dan permintaan lama dapat menimpa hasil terbaru. Perbaikan lokal sedang disiapkan agar kegagalan tampil jelas dan data siklus berbeda tidak menggantikan pilihan.
+- Daftar siklus diperbarui setelah siklus dibuat dan terbit pada `bc98e2a`.
+- Uji halaman terbaru menemukan pemilih menandai `UJI E2E 20270102`, tetapi isi Beranda masih menampilkan CRM ORI212. Perbaikan `09dfd05` mencegah fallback diam-diam ke siklus lain, menampilkan pesan bila query pilihan gagal, dan mengabaikan permintaan lama yang selesai belakangan.
+- Setelah deploy, UJI → CRM → UJI diuji langsung; setiap kali nama, target, saldo terkumpul, dan isi ringkasan cocok dengan siklus yang dipilih. Siklus UJI masih kosong (Rp0 terkumpul), CRM tetap menunjukkan data miliknya.
+- Konsol Chrome tidak menunjukkan galat query Supabase; hanya 404 `favicon.ico`, yang tidak memengaruhi data aplikasi.
 
 ## Belum diuji end-to-end
 
 - Pembayaran berhasil saat saldo positif, termasuk satu pembayaran multi-akun dan cicilan bertahap, lalu verifikasi saldo sebelum/sesudah serta riwayat cicilan.
 - Beranda terbaru setelah perbaikan query utang: pastikan HTTP 400 hilang dan estimasi biaya mencerminkan sisa cicilan.
-- Pemilih siklus pada seluruh tab: saat ini ada ketidakcocokan nyata antara pilihan UJI dan isi Beranda. Jangan catat transaksi sampai perbaikan diterbitkan dan diverifikasi.
+- Pemilih siklus pada seluruh tab selain Beranda belum diuji silang satu per satu.
 - Uji transaksi pembelian dan stok sampai penggunaan produk, lalu pencocokan kuantitas dan saldo.
 - Uji pemasukan panen, biaya per petikan, pembayaran upah, pengeluaran operasional, talangan, piutang, dan pelunasan dengan akun sumber yang benar.
 - Uji pengembalian modal dan pembagian laba kepada beberapa investor/pengelola, termasuk kuitansi dan mutasi.
