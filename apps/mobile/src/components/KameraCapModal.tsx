@@ -417,7 +417,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   primaryBtn: {
-    backgroundColor: warna.hijauGelap,
+    backgroundColor: warna.hijauTua,
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: "center",

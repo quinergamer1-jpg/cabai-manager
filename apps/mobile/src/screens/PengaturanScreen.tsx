@@ -320,7 +320,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: warna.hijau,
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",

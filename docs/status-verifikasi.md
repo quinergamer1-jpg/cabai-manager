@@ -1,5 +1,16 @@
 # Status Verifikasi Aplikasi
 
+## Pembaruan sesi 2 Januari 2027
+
+- Re-run lokal: `packages/core` 82/82 lulus; kelima skrip `tests/sql/*.mjs` lulus; pemeriksaan TypeScript dan ekspor web lulus; `git diff --check` lulus.
+- `HEAD` lokal dan `origin/main` sama pada `937f1a51cf0d4a143c2d33b774b33f1bf40981a9`.
+- Investor uji `UJI INVESTOR E2E` tersimpan melalui UI dan terbukti pada query baca-saja Supabase. Ini hanya menguji master investor; tidak ada setoran atau mutasi saldo baru pada siklus uji ini.
+- Pemeriksaan form setoran live menemukan pilihan akun tidak muncul. Kode lokal diperbaiki agar setiap akun menampilkan saldo fisik seluruh siklus serta saldo, cadangan, dan tersedia di siklus terpilih (nilai Rp0 tetap terlihat); kegagalan memuat akun kini ditampilkan dan penyimpanan diblokir saat akun tidak tersedia. Pembayaran gabungan juga menerima rincian saldo akun.
+- Pemeriksaan TypeScript setelah perubahan UI lulus. Perubahan UI belum diuji interaksi dan belum diterbitkan ke GitHub Pages.
+- Status workflow GitHub Pages untuk commit terbaru belum bisa diperiksa karena GitHub API dan akses browser tidak tersedia di sesi ini. Jangan menyimpulkan bahwa `937f1a5` sudah live.
+- **Kesimpulan saat ini: belum layak dinyatakan siap transaksi nyata.** Transaksi live setoran/pembayaran, saldo sebelum-sesudah, jalur gagal tanpa baris parsial, cicilan, pembelian/pemakaian stok, pembalik, PDF lintas jenis, Telegram/Edge Function, RLS/peran, serta rotasi token istimewa yang pernah dibagikan masih belum seluruhnya terverifikasi.
+- Untuk meneruskan verifikasi live, pengelola perlu menyimpan satu setoran uji kecil melalui UI pada siklus `UJI RESET KONTROL SALDO` dan akun `UJI KAS`. Setelah itu cocokkan baris setoran, akun, siklus, serta saldo melalui query baca-saja. Jangan memasukkan transaksi itu lewat SQL langsung.
+
 **Pembaruan:** 2 Januari 2027 (WIB)  
 **Commit web terbaru yang sudah terbit:** `7955f12` — panel rincian saldo per siklus dan tombol salin tautan pekerja
 **Status deploy GitHub Pages:** workflow untuk `7955f12` berhasil; panel saldo diuji langsung di halaman, PDF pembelian rinci berhasil dipratinjau

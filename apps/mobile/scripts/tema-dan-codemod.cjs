@@ -201,7 +201,17 @@ function normHex(h) {
   return "#" + h;
 }
 
-const entries = Object.entries(PETA).map(([hex, name]) => ({ hex: normHex(hex), name }));
+// Nilai token boleh dialihkan dari hex kanoniknya untuk menajamkan
+// hierarki visual (mis. border lebih tegas, latar lebih kontras).
+const NILAI_OVERRIDE = {
+  garis: "#BDBDBD",
+  latar: "#ECEFF1",
+};
+
+const entries = Object.entries(PETA).map(([hex, name]) => ({
+  hex: NILAI_OVERRIDE[name] ?? normHex(hex),
+  name,
+}));
 // grupkan berdasarkan prefiks nama (fam_) atau nama khusus
 const KELUARGA_ORDER = [
   "putih","hitam","teks","teksLembut","teksPudar","teksPudar2","garis","latar","abuMuda","nonaktif",

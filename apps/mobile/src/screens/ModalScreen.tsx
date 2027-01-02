@@ -65,6 +65,13 @@ interface SetoranRow {
   bukti_ref: string | null;
 }
 
+interface SaldoAkunSiklus {
+  saldoFisik: number;
+  saldoSiklus: number;
+  cadangan: number;
+  tersedia: number;
+}
+
 function makeUuid(): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;
@@ -150,6 +157,8 @@ export default function ModalScreen({
   const [akunId, setAkunId] = useState<string | null>(null);
   const [bagianSetoran, setBagianSetoran] = useState<BagianAkunInput[]>([]);
   const [akunList, setAkunList] = useState<AkunDana[]>([]);
+  const [saldoAkunSetoran, setSaldoAkunSetoran] = useState<Record<string, SaldoAkunSiklus>>({});
+  const [akunSetoranError, setAkunSetoranError] = useState<string | null>(null);
   const [savingSetoran, setSavingSetoran] = useState(false);
 
   // Blok TTD bersama untuk semua dokumen cetak
@@ -187,10 +196,40 @@ export default function ModalScreen({
       }
       setSiklus(aktif);
 
+      setAkunSetoranError(null);
+      setSaldoAkunSetoran({});
       try {
-        setAkunList(await fetchAkunDana(true));
-      } catch {
+        const akunAktif = await fetchAkunDana(true);
+        setAkunList(akunAktif);
+        if (akunAktif.length > 0) {
+          const [fisik, perSiklus] = await Promise.all([
+            supabase.from("saldo_akun_siklus")
+              .select("akun_id,saldo_fisik")
+              .in("akun_id", akunAktif.map((a) => a.id)),
+            aktif
+              ? supabase.from("saldo_dana_siklus")
+                  .select("akun_id,saldo,cadangan,tersedia")
+                  .eq("siklus_id", aktif.id)
+              : Promise.resolve({ data: [], error: null }),
+          ]);
+          if (fisik.error) throw fisik.error;
+          if (perSiklus.error) throw perSiklus.error;
+          const fisikById = new Map((fisik.data ?? []).map((r) => [r.akun_id, Number(r.saldo_fisik ?? 0)]));
+          const siklusById = new Map((perSiklus.data ?? []).map((r) => [r.akun_id, r]));
+          setSaldoAkunSetoran(Object.fromEntries(akunAktif.map((a) => {
+            const r = siklusById.get(a.id);
+            return [a.id, {
+              saldoFisik: fisikById.get(a.id) ?? Number(a.saldo_awal ?? 0),
+              saldoSiklus: Number(r?.saldo ?? 0),
+              cadangan: Number(r?.cadangan ?? 0),
+              tersedia: Number(r?.tersedia ?? 0),
+            } satisfies SaldoAkunSiklus];
+          })));
+        }
+      } catch (e) {
         setAkunList([]);
+        setSaldoAkunSetoran({});
+        setAkunSetoranError(getErrMsg(e, "Daftar akun dan saldo belum dapat dimuat."));
       }
 
       if (!aktif) {
@@ -456,6 +495,10 @@ export default function ModalScreen({
 
   async function simpanSetoran() {
     if (!siklus) return;
+    if (akunSetoranError || akunList.length === 0) {
+      Alert.alert("Akun belum siap", akunSetoranError ?? "Belum ada akun dana aktif. Tambahkan akun dana sebelum mencatat setoran.");
+      return;
+    }
     const jumlah = Number(jumlahStr.replace(/\D/g, ""));
     if (!selectedInvestorId) {
       Alert.alert("Validasi", "Pilih investor terlebih dahulu.");
@@ -1046,7 +1089,7 @@ export default function ModalScreen({
             <TouchableOpacity style={styles.chip} onPress={() => setBagianSetoran(v => v.length ? [] : [bagianBaru(jumlahDraftSetoran), bagianBaru()])}>
               <Text style={styles.chipText}>{bagianSetoran.length ? "Gunakan satu akun" : "Bagi ke beberapa akun"}</Text>
             </TouchableOpacity>
-            {bagianSetoran.length ? <BagianAkun value={bagianSetoran} onChange={setBagianSetoran} akun={akunList} total={jumlahDraftSetoran} /> : <>
+            {bagianSetoran.length ? <BagianAkun value={bagianSetoran} onChange={setBagianSetoran} akun={akunList} total={jumlahDraftSetoran} rincianSaldoAkun={saldoAkunSetoran} /> : <>
             <Text style={styles.label}>Cara bayar</Text>
             <View style={styles.chipRow}>
               {(["transfer", "tunai"] as const).map((cb) => (
@@ -1069,22 +1112,38 @@ export default function ModalScreen({
             {akunList.length > 0 ? (
               <>
                 <Text style={styles.label}>Masuk ke Akun</Text>
-                <Text style={styles.muted}>Pilih akun yang benar. Jika ada beberapa akun kas atau rekening, aplikasi tidak memilihkan secara otomatis.</Text>
-                <View style={styles.chipRow}>
+                <Text style={styles.muted}>Setiap akun menampilkan saldo fisik seluruh siklus dan alokasi siklus ini. Nilai Rp0 tetap ditampilkan.</Text>
+                {akunSetoranError ? <Text style={styles.errorText}>{akunSetoranError}</Text> : null}
+                {akunSetoranError ? <TouchableOpacity style={styles.refreshAccountsBtn} onPress={() => void muatData()}>
+                  <Text style={styles.refreshAccountsText}>Muat ulang akun dan saldo</Text>
+                </TouchableOpacity> : null}
+                <View style={styles.accountOptionList}>
                   {akunList.filter((a) => a.aktif && (caraBayar === "transfer" ? a.jenis !== "kas" : a.jenis === "kas")).map((a) => (
                     <TouchableOpacity
                       key={a.id}
-                      style={[styles.chip, akunId === a.id && styles.chipActive]}
+                      style={[styles.accountOption, akunId === a.id && styles.chipActive]}
                       onPress={() => setAkunId(a.id)}
                     >
-                      <Text style={[styles.chipText, akunId === a.id && styles.chipTextActive]}>
-                        {a.nama}
+                      <Text style={[styles.chipText, akunId === a.id && styles.chipTextActive]}>{a.nama} · {a.jenis === "kas" ? "Kas tunai" : a.jenis === "bank" ? "Rekening" : "E-wallet"}</Text>
+                      <Text style={[styles.accountSaldo, akunId === a.id && styles.chipTextActive]}>
+                        Total akun: {formatRupiah(saldoAkunSetoran[a.id]?.saldoFisik ?? Number(a.saldo_awal ?? 0))}
+                      </Text>
+                      <Text style={[styles.accountSaldo, akunId === a.id && styles.chipTextActive]}>
+                        Siklus ini: {formatRupiah(saldoAkunSetoran[a.id]?.saldoSiklus ?? 0)} · Cadangan: {formatRupiah(saldoAkunSetoran[a.id]?.cadangan ?? 0)} · Tersedia: {formatRupiah(saldoAkunSetoran[a.id]?.tersedia ?? 0)}
                       </Text>
                     </TouchableOpacity>
                   ))}
                 </View>
+                {akunList.filter((a) => a.aktif && (caraBayar === "transfer" ? a.jenis !== "kas" : a.jenis === "kas")).length === 0
+                  ? <Text style={styles.errorText}>Tidak ada akun aktif untuk metode {caraBayar === "tunai" ? "tunai" : "transfer"}. Tambahkan akun kas atau rekening/e-wallet yang sesuai.</Text>
+                  : null}
               </>
-            ) : null}
+            ) : <>
+              <Text style={styles.errorText}>{akunSetoranError ?? "Belum ada akun dana aktif. Tambahkan akun dana sebelum mencatat setoran."}</Text>
+              {akunSetoranError ? <TouchableOpacity style={styles.refreshAccountsBtn} onPress={() => void muatData()}>
+                <Text style={styles.refreshAccountsText}>Muat ulang akun dan saldo</Text>
+              </TouchableOpacity> : null}
+            </>}
 
             </>}
             <Text style={styles.label}>ID pesan Telegram bukti (opsional)</Text>
@@ -1105,7 +1164,7 @@ export default function ModalScreen({
               <TouchableOpacity
                 style={[styles.primaryBtn, styles.flexBtn]}
                 onPress={simpanSetoran}
-                disabled={savingSetoran}
+                disabled={savingSetoran || Boolean(akunSetoranError) || akunList.length === 0}
               >
                 <Text style={styles.primaryBtnText}>
                   {savingSetoran ? "Menyimpan..." : "Simpan"}
@@ -1463,7 +1522,7 @@ const styles = StyleSheet.create({
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: warna.hijau,
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
@@ -1512,6 +1571,19 @@ const styles = StyleSheet.create({
     backgroundColor: warna.abu_FAFAFA,
   },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
+  accountOptionList: { gap: 7, marginVertical: 4 },
+  accountOption: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
+    gap: 3,
+  },
+  accountSaldo: { fontSize: 12, color: warna.teksPudar2 },
+  refreshAccountsBtn: { alignSelf: "flex-start", paddingVertical: 7, paddingHorizontal: 10, borderRadius: 7, borderWidth: 1, borderColor: warna.hijau },
+  refreshAccountsText: { color: warna.hijau, fontSize: 13, fontWeight: "700" },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,

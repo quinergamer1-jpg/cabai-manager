@@ -967,7 +967,7 @@ const styles = StyleSheet.create({
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: warna.hijau,
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",

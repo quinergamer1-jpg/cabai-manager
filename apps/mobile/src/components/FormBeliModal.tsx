@@ -2232,7 +2232,7 @@ const styles = StyleSheet.create({
   },
   cancelBtn: { backgroundColor: warna.abuMuda },
   cancelText: { color: warna.teksLembut, fontWeight: "600" },
-  primaryBtn: { backgroundColor: warna.teal_0F766E, borderRadius: 10, paddingVertical: 12, alignItems: "center" },
+  primaryBtn: { backgroundColor: warna.hijauTua, borderRadius: 10, paddingVertical: 12, alignItems: "center" },
   primaryBtnText: { color: warna.putih, fontWeight: "700" },
   confirmItem: { fontSize: 13, color: warna.abu_374151, marginBottom: 4 },
 });

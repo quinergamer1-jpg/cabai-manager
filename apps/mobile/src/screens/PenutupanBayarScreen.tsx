@@ -496,7 +496,7 @@ const styles = StyleSheet.create({
   chipTextActive: { color: warna.putih, fontWeight: "700" },
   primaryBtn: {
     minHeight: 44,
-    backgroundColor: warna.hijau,
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",

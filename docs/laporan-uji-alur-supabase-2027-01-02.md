@@ -5,13 +5,17 @@
 **Siklus uji:** `UJI RESET KONTROL SALDO` (`3c5df174-3cd1-4fc3-af6d-ac1fc620ab03`).  
 **Akun uji:** `UJI KAS` (`b896fe53-665e-4cc0-ac62-702420eef01a`).
 
+**Pembaruan percobaan live:** investor `UJI INVESTOR E2E` berhasil disimpan dari UI pada siklus uji. Query baca-saja di SQL Editor mengonfirmasi satu baris dengan status `aktif`, `deleted_at = NULL`, dan siklus yang benar. Tidak ada setoran atau transaksi finansial yang dibuat. Pemeriksaan terbaru juga mengonfirmasi `HEAD` lokal sama dengan `origin/main` pada `937f1a5`. Status workflow GitHub Pages tidak dapat diambil dari sesi ini karena GitHub API tidak tersambung; maka commit terbaru belum terbukti sudah terbit.
+
+**Pembaruan form setoran:** halaman live menampilkan label “Masuk ke Akun” tetapi tidak merender pilihan akun. Kode sebelumnya menyembunyikan daftar saat fetch akun gagal/kosong dan menelan error. Kode lokal kini menampilkan pesan kegagalan, mencegah simpan bila akun tidak tersedia, serta menampilkan saldo fisik akun, saldo/cadangan/tersedia untuk siklus terpilih (termasuk Rp0) pada pilihan akun tunggal dan pembayaran gabungan. Perubahan ini belum diuji di halaman terbit atau Supabase.
+
 ## Ringkasan
 
 Penyimpanan siklus dan akun baru **terverifikasi langsung di Supabase**. Alur keuangan dan aktivitas juga lulus tes otomatis lokal, tetapi enam alur belum seluruhnya dijalankan melalui UI terhadap Supabase. Karena itu laporan ini **bukan sertifikasi siap transaksi nyata**.
 
 | No. | Area yang diuji | Hasil | Lingkungan dan batas |
 |---|---|---|---|
-| 1 | Setoran/pemasukan dan keterikatan akun-siklus | **Sebagian lulus** | Baris siklus dan akun baru terbukti tersimpan langsung di Supabase. Simpan setoran baru dan perubahan saldo belum diuji langsung pada siklus ini. Tes SQL PGlite mencakup setoran dan alokasi. |
+| 1 | Setoran/pemasukan dan keterikatan akun-siklus | **Belum live** | Baris siklus, akun, dan investor uji terbukti tersimpan langsung di Supabase. Simpan setoran baru dan perubahan saldo belum diuji langsung pada siklus ini. Tes SQL PGlite mencakup setoran dan alokasi. |
 | 2 | Pengeluaran, pilihan akun, dan penolakan saldo kurang | **Lulus simulasi; belum live** | Tes PGlite multi-akun mencakup pengeluaran kas/cadangan serta transaksi gagal. Belum mencoba pengeluaran dari UI Supabase pada `UJI KAS` karena saldo awalnya Rp0 dan belum ada setoran uji. |
 | 3 | Pembayaran gabungan beberapa akun/metode | **Lulus simulasi; belum live** | `tests/sql/arus-dana-multipembayaran.mjs` berhasil menguji setoran, pembayaran multi-akun, biaya/admin, serta rollback penutupan yang gagal. Belum ada pembayaran gabungan yang dicatat di Supabase. |
 | 4 | Utang/piutang, cicilan, pelunasan, dan akun sumber | **Lulus simulasi; belum live** | Tes inti menghitung sisa cicilan dan menolak angka tidak valid. Tes PGlite aktivitas/arus dana lulus. Belum menjalankan rangkaian buat utang → cicilan → pelunasan berhasil melalui UI Supabase pada data uji baru. |
@@ -45,6 +49,13 @@ PGlite menjalankan Postgres tiruan lokal. Hasilnya memeriksa SQL/migrasi dan atu
 - Belum cukup bukti untuk menyatakan setiap transaksi yang disimpan di aplikasi pasti atomik dan mengubah saldo dengan tepat pada Supabase live.
 - PDF dan Telegram perlu pengujian terpisah: hasil PDF per jenis laporan/filter dan pesan Telegram aktual beserta target grup/recipient.
 - Tidak ada ledger setoran, pembelian, pemakaian, petikan, pembayaran, atau pengeluaran yang ditambahkan selama pemeriksaan ini.
+- Percobaan setoran sebelumnya berhenti sebelum penyimpanan karena kendali browser tidak dapat menggulir formulir ke tombol yang diperlukan. Tidak ada setoran live yang tercatat. SQL langsung tidak dipakai untuk membuat baris ledger karena itu akan melewati jalur aplikasi yang sedang diuji.
+- Investor uji yang dibuat dari UI: `UJI INVESTOR E2E`, ID `202c0dce-c94d-4c19-934b-28e3dfeca6c0`, siklus uji yang benar, status `aktif`. Ini hanya membuktikan simpan master investor, bukan alur transaksi keuangan.
+- Uji dihentikan sebelum setoran karena pencatatan setoran akan membuat klaim modal dan memengaruhi saldo/porsi investor. Pengguna perlu menyimpan transaksi keuangan uji sendiri di browser; setelah itu hasilnya dapat diverifikasi dengan query baca-saja.
+- Verifikasi build sesi ini: tes `packages/core` lulus 82/82; lima skrip SQL lokal lulus; `npx tsc --noEmit` lulus; ekspor web Expo lulus (334 modul); `git diff --check` lulus. Hasil lokal tidak menggantikan transaksi Supabase langsung.
+- Pemeriksaan setelah perubahan tampilan saldo setoran: `npx tsc --noEmit` lulus dan `npx expo export --platform web` lulus (334 modul). Tes otomatis tidak dijalankan ulang setelah perubahan UI ini; deploy dan pemeriksaan interaksi di halaman live masih tertunda.
+- Pada form setoran live yang dibuka, investor dan tahap terpilih benar, tetapi akun tujuan tidak tersedia. Form dibiarkan terbuka tanpa menyimpan transaksi. Perbaikan lokal menampilkan penyebab saat daftar akun gagal/kosong dan menampilkan saldo per akun, tetapi belum diterbitkan.
+- Status rilis: `HEAD` dan `origin/main` sama-sama `937f1a51cf0d4a143c2d33b774b33f1bf40981a9`. Workflow `.github/workflows/deploy-pages.yml` terpicu saat push ke `main`, tetapi status run/deploy tidak dapat dibaca karena koneksi GitHub API/browser tidak tersedia dalam sesi ini.
 
 ## Langkah uji live berikutnya
 

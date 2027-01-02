@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
   aksiText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5, color: warna.teksLembut },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: warna.hijau,
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",

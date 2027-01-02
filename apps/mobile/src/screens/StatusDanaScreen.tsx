@@ -486,7 +486,7 @@ const styles = StyleSheet.create({
   feedbackText: { color: warna.teks, fontSize: 15, fontWeight: "600" },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: warna.hijau,
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",

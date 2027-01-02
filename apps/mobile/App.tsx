@@ -524,7 +524,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 12,
-    backgroundColor: warna.hijauTua,
+    backgroundColor: warna.hijauGelap,
     borderRadius: 12,
     marginBottom: 12,
   },
@@ -592,7 +592,7 @@ const styles = StyleSheet.create({
   muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
   primaryBtn: {
     minHeight: 52,
-    backgroundColor: warna.hijau,
+    backgroundColor: warna.hijauTua,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
