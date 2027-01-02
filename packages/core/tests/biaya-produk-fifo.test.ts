@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hitungBiayaPemakaianBerikutnya, ringkasStokProdukSiklus } from "../src/biayaProdukFifo.ts";
+import { hitungBiayaPemakaianBerikutnya, lacakPemakaianProdukFifo, ringkasStokProdukSiklus } from "../src/biayaProdukFifo.ts";
 
 test("biaya tambahan mengikuti sisa lot pembelian", () => {
   const beli = [
@@ -34,4 +34,28 @@ test("pembalik atau stok negatif tidak diberi nilai sisa pasti", () => {
   assert.equal(row.sisa, 0);
   assert.equal(row.nilaiSisaPasti, false);
   assert.equal(row.estimasiNilaiSisa, 0);
+});
+
+test("pemakaian terlacak ke toko dan harga lot FIFO dalam siklus yang sama", () => {
+  const hasil = lacakPemakaianProdukFifo(
+    [
+      { id: "lot-a", siklus_id: "s1", produk_id: "p", tanggal: "2027-01-01", jumlah: 100, total: 1000, toko: "Toko A", nomorNota: 4 },
+      { id: "lot-b", siklus_id: "s1", produk_id: "p", tanggal: "2027-01-02", jumlah: 100, total: 2000, toko: "Toko B", nomorNota: 5 },
+      { id: "lot-c", siklus_id: "s2", produk_id: "p", tanggal: "2027-01-01", jumlah: 100, total: 900, toko: "Toko C" },
+    ],
+    [{ id: "app-1", siklus_id: "s1", produk_id: "p", tanggal: "2027-01-03", jumlah_habis: 120 }],
+  );
+  assert.deepEqual(hasil[0].sumber.map((x) => [x.toko, x.jumlah, x.biaya]), [["Toko A", 100, 1000], ["Toko B", 20, 400]]);
+  assert.equal(hasil[0].biaya, 1400);
+  assert.equal(hasil[0].jumlahTanpaHarga, 0);
+});
+
+test("pemakaian tidak mengambil stok dari siklus lain atau pembelian masa depan", () => {
+  const hasil = lacakPemakaianProdukFifo(
+    [{ id: "lot-b", siklus_id: "s2", produk_id: "p", tanggal: "2027-01-01", jumlah: 100, total: 1000, toko: "Toko B" },
+      { id: "lot-future", siklus_id: "s1", produk_id: "p", tanggal: "2027-01-04", jumlah: 100, total: 2000, toko: "Toko F" }],
+    [{ id: "app-1", siklus_id: "s1", produk_id: "p", tanggal: "2027-01-03", jumlah_habis: 50 }],
+  );
+  assert.equal(hasil[0].sumber.length, 0);
+  assert.equal(hasil[0].jumlahTanpaHarga, 50);
 });

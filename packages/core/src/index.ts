@@ -2,6 +2,7 @@ export * from "./types.ts";
 export * from "./modal.ts";
 export * from "./periode.ts";
 export * from "./operasional.ts";
+export * from "./tanggal.ts";
 export * from "./panen.ts";
 export * from "./kondisiSiklus.ts";
 export * from "./simulasi.ts";

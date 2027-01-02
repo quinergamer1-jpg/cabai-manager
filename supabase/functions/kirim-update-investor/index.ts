@@ -8,6 +8,7 @@
 //   - chat_id diisi  -> kirim ke sana (boleh nonaktif, mis. DM pengelola)
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { formatTanggalLengkap } from "../../../packages/core/src/tanggal.ts";
 import { hitungPorsiPihak } from "../../../packages/core/src/modal.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -160,7 +161,7 @@ Deno.serve(async (req: Request) => {
 
     const pesan = [
       `👤 *Update Investor — ${inv.nama}*`,
-      `🌶 ${siklus.nama}${siklus.tanggal_mulai ? ` · mulai ${String(siklus.tanggal_mulai).slice(0, 10)}` : ""}`,
+      `🌶 ${siklus.nama}${siklus.tanggal_mulai ? ` · mulai ${formatTanggalLengkap(String(siklus.tanggal_mulai).slice(0, 10), true)}` : ""}`,
       `Kontribusi Anda: tunai ${formatRp(setoranSendiri)} + aset ${formatRp(asetSendiri)} = ${formatRp(setoranSendiri + asetSendiri)}. Modal proyek tercatat ${formatRp(modalProyek)}.`,
       ``,
       ...barisStatus,

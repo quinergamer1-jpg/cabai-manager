@@ -36,6 +36,7 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Kartu nota menampilkan tanggal, nomor, toko, produk dan total. Detail menampilkan siklus, jumlah dan isi kemasan, satuan, harga, ongkir, admin, sumber dana, metode dan akun pembayaran, serta bukti.
 - Riwayat dapat dicari dan difilter menurut siklus, bulan, produk, toko, sumber dana dan akun.
 - Detail produk menampilkan riwayat toko dan harga, serta harga terakhir, termurah dan rata-rata untuk kemasan dengan isi dan satuan yang sama. Nota dibatalkan dikecualikan dari ringkasan harga.
+- Rincian produk menghubungkan tiap pemakaian ke lot pembelian terdahulu dengan FIFO dalam siklus yang sama. Baris pemakaian memperlihatkan aktivitas/tanggal, toko, nomor nota, jumlah lot terpakai, dan biaya estimasi termasuk alokasi ongkir. Tidak mengambil lot dari siklus lain atau pembelian masa depan; stok yang tidak memiliki lot/harga ditandai belum terlacak.
 - Pembatalan nota menggunakan entri pembalik. Produk uji tanpa referensi transaksi dapat dihapus permanen melalui konfirmasi. Produk bertransaksi diarsipkan setelah saldo stok semua siklus nol agar riwayat tetap tersedia.
 
 ## Laporan pembelian rinci

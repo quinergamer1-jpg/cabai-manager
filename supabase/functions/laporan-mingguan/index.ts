@@ -2,6 +2,7 @@
 // Laporan mingguan otomatis ke grup investor & pengelola (Senin 19.00 WIB / 12.00 UTC).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { formatTanggalLengkap } from "../../../packages/core/src/tanggal.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -214,7 +215,7 @@ Deno.serve(async (req: Request) => {
         const terlambat = !!(p.jatuh_tempo && String(p.jatuh_tempo) < hariIni);
         if (terlambat) piutangTerlambat++;
         detailPiutang.push(
-          `  • ${p.pembeli ?? "?"} — ${formatRp(sisa)}${p.jatuh_tempo ? ` (tempo ${String(p.jatuh_tempo).slice(0, 10)})` : ""}${terlambat ? " ⚠️TERLAMBAT" : ""}`,
+          `  • ${p.pembeli ?? "?"} — ${formatRp(sisa)}${p.jatuh_tempo ? ` (tempo ${formatTanggalLengkap(String(p.jatuh_tempo).slice(0, 10), true)})` : ""}${terlambat ? " ⚠️TERLAMBAT" : ""}`,
         );
       }
       const totalKasMasuk = (kasMasuk ?? []).reduce((a, r) => a + Number(r.jumlah ?? 0), 0);
@@ -254,8 +255,8 @@ Deno.serve(async (req: Request) => {
       const estimasiBiayaPerKg = totalKg > 0 ? Math.round((totalBeli + totalKeluar) / totalKg) : null;
 
       const blok = [
-        `📊 *${s.nama}* (Rekap 7 hari terakhir)`,
-        s.tanggal_mulai ? `🗓 Mulai ${String(s.tanggal_mulai).slice(0, 10)}${hst !== null ? ` · HST ${hst}` : ""}` : "",
+        `📊 *${s.nama}* (Rekap 7 hari terakhir: ${formatTanggalLengkap(tujuhHariLalu, true)} s/d ${formatTanggalLengkap(hariIni, true)})`,
+        s.tanggal_mulai ? `🗓 Mulai ${formatTanggalLengkap(String(s.tanggal_mulai).slice(0, 10), true)}${hst !== null ? ` · HST ${hst}` : ""}` : "",
         "",
         sambutanFase,
         ...catatanKondisi,

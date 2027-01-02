@@ -3,6 +3,7 @@
 // Dijalankan sebagai Supabase Edge Function (webhook).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { formatTanggalLengkap } from "../../../packages/core/src/tanggal.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -189,7 +190,7 @@ Deno.serve(async (req) => {
         .maybeSingle();
 
       const infoPetik = pet
-        ? `Petikan terakhir: ${pet.kg} kg (${formatRp(Number(pet.omzet))}) pada ${pet.tanggal}`
+        ? `Petikan terakhir: ${pet.kg} kg (${formatRp(Number(pet.omzet))}) pada ${formatTanggalLengkap(pet.tanggal, true)}`
         : "Petikan terakhir: belum ada data";
       await kirimPesan(chatId, `${siklus.nama}\n${infoPetik}`);
       return new Response("OK", { status: 200 });
@@ -349,7 +350,7 @@ Deno.serve(async (req) => {
       } else {
         const baris = obs.map(
           (o) =>
-            `- ${o.tanggal} [${o.jenis}/${o.tingkat ?? "-"}]${o.tindakan ? `: ${o.tindakan}` : ""}`,
+            `- ${formatTanggalLengkap(o.tanggal, true)} [${o.jenis}/${o.tingkat ?? "-"}]${o.tindakan ? `: ${o.tindakan}` : ""}`,
         );
         await kirimPesan(chatId, `Kendala Lahan Terbaru (${siklus.nama}):\n${baris.join("\n")}`);
       }

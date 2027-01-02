@@ -752,6 +752,8 @@ select migrasi, deskripsi, ok from (
   union all
   select '0057' as migrasi, 'trigger jaga_saldo_siklus pada alokasi_dana_siklus' as deskripsi, (exists(select 1 from pg_trigger tg join pg_class c on c.oid=tg.tgrelid join pg_namespace n on n.oid=c.relnamespace where not tg.tgisinternal and n.nspname='public' and c.relname='alokasi_dana_siklus' and tg.tgname='jaga_saldo_siklus')) as ok
   union all
+  select '0078' as migrasi, 'kontrol dana siklus sudah aktif setelah rekonsiliasi' as deskripsi, (exists(select 1 from public.kontrol_dana_siklus where id=true and aktif=true)) as ok
+  union all
   select '0058' as migrasi, 'kolom siklus.cadangan_setelah_modal' as deskripsi, (exists(select 1 from information_schema.columns where table_schema='public' and table_name='siklus' and column_name='cadangan_setelah_modal')) as ok
   union all
   select '0058' as migrasi, 'function simpan_rekap_periode_terpadu' as deskripsi, (exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='simpan_rekap_periode_terpadu')) as ok

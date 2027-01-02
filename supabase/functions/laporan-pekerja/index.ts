@@ -7,6 +7,7 @@
 // Default rentang: 7 hari terakhir. pekerja_id kosong = semua pekerja.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { formatTanggalLengkap } from "../../../packages/core/src/tanggal.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -117,7 +118,7 @@ Deno.serve(async (req: Request) => {
         if (baris.length < MAX_BARIS) {
           const sisa = Math.max(0, Number(r.upah) - Number(r.terbayar ?? 0));
           baris.push(
-            `  • ${String(r.tanggal).slice(5)} ${r.kegiatan ?? "-"} — ${r.jumlah_hari}h — ${formatRp(sisa)}${r.status_bayar === "lunas" ? " ✅" : " ⏳"}`,
+            `  • ${formatTanggalLengkap(String(r.tanggal).slice(0, 10), true)} ${r.kegiatan ?? "-"} — ${r.jumlah_hari}h — ${formatRp(sisa)}${r.status_bayar === "lunas" ? " ✅" : " ⏳"}`,
           );
         }
       }
@@ -138,7 +139,7 @@ Deno.serve(async (req: Request) => {
 
     const pesan = [
       `👷 *${judul}*`,
-      `Siklus: ${siklusNama || siklusId} · ${dari} s/d ${sampai}`,
+      `Siklus: ${siklusNama || siklusId} · ${formatTanggalLengkap(dari, true)} s/d ${formatTanggalLengkap(sampai, true)}`,
       "",
       blokPerPekerja.length ? blokPerPekerja.join("\n\n") : "Tidak ada catatan absensi pada periode ini.",
       "",

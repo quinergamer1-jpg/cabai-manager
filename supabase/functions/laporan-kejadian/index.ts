@@ -3,6 +3,7 @@
 // Mode "cek_harian" (cron 08.00 WIB): peringatan dini proaktif.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { formatTanggalLengkap } from "../../../packages/core/src/tanggal.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -117,7 +118,7 @@ async function laporanKejadian(): Promise<{ terkirim: number; peristiwa: number 
     .limit(200);
   for (const [sid, rows] of kelompokkan(petikBaru ?? [])) {
     const rincian = rows
-      .map((r) => `• ${r.tanggal} — ${Number(r.kg)} kg = ${formatRp(Number(r.omzet))}${r.pembeli ? ` (${r.pembeli})` : ""}`)
+      .map((r) => `• ${formatTanggalLengkap(r.tanggal, true)} — ${Number(r.kg)} kg = ${formatRp(Number(r.omzet))}${r.pembeli ? ` (${r.pembeli})` : ""}`)
       .join("\n");
     terkirim += await kabarkan(
       peta, sid,
@@ -135,7 +136,7 @@ async function laporanKejadian(): Promise<{ terkirim: number; peristiwa: number 
     .limit(200);
   for (const [sid, rows] of kelompokkan(talBaru ?? [])) {
     const rincian = rows
-      .map((r) => `• ${r.pemberi} — ${formatRp(Number(r.jumlah))} (${r.tanggal})`)
+      .map((r) => `• ${r.pemberi} — ${formatRp(Number(r.jumlah))} (${formatTanggalLengkap(r.tanggal, true)})`)
       .join("\n");
     terkirim += await kabarkan(
       peta, sid,
@@ -155,7 +156,7 @@ async function laporanKejadian(): Promise<{ terkirim: number; peristiwa: number 
     .limit(200);
   for (const [sid, rows] of kelompokkan(cadKeluar ?? [])) {
     const rincian = rows
-      .map((r) => `• ${r.tanggal} — ${formatRp(Number(r.jumlah))}${r.keterangan ? ` (${r.keterangan})` : ""} · sisa cadangan ${formatRp(Number(r.saldo_sesudah))}`)
+      .map((r) => `• ${formatTanggalLengkap(r.tanggal, true)} — ${formatRp(Number(r.jumlah))}${r.keterangan ? ` (${r.keterangan})` : ""} · sisa cadangan ${formatRp(Number(r.saldo_sesudah))}`)
       .join("\n");
     terkirim += await kabarkan(
       peta, sid,
@@ -191,7 +192,7 @@ async function laporanKejadian(): Promise<{ terkirim: number; peristiwa: number 
   for (const g of gagalBaru ?? []) {
     terkirim += await kabarkan(
       peta, g.siklus_id,
-      `⚠️ *Siklus ${namaSiklus.get(g.siklus_id) ?? ""} dinyatakan GAGAL TOTAL* (${g.tanggal}).\n` +
+      `⚠️ *Siklus ${namaSiklus.get(g.siklus_id) ?? ""} dinyatakan GAGAL TOTAL* (${formatTanggalLengkap(g.tanggal, true)}).\n` +
         `Alasan: ${g.alasan}\nSisa kas ${formatRp(Number(g.sisa_kas))} · sisa stok ${formatRp(Number(g.sisa_stok_nilai))}. ` +
         `Pengembalian dana mengikuti ketentuan MoU.`,
     );
@@ -305,7 +306,7 @@ async function cekHarian(): Promise<{ terkirim: number; peringatan: number }> {
         const sisaModal = Number(perRows?.[0]?.sisa_modal ?? kebModal);
         if (sisaModal > kebModal * 0.5) {
           peringatanList.push(
-            `⚠️ Pengembalian modal lambat: HST ${hst} hari, sisa modal ${formatRp(sisaModal)} (>50% dari ${formatRp(kebModal)})`,
+            `⚠️ Pengembalian modal lambat: ${formatTanggalLengkap(hariIni, true)} · HST ${hst} hari, sisa modal ${formatRp(sisaModal)} (>50% dari ${formatRp(kebModal)})`,
           );
         }
       }

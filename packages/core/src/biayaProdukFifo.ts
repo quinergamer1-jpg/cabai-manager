@@ -1,5 +1,6 @@
 export interface BeliRow {
   produk_id: string | null;
+  siklus_id?: string;
   tanggal: string;
   jumlah: number;
   total: number;
@@ -10,6 +11,57 @@ export interface AppRow {
   tanggal: string;
   jumlah_habis: number;
   created_at?: string;
+}
+
+export interface PembelianLotTrace extends BeliRow {
+  id: string;
+  siklus_id: string;
+  toko: string;
+  nomorNota?: number | null;
+}
+
+export interface PemakaianTrace extends AppRow {
+  id: string;
+  siklus_id: string;
+  jenis?: string | null;
+  petak?: string | null;
+}
+
+/** Menautkan pemakaian ke lot pembelian lama terlebih dahulu (FIFO), hanya dalam siklus yang sama. */
+export function lacakPemakaianProdukFifo(
+  pembelian: PembelianLotTrace[],
+  pemakaian: PemakaianTrace[],
+): Array<{
+  pemakaian: PemakaianTrace;
+  jumlah: number;
+  biaya: number;
+  sumber: Array<{ pembelian_id: string; toko: string; tanggal: string; nomorNota: number | null; jumlah: number; biaya: number }>;
+  jumlahTanpaHarga: number;
+}> {
+  const lotSisa = [...pembelian]
+    .filter((p) => p.produk_id && Number(p.jumlah) > 0)
+    .sort((a, b) => a.tanggal.localeCompare(b.tanggal) || a.id.localeCompare(b.id))
+    .map((p) => ({ ...p, sisa: Number(p.jumlah), hargaSatuan: Number(p.total) / Number(p.jumlah) }));
+  const aplikasiUrut = [...pemakaian].sort((a, b) => a.tanggal.localeCompare(b.tanggal)
+    || String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.id.localeCompare(b.id));
+  const hasil: ReturnType<typeof lacakPemakaianProdukFifo> = [];
+  for (const a of aplikasiUrut) {
+    let sisa = Number(a.jumlah_habis);
+    let biaya = 0;
+    const sumber: Array<{ pembelian_id: string; toko: string; tanggal: string; nomorNota: number | null; jumlah: number; biaya: number }> = [];
+    for (const lot of lotSisa) {
+      if (sisa <= 0) break;
+      if (lot.produk_id !== a.produk_id || lot.siklus_id !== a.siklus_id || lot.tanggal > a.tanggal || lot.sisa <= 0) continue;
+      const jumlah = Math.min(sisa, lot.sisa);
+      const nilai = Math.round((lot.sisa * lot.hargaSatuan)) - Math.round((lot.sisa - jumlah) * lot.hargaSatuan);
+      lot.sisa -= jumlah;
+      sisa -= jumlah;
+      biaya += nilai;
+      sumber.push({ pembelian_id: lot.id, toko: lot.toko, tanggal: lot.tanggal, nomorNota: lot.nomorNota ?? null, jumlah, biaya: nilai });
+    }
+    hasil.push({ pemakaian: a, jumlah: Number(a.jumlah_habis), biaya, sumber, jumlahTanpaHarga: Number(sisa.toFixed(3)) });
+  }
+  return hasil;
 }
 
 export interface StokProdukRow {

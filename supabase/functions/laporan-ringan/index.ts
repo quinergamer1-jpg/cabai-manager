@@ -3,6 +3,7 @@
 // POST body: { jenis: "aktivitas"|"panen"|"stok"|"modal", siklus_id?, dari?, sampai? }
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { formatTanggalLengkap } from "../../../packages/core/src/tanggal.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -111,7 +112,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const baris: string[] = [`📋 *${judulJenis[jenis]}* — ${siklusNama}`, `${dari} s/d ${sampai}`, ""];
+    const baris: string[] = [`📋 *${judulJenis[jenis]}* — ${siklusNama}`, `${formatTanggalLengkap(dari, true)} s/d ${formatTanggalLengkap(sampai, true)}`, ""];
 
     if (jenis === "aktivitas") {
       const [{ data: app }, { data: petak }, { data: prod }] = await Promise.all([
@@ -127,7 +128,7 @@ Deno.serve(async (req: Request) => {
       for (const [j, n] of perJenis) baris.push(`• ${LABEL_JENIS[j] ?? j}: ${n}x`);
       baris.push("", "*Rincian:*");
       for (const a of (app ?? []).slice(0, 15)) {
-        baris.push(`• ${a.tanggal} ${LABEL_JENIS[a.jenis] ?? a.jenis} ${pMap.get(a.petak_id) ?? ""} — ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis}${a.satuan_dosis ? ` ${a.satuan_dosis}` : ""})` : ""}${a.volume_air_liter != null ? ` · ${a.volume_air_liter}L air` : ""}${a.target_serangan ? ` · 🎯 ${a.target_serangan}` : ""}`);
+        baris.push(`• ${formatTanggalLengkap(a.tanggal, true)} ${LABEL_JENIS[a.jenis] ?? a.jenis} ${pMap.get(a.petak_id) ?? ""} — ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis}${a.satuan_dosis ? ` ${a.satuan_dosis}` : ""})` : ""}${a.volume_air_liter != null ? ` · ${a.volume_air_liter}L air` : ""}${a.target_serangan ? ` · 🎯 ${a.target_serangan}` : ""}`);
       }
       if ((app?.length ?? 0) > 15) baris.push(`…dan ${(app?.length ?? 0) - 15} lainnya`);
     } else if (jenis === "panen") {
@@ -148,7 +149,7 @@ Deno.serve(async (req: Request) => {
       }
       for (const [g, v] of perGrade) baris.push(`• Grade ${g}: ${v.kg} kg = ${formatRp(v.omzet)}`);
       for (const p of (petik ?? []).slice(0, 10)) {
-        baris.push(`• ${p.tanggal} ${pMap.get(p.petak_id) ?? ""} — ${p.kg} kg${p.grade ? ` (${p.grade})` : ""} = ${formatRp(Number(p.omzet))}${p.pembeli ? ` · ${p.pembeli}` : ""}`);
+        baris.push(`• ${formatTanggalLengkap(p.tanggal, true)} ${pMap.get(p.petak_id) ?? ""} — ${p.kg} kg${p.grade ? ` (${p.grade})` : ""} = ${formatRp(Number(p.omzet))}${p.pembeli ? ` · ${p.pembeli}` : ""}`);
       }
       if ((petik?.length ?? 0) > 10) baris.push(`…dan ${(petik?.length ?? 0) - 10} petikan lainnya`);
     } else if (jenis === "stok") {
@@ -185,7 +186,7 @@ Deno.serve(async (req: Request) => {
       for (const s of setoran) perInv.set(invMap.get(s.investor_id) ?? "?", (perInv.get(invMap.get(s.investor_id) ?? "?") ?? 0) + Number(s.jumlah));
       for (const [n, v] of perInv) baris.push(`• ${n}: ${formatRp(v)}`);
       for (const s of setoran.slice(0, 10)) {
-        baris.push(`• ${s.tanggal} ${invMap.get(s.investor_id) ?? "?"} tahap ${s.tahap} — ${formatRp(Number(s.jumlah))} (${s.cara_bayar})`);
+        baris.push(`• ${formatTanggalLengkap(s.tanggal, true)} ${invMap.get(s.investor_id) ?? "?"} tahap ${s.tahap} — ${formatRp(Number(s.jumlah))} (${s.cara_bayar})`);
       }
       if (setoran.length > 10) baris.push(`…dan ${setoran.length - 10} lainnya`);
     } else if (jenis === "utang") {
@@ -208,7 +209,7 @@ Deno.serve(async (req: Request) => {
       baris.push("", "*Utang:*" );
       for (const u of (ut ?? []).slice(0, 8)) {
         const sisa = Math.max(0, Number(u.jumlah) - (pelUt.get(u.id) ?? 0));
-        baris.push(`• ${u.tanggal} ${u.pihak} — sisa ${formatRp(sisa)}${u.status === "lunas" ? " (lunas)" : ""}`);
+        baris.push(`• ${formatTanggalLengkap(u.tanggal, true)} ${u.pihak} — sisa ${formatRp(sisa)}${u.status === "lunas" ? " (lunas)" : ""}`);
       }
       baris.push("", "*Piutang terbesar:*" );
       const piuSort = piuRows
@@ -301,7 +302,7 @@ Deno.serve(async (req: Request) => {
       }
       baris.push("", "*15 pengamatan terakhir:*" );
       for (const o of (obs ?? []).slice(-15).reverse()) {
-        baris.push(`• ${o.tanggal} ${o.petak_id ? pMap.get(o.petak_id) ?? "" : "Umum"} — ${o.jenis}${o.tingkat ? ` (${o.tingkat})` : ""}${o.jumlah_mati ? ` · ${o.jumlah_mati} mati` : ""}${o.tindakan ? ` · ${o.tindakan}` : ""}`);
+        baris.push(`• ${formatTanggalLengkap(o.tanggal, true)} ${o.petak_id ? pMap.get(o.petak_id) ?? "" : "Umum"} — ${o.jenis}${o.tingkat ? ` (${o.tingkat})` : ""}${o.jumlah_mati ? ` · ${o.jumlah_mati} mati` : ""}${o.tindakan ? ` · ${o.tindakan}` : ""}`);
       }
     } else if (jenis === "proyeksi") {
       const { data: s } = await supabase.from("siklus").select("kebutuhan_modal, aset_nilai, persen_minimum_dana").eq("id", siklusId).maybeSingle();
@@ -477,7 +478,7 @@ Deno.serve(async (req: Request) => {
           const biayaT = (biayaPanenPerTgl.get(tgl) ?? 0) + (upahPetikPerTgl.get(tgl) ?? 0);
           const kgT = hargaT > 0 ? biayaT / hargaT : 0;
           const bersih = v.omzet - biayaT;
-          baris.push(`• ${tgl}: ${v.kg} kg @${formatRp(hargaT)} = ${formatRp(v.omzet)} · biaya ${formatRp(biayaT)} ≈ ${kgT.toFixed(1)} kg · bersih ${formatRp(bersih)}${bersih >= 0 ? ` (${(v.kg - kgT).toFixed(1)} kg)` : ""}`);
+          baris.push(`• ${formatTanggalLengkap(tgl, true)}: ${v.kg} kg @${formatRp(hargaT)} = ${formatRp(v.omzet)} · biaya ${formatRp(biayaT)} ≈ ${kgT.toFixed(1)} kg · bersih ${formatRp(bersih)}${bersih >= 0 ? ` (${(v.kg - kgT).toFixed(1)} kg)` : ""}`);
         }
       }
     } else if (jenis === "pemakaian") {
@@ -503,7 +504,7 @@ Deno.serve(async (req: Request) => {
       }
       baris.push("", "*10 pemakaian terakhir:*" );
       for (const a of (app ?? []).slice(-10).reverse()) {
-        baris.push(`• ${a.tanggal} ${pMap.get(a.petak_id) ?? "Umum"} — ${LABEL_JENIS[a.jenis] ?? a.jenis} · ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis}${a.satuan_dosis ? ` ${a.satuan_dosis}` : ""})` : ""}`);
+        baris.push(`• ${formatTanggalLengkap(a.tanggal, true)} ${pMap.get(a.petak_id) ?? "Umum"} — ${LABEL_JENIS[a.jenis] ?? a.jenis} · ${prMap.get(a.produk_id) ?? "?"} ${a.jumlah_habis}${a.dosis ? ` (dosis ${a.dosis}${a.satuan_dosis ? ` ${a.satuan_dosis}` : ""})` : ""}`);
       }
     } else if (jenis === "cuaca") {
       const [{ data: petak }, { data: obs }] = await Promise.all([
@@ -526,7 +527,7 @@ Deno.serve(async (req: Request) => {
       baris.push(`Rentetan kemarau terpanjang: ${kemarauMax} hari`);
       baris.push("", "*Catatan terakhir:*" );
       for (const o of rows.slice(-10).reverse()) {
-        baris.push(`• ${o.tanggal} ${o.petak_id ? pMap.get(o.petak_id) ?? "" : "Umum"} — ${o.cuaca ? `${o.cuaca.replace("_", " ")} · ` : ""}${o.keterangan_cuaca ?? o.tindakan ?? "-"}${o.curah_hujan_mm != null ? ` · ${o.curah_hujan_mm} mm` : ""}`);
+        baris.push(`• ${formatTanggalLengkap(o.tanggal, true)} ${o.petak_id ? pMap.get(o.petak_id) ?? "" : "Umum"} — ${o.cuaca ? `${o.cuaca.replace("_", " ")} · ` : ""}${o.keterangan_cuaca ?? o.tindakan ?? "-"}${o.curah_hujan_mm != null ? ` · ${o.curah_hujan_mm} mm` : ""}`);
       }
     } else if (jenis === "lahan") {
       // Lintas siklus: ringkas per siklus (petak dirinci di PDF)
@@ -540,7 +541,7 @@ Deno.serve(async (req: Request) => {
         const kg = (petikSemua ?? []).filter((p: any) => p.siklus_id === s.id).reduce((a: number, p: any) => a + Number(p.kg), 0);
         const om = (petikSemua ?? []).filter((p: any) => p.siklus_id === s.id).reduce((a: number, p: any) => a + Number(p.omzet), 0);
         const mati = (obsSemua ?? []).filter((o: any) => o.siklus_id === s.id).reduce((a: number, o: any) => a + Number(o.jumlah_mati ?? 0), 0);
-        baris.push(`• ${s.nama} (${s.tanggal_mulai})${s.varietas ? ` · ${s.varietas}` : ""}: ${kg} kg · ${formatRp(om)} · mati ${mati}`);
+        baris.push(`• ${s.nama} (${formatTanggalLengkap(String(s.tanggal_mulai).slice(0, 10), true)})${s.varietas ? ` · ${s.varietas}` : ""}: ${kg} kg · ${formatRp(om)} · mati ${mati}`);
       }
       void sMap;
     }

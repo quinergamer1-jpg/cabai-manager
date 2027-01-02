@@ -9,6 +9,7 @@ Mencatat petikan, omzet, dan piutang. Dasar perhitungan kas dan periode.
 
 ## Layar
 - Form petik: tanggal (default hari ini), kg, grade, harga per kg, pembeli. Omzet tampil otomatis.
+- Di layar, konfirmasi, riwayat, PDF, tautan investor, dan Telegram, tanggal petikan menampilkan hari, tanggal Masehi WIB, dan tanggal Hijriah Umm al-Qura.
 - Daftar petikan: nomor petikan (urut), tanggal, kg, omzet, status periode.
 - Piutang: daftar belum lunas, tombol Tandai lunas.
 

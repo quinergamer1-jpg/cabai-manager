@@ -1,8 +1,8 @@
 # Status Verifikasi Aplikasi
 
 **Pembaruan:** 2 Januari 2027 (WIB)  
-**Commit web terbaru yang sudah terbit:** `09dfd05` — mencegah ringkasan Beranda memakai siklus lain
-**Status deploy GitHub Pages:** terbit dan diverifikasi langsung di Chrome pada 2 Januari 2027; panel rincian saldo dan tombol salin nota pekerja masih menunggu deploy
+**Commit web terbaru yang sudah terbit:** `7955f12` — panel rincian saldo per siklus dan tombol salin tautan pekerja
+**Status deploy GitHub Pages:** workflow untuk `7955f12` berhasil; panel saldo diuji langsung di halaman, PDF pembelian rinci berhasil dipratinjau
 **Status kesiapan transaksi nyata:** belum terverifikasi penuh
 
 Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsung. Lulus build atau tes rumus tidak otomatis berarti seluruh alur transaksi sudah terbukti berhasil.
@@ -19,11 +19,14 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 | Deploy | GitHub Pages | Commit `09dfd05` terlihat di halaman | Verifikasi halaman, bukan bukti semua alur transaksi benar |
 | Pilihan siklus Beranda | UJI → CRM → UJI lewat pemilih di halaman terbit | Lulus; nama siklus dan ringkasan berubah bersama | Baru menguji Beranda, tab lain belum seluruhnya diuji silang |
 | Utang uji tanpa saldo | Membuat utang uji Rp100; mencoba pelunasan saat saldo akun siklus Rp0 | Penolakan saldo terjadi; tidak ada pelunasan yang berhasil | Menguji jalur penolakan, bukan jalur pembayaran berhasil |
+| Panel rincian saldo siklus | Dibuka dari form pembelian di halaman terbit | Lulus; memperlihatkan saldo fisik akun, alokasi siklus, cadangan, dan tersedia | Hanya diverifikasi pada pembelian; panel aktivitas belum dicoba langsung |
+| PDF Pembelian Produk Rinci | Dibuat dari menu Laporan untuk UJI E2E | Lulus; pratinjau 2 halaman memuat rekap toko/sumber/produk, pembanding harga, rincian nota dan tanda tangan | Pratinjau saja; tidak menyimpan berkas. PDF jenis lain belum diuji |
 
 ## Perubahan yang sudah diterbitkan
 
 - Pesan `Alert.alert` di web diarahkan ke dialog overlay aplikasi. Fungsi pesan galat tidak lagi memakai `window.prompt`.
 - Tombol **Salin tautan investor** dan **Salin tautan pekerja** ditambahkan.
+- Panel **Lihat rincian saldo siklus** ditambahkan pada form pembelian dan form aktivitas untuk membandingkan saldo fisik akun dengan saldo yang dialokasikan ke siklus, cadangan, dan saldo tersedia.
 - Perubahan ada di `apps/mobile/App.tsx`, `apps/mobile/src/lib/webAlertOverlay.ts`, `apps/mobile/src/lib/salinTautan.ts`, `apps/mobile/src/lib/konfirmasi.ts`, `apps/mobile/src/screens/ModalScreen.tsx`, dan `apps/mobile/src/screens/UtangPiutangScreen.tsx`.
 - Build dan deploy berhasil. Dialog overlay serta fungsi salin belum diuji klik langsung pada browser setelah deploy.
 
@@ -39,13 +42,16 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 - Beranda mengirim permintaan `utang` dengan kolom `terbayar`, padahal skema live menyimpan pembayaran di tabel `utang_pelunasan` dan tidak memiliki kolom `utang.terbayar`. Dua permintaan untuk siklus berbeda mendapat HTTP 400.
 - Sudah diperbaiki dan diterbitkan: query membaca kolom yang ada, mengambil cicilan aktif, lalu menghitung sisa utang lewat fungsi `packages/core` dengan validasi integer rupiah. Tes mencakup cicilan sebagian, lunas, kelebihan bayar, serta input tidak valid; tes core 77/77 lulus.
 - Setelah deploy `194fb3c`, halaman dimuat ulang dan konsol diperiksa ulang. Dua HTTP 400 tidak muncul lagi; yang tersisa hanya permintaan favicon 404 yang tidak terkait data transaksi.
-- Siklus uji `UJI E2E 20270102` berhasil dibuat lewat aplikasi, ID `37858057-58eb-4c80-be54-24c3adcaa41a`, kebutuhan modal Rp10.000. Siklus belum diisi investor atau saldo. Pada versi web saat dibuat, siklus tersimpan di Supabase tetapi tidak langsung muncul di pemilih siklus.
+- Siklus uji `UJI E2E 20270102` berhasil dibuat lewat aplikasi, ID `37858057-58eb-4c80-be54-24c3adcaa41a`, kebutuhan modal Rp10.000. Pada versi web saat dibuat, siklus tersimpan di Supabase tetapi tidak langsung muncul di pemilih siklus.
 - Daftar siklus diperbarui setelah siklus dibuat dan terbit pada `bc98e2a`.
 - Uji halaman terbaru menemukan pemilih menandai `UJI E2E 20270102`, tetapi isi Beranda masih menampilkan CRM ORI212. Perbaikan `09dfd05` mencegah fallback diam-diam ke siklus lain, menampilkan pesan bila query pilihan gagal, dan mengabaikan permintaan lama yang selesai belakangan.
 - Setelah deploy, UJI → CRM → UJI diuji langsung; setiap kali nama, target, saldo terkumpul, dan isi ringkasan cocok dengan siklus yang dipilih. Siklus UJI masih kosong (Rp0 terkumpul), CRM tetap menunjukkan data miliknya.
-- Setelah itu, lewat aplikasi dibuat investor uji `Investor UJI E2E` dan setoran Rp10.000 ke siklus UJI, tanggal 2 Januari 2027, transfer ke `gopay 079`. Halaman Modal memperlihatkan setoran Rp10.000; Buku Dana memperlihatkan saldo siklus UJI Rp10.000 dan tersedia Rp10.000, terpisah dari saldo siklus CRM.
-- Form pembelian diuji sampai pratinjau: produk baru 1 botol × 100 ml seharga Rp1.000, toko `tanimas sejati`, transfer `gopay 079`. Nota belum disimpan; menunggu konfirmasi pengguna sebelum mutasi saldo dan stok.
-- Konsol Chrome tidak menunjukkan galat query Supabase; hanya 404 `favicon.ico`, yang tidak memengaruhi data aplikasi.
+- Setelah itu, lewat aplikasi dibuat investor uji `Investor UJI E2E` dan setoran Rp10.000 ke siklus UJI, tanggal 2 Januari 2027, transfer ke `gopay 079`. Halaman Modal memperlihatkan setoran Rp10.000; Buku Dana memperlihatkan saldo siklus UJI Rp10.000, terpisah dari saldo siklus lain.
+- Setelah deploy `7955f12`, panel rincian saldo pada form pembelian dibuka langsung. Panel memperlihatkan akun `gopay 079` bersaldo fisik Rp4.268.000 dan alokasi siklus UJI Rp9.000, cadangan Rp0, tersedia Rp9.000. Panel juga menyebut kontrol saldo belum aktif, jadi alokasi belum menjadi rekonsiliasi saldo terkunci.
+- Pembelian uji yang terlihat setelah pemuatan ulang: produk `Produk UJI E2E`, 1 botol × 100 ml, total Rp1.000, toko `tanimas sejati`, transfer dari `gopay 079`, pada siklus UJI. Stok menunjukkan 100 ml dan saldo alokasi siklus turun dari Rp10.000 menjadi Rp9.000.
+- PDF **Pembelian Produk Rinci** berhasil dibuka dari menu Laporan. Pratinjau dua halaman berisi tanggal/nota, toko, produk/merek, kemasan, harga kemasan, biaya dasar, stok masuk, ongkir, sumber/pembayaran, bukti, rekap per toko/sumber/produk, dan perbandingan harga. Pratinjau ditutup tanpa menyimpan file.
+- Uji klik tombol salin tautan pekerja belum dapat dilakukan karena sesi aplikasi kembali ke layar masuk saat berpindah menu. Keberadaan dan handler tombol sudah dipastikan melalui kode; pengujian clipboard langsung masih tertunda.
+- Konsol Chrome tidak menunjukkan galat query Supabase pada pemeriksaan panel dan laporan; permintaan favicon 404 tetap tidak terkait data aplikasi.
 
 ## Belum diuji end-to-end
 
@@ -53,11 +59,11 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 - Beranda terbaru setelah perbaikan query utang: pastikan HTTP 400 hilang dan estimasi biaya mencerminkan sisa cicilan.
 - Pemilih siklus pada seluruh tab selain Beranda belum diuji silang satu per satu.
 - Uji transaksi pembelian dan stok sampai penggunaan produk, lalu pencocokan kuantitas dan saldo.
-- Uji panel rincian saldo siklus dan tombol salin tautan pekerja pada halaman terbit (perubahan kode lokal belum dideploy).
+- Uji klik tombol salin tautan pekerja pada halaman terbit setelah masuk kembali sebagai pengelola.
 - Uji pemasukan panen, biaya per petikan, pembayaran upah, pengeluaran operasional, talangan, piutang, dan pelunasan dengan akun sumber yang benar.
 - Uji pengembalian modal dan pembagian laba kepada beberapa investor/pengelola, termasuk kuitansi dan mutasi.
 - Uji pembalik transaksi dan pemulihan ketika operasi gagal di tengah.
-- Uji seluruh PDF untuk pemisahan siklus dan rincian transaksi.
+- Uji PDF selain Pembelian Produk Rinci untuk pemisahan siklus dan rincian transaksi.
 - Uji pengiriman bukti dan laporan Telegram, serta deploy Edge Function terkait.
 - Uji peran/RLS memakai akun dengan peran berbeda dan tautan investor/pekerja dari perangkat lain.
 - Uji tampilan dialog overlay dan tombol salin pada Chrome desktop, HP/PWA, dan browser yang menolak Clipboard API.
