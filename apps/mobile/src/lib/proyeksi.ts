@@ -65,7 +65,7 @@ export async function hitungProyeksiBerjalan(
   let upahBelum = 0;
   {
     let q = supabase
-      .from("absensi")
+        .from("v_absensi_aktif")
       .select("upah, terbayar")
       .eq("siklus_id", siklusId)
       .eq("status_bayar", "belum");

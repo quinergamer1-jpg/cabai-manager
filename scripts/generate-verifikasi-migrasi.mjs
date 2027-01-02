@@ -19,6 +19,7 @@ const stripComments = (s) =>
 const checks = []; // { migrasi, deskripsi, sql }
 const seen = new Set();
 const fungsiDihapus = new Set();
+const keadaanTrigger = new Map();
 
 // Kumpulkan dulu function yang sengaja di-drop migrasi berikutnya
 // (mis. log_pengingat_audit dibuat 0003, digantikan audit_perubahan di 0005).
@@ -27,6 +28,13 @@ for (const file of files) {
   for (const m of sql.matchAll(/drop\s+function\s+(?:if\s+exists\s+)?(?:public\.)?"?(\w+)"?/gi)) {
     fungsiDihapus.add(m[1]);
   }
+  const aksi = [
+    ...[...sql.matchAll(/create\s+(?:constraint\s+)?trigger\s+"?(\w+)"?[^;]*?\bon\s+(?:public\.)?"?(\w+)"?/gi)]
+      .map((m) => ({ index: m.index, nama: m[1], tabel: m[2], jenis: "create" })),
+    ...[...sql.matchAll(/drop\s+trigger\s+(?:if\s+exists\s+)?"?(\w+)"?\s+on\s+(?:public\.)?"?(\w+)"?/gi)]
+      .map((m) => ({ index: m.index, nama: m[1], tabel: m[2], jenis: "drop" })),
+  ].sort((a, b) => a.index - b.index);
+  for (const item of aksi) keadaanTrigger.set(`${item.nama}|${item.tabel}`, item.jenis);
 }
 
 function add(migrasi, deskripsi, sql) {
@@ -104,6 +112,35 @@ for (const file of files) {
       `policy ${m[1]} pada ${m[2]}`,
       `exists(select 1 from pg_policies where schemaname='public' and tablename='${m[2]}' and policyname='${m[1]}')`,
     );
+  }
+
+  // create trigger (trigger adalah bagian penting untuk perlindungan ledger)
+  for (const m of sql.matchAll(
+    /create\s+(?:constraint\s+)?trigger\s+"?(\w+)"?[^;]*?\bon\s+(?:public\.)?"?((?!public\b)\w+)"?/gi,
+  )) {
+    if (keadaanTrigger.get(`${m[1]}|${m[2]}`) === "drop") continue;
+    add(
+      versi,
+      `trigger ${m[1]} pada ${m[2]}`,
+      `exists(select 1 from pg_trigger tg join pg_class c on c.oid=tg.tgrelid join pg_namespace n on n.oid=c.relnamespace where not tg.tgisinternal and n.nspname='public' and c.relname='${m[2]}' and tg.tgname='${m[1]}')`,
+    );
+  }
+
+  // Trigger yang dibuat lewat EXECUTE FORMAT tidak cocok dengan pola statis.
+  // Verifikasi tabel dari array FOREACH jika tersedia.
+  for (const m of sql.matchAll(
+    /execute\s+format\(\s*'create\s+trigger\s+(\w+)[^']*?\bon\s+public\.%I/gi,
+  )) {
+    const trigger = m[1];
+    const daftar = sql.match(/foreach\s+\w+\s+in\s+array\s+array\[([\s\S]*?)\]\s+loop/i);
+    if (!daftar) continue;
+    for (const tabel of daftar[1].matchAll(/'([\w]+)'/g)) {
+      add(
+        versi,
+        `trigger ${trigger} pada ${tabel[1]}`,
+        `exists(select 1 from pg_trigger tg join pg_class c on c.oid=tg.tgrelid join pg_namespace n on n.oid=c.relnamespace where not tg.tgisinternal and n.nspname='public' and c.relname='${tabel[1]}' and tg.tgname='${trigger}')`,
+      );
+    }
   }
 
   // cron.schedule('nama', ...)

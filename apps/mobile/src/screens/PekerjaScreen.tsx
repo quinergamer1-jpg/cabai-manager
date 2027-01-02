@@ -17,6 +17,7 @@ import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { cetakLaporanPekerja } from "../lib/cetak";
+import { hitungSemuaSaldoAkun, validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
 
 const PILIHAN_UPAH = [30_000, 40_000, 50_000, 55_000] as const;
 
@@ -39,6 +40,10 @@ interface AbsensiRow {
   status_bayar: "belum" | "lunas";
   slip_pembayaran_id?: string | null;
   terkunci?: boolean;
+  dibatalkan_at?: string | null;
+  alasan_koreksi?: string | null;
+  koreksi_untuk_id?: string | null;
+  upah_asal?: number | null;
 }
 
 export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBack: () => void; siklusId?: string | null }) {
@@ -86,6 +91,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   const [editAbsUpahStr, setEditAbsUpahStr] = useState("");
   const [editAbsHariStr, setEditAbsHariStr] = useState("");
   const [editAbsKegiatan, setEditAbsKegiatan] = useState("");
+  const [editAbsAlasan, setEditAbsAlasan] = useState("");
 
   // Absensi massal mingguan
   const [showAbsensiModal, setShowAbsensiModal] = useState(false);
@@ -94,6 +100,8 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   const [absPekerjaIds, setAbsPekerjaIds] = useState<string[]>([]);
   const [absUpahMap, setAbsUpahMap] = useState<Record<string, string>>({});
   const [absMetode, setAbsMetode] = useState<"hutang" | "tunai" | "transfer" | "cadangan">("hutang");
+  const [absAkunId, setAbsAkunId] = useState("");
+  const [akunList, setAkunList] = useState<SaldoAkun[]>([]);
   const [absKegiatan, setAbsKegiatan] = useState("Absensi mingguan");
   const [absSaving, setAbsSaving] = useState(false);
 
@@ -127,6 +135,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         setSiklusNama(aktif?.nama ?? "");
       }
       setSiklusId(aktifId);
+      setAkunList(await hitungSemuaSaldoAkun());
 
       // Pekerja = master global lintas siklus (migrasi 0037);
       // riwayat per siklus/lahan tetap di absensi.
@@ -141,8 +150,8 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       const ids = (pekData ?? []).map((p) => p.id);
       if (ids.length > 0) {
         const { data: absData, error: errA } = await supabase
-          .from("absensi")
-          .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
+          .from("v_absensi_aktif")
+          .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar, dibatalkan_at, alasan_koreksi, koreksi_untuk_id, upah_asal")
           .in("pekerja_id", ids)
           .order("tanggal", { ascending: false })
           .limit(50);
@@ -276,6 +285,16 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       async () => {
         setGabungSaving(true);
         try {
+          const { data: riwayatAbsensi, error: errRiwayat } = await supabase
+            .from("absensi")
+            .select("id")
+            .eq("pekerja_id", gabungSrc)
+            .limit(1);
+          if (errRiwayat) throw errRiwayat;
+          if (riwayatAbsensi?.length) {
+            Alert.alert("Pekerja punya riwayat", "Penggabungan pekerja yang sudah memiliki absensi diblokir supaya catatan kerja, slip pembayaran, dan riwayat koreksi tetap utuh. Nonaktifkan pekerja lama; riwayatnya tetap dapat dilihat.");
+            return;
+          }
           const { error: e1 } = await supabase
             .from("absensi")
             .update({ pekerja_id: gabungDst })
@@ -338,6 +357,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     setEditAbsUpahStr(formatInputRibuan(String(a.upah)));
     setEditAbsHariStr(String(a.jumlah_hari));
     setEditAbsKegiatan(a.kegiatan ?? "");
+    setEditAbsAlasan("");
   }
 
   async function simpanKoreksiAbsensi() {
@@ -352,20 +372,25 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       Alert.alert("Validasi", "Upah & jumlah hari tidak valid.");
       return;
     }
+    if (editAbsTarget.status_bayar === "lunas" || Number(editAbsTarget.terbayar ?? 0) > 0) {
+      Alert.alert("Tidak bisa koreksi catatan yang sudah dibayar", "Catatan ini sudah terkait pembayaran. Catat pembetulan melalui transaksi koreksi upah agar slip dan saldo tetap cocok.");
+      return;
+    }
     konfirmasiSimpan(
-      "Koreksi Catatan Upah",
-      `Tanggal: ${editAbsTglStr}\nUpah: ${formatRupiah(upah)} · Hari: ${hari} · Kegiatan: ${editAbsKegiatan.trim() || "-"}\nPerubahan tercatat di audit log.`,
+      "Balik dan Ganti Catatan Upah",
+      `Catatan lama tetap tersimpan sebagai jejak koreksi, lalu dibuat catatan pengganti.\n\nLama: ${editAbsTarget.tanggal} · ${formatRupiah(editAbsTarget.upah)}\nPengganti: ${editAbsTglStr} · ${formatRupiah(upah)} · ${hari} hari · ${editAbsKegiatan.trim() || "-"}\nAlasan: ${editAbsAlasan.trim() || "Belum diisi"}`,
       async () => {
         try {
-          const { error } = await supabase
-            .from("absensi")
-            .update({
+          const { error } = await supabase.rpc("koreksi_absensi_terpadu", {
+            p_absensi_id: editAbsTarget.id,
+            p_pengganti: {
               tanggal: editAbsTglStr,
               upah,
               jumlah_hari: hari,
               kegiatan: editAbsKegiatan.trim() || null,
-            })
-            .eq("id", editAbsTarget.id);
+              alasan: editAbsAlasan.trim(),
+            },
+          });
           if (error) throw error;
           setEditAbsTarget(null);
           await muatData();
@@ -400,6 +425,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     setAbsPekerjaIds([]);
     setAbsUpahMap({});
     setAbsMetode("hutang");
+    setAbsAkunId("");
     setAbsKegiatan("Absensi mingguan");
     setShowAbsensiModal(true);
   }
@@ -442,6 +468,16 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     const kegiatan = absKegiatan.trim() || "Absensi mingguan";
     const totalUpah = absPekerjaIds.reduce((s, pid) => s + upahAbsensiPerPekerja(pid) * absHariPilih.length, 0);
     const jmlBaris = absPekerjaIds.length * absHariPilih.length;
+    const kandidatAkun = akunList.filter((a) => absMetode === "tunai" ? a.jenis === "kas" : absMetode === "transfer" ? a.jenis !== "kas" : absMetode === "cadangan");
+    const akunBayar = kandidatAkun.find((a) => a.id === absAkunId) ?? (kandidatAkun.length === 1 ? kandidatAkun[0] : undefined);
+    if (absMetode !== "hutang" && totalUpah > 0 && !akunBayar) {
+      Alert.alert("Akun belum dipilih", "Pilih akun yang membayar upah.");
+      return;
+    }
+    if ((absMetode === "tunai" || absMetode === "transfer") && totalUpah > 0) {
+      const cek = validasiSaldoAkun(akunBayar, totalUpah);
+      if (!cek.ok) { Alert.alert("Saldo tidak cukup", cek.pesan); return; }
+    }
 
     konfirmasiSimpan(
       "Simpan Absensi Mingguan",
@@ -460,15 +496,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               kegiatan,
               jumlah_hari: 1,
               upah: upahAbsensiPerPekerja(pid),
+              terbayar: absMetode === "hutang" ? 0 : upahAbsensiPerPekerja(pid),
               status_bayar: absMetode === "hutang" ? "belum" : "lunas",
               created_by: penggunaId,
             })),
           );
-          const { error } = await supabase.from("absensi").insert(rows);
-          if (error) throw error;
-
-          if (absMetode !== "hutang" && totalUpah > 0) {
-            const { error: errPg } = await supabase.from("pengeluaran").insert({
+          const pengeluaran = absMetode !== "hutang" && totalUpah > 0 ? [{
               id: makeUuid(),
               siklus_id: siklusId,
               tanggal: todayIso(),
@@ -477,11 +510,16 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               kegiatan,
               total: totalUpah,
               sumber_dana: absMetode === "cadangan" ? "cadangan" : "kas",
+              akun_id: akunBayar?.id,
+              metode: absMetode === "cadangan" ? null : absMetode,
               status_anggaran: "dalam_pagu",
               created_by: penggunaId,
-            });
-            if (errPg) throw errPg;
-          }
+            }] : [];
+          const { error } = await supabase.rpc("simpan_absensi_mingguan_terpadu", {
+            p_absensi: rows,
+            p_pengeluaran: pengeluaran,
+          });
+          if (error) throw error;
 
           setShowAbsensiModal(false);
           await muatData();
@@ -506,8 +544,8 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         return;
       }
       const { data, error } = await supabase
-        .from("absensi")
-        .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
+          .from("v_absensi_aktif")
+          .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
         .in("pekerja_id", ids)
         .eq("status_bayar", "belum")
         .order("tanggal", { ascending: true });
@@ -555,8 +593,8 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     if (!detailPekerjaTarget || !siklusId) return;
     try {
       const { data } = await supabase
-        .from("absensi")
-        .select("tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
+        .from("v_absensi_aktif")
+        .select("tanggal, kegiatan, jumlah_hari, upah, upah_asal, terbayar, status_bayar, alasan_koreksi")
         .eq("pekerja_id", detailPekerjaTarget.id)
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: true })
@@ -570,7 +608,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
           tanggal: a.tanggal,
           kegiatan: a.kegiatan ?? "",
           jumlah_hari: Number(a.jumlah_hari),
-          upah: Number(a.upah),
+          upah: Number(a.upah_asal ?? a.upah),
           terbayar: Number(a.terbayar ?? 0),
           status_bayar: a.status_bayar,
         })),
@@ -583,7 +621,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   async function muatDetailPekerja(pekerjaId: string) {
     try {
       const { data } = await supabase
-        .from("absensi")
+        .from("v_absensi_aktif")
         .select("id, pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar, slip_pembayaran_id")
         .eq("pekerja_id", pekerjaId)
         .order("tanggal", { ascending: false })
@@ -634,7 +672,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     try {
       const { dari, sampai } = rentangTanggal(lapRentang);
       let q = supabase
-        .from("absensi")
+        .from("v_absensi_aktif")
         .select("pekerja_id, tanggal, kegiatan, jumlah_hari, upah, terbayar, status_bayar")
         .eq("siklus_id", siklusId)
         .gte("tanggal", dari)
@@ -702,6 +740,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       );
     }
   }
+  const kandidatAkunAbsensi = akunList.filter((a) => absMetode === "tunai" ? a.jenis === "kas" : absMetode === "transfer" ? a.jenis !== "kas" : true);
 
   return (
     <View style={styles.stack}>
@@ -1091,6 +1130,19 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 Langsung dibayar → otomatis tercatat sebagai pengeluaran {absMetode}.
               </Text>
             ) : null}
+            {absMetode !== "hutang" ? (
+              <>
+                <Text style={styles.label}>{absMetode === "cadangan" ? "Akun penyimpan cadangan" : absMetode === "tunai" ? "Kas yang membayar" : "Rekening yang membayar"}</Text>
+                <View style={styles.chipRow}>
+                  {kandidatAkunAbsensi.map((akun) => (
+                    <TouchableOpacity key={akun.id} style={[styles.chip, (absAkunId === akun.id || (!absAkunId && kandidatAkunAbsensi.length === 1)) && styles.chipActive]} onPress={() => setAbsAkunId(akun.id)}>
+                      <Text style={[styles.chipText, (absAkunId === akun.id || (!absAkunId && kandidatAkunAbsensi.length === 1)) && styles.chipTextActive]}>{akun.nama} ({formatRupiah(akun.saldo)})</Text>
+                    </TouchableOpacity>
+                  ))}
+                  {kandidatAkunAbsensi.length === 0 ? <Text style={styles.muted}>Belum ada akun sumber yang sesuai.</Text> : null}
+                </View>
+              </>
+            ) : null}
 
             <View style={styles.rowBtns}>
               <TouchableOpacity
@@ -1308,7 +1360,8 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
       <Modal visible={editAbsTarget !== null} animationType="slide" transparent>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.sectionTitle}>Koreksi Catatan Upah</Text>
+            <Text style={styles.sectionTitle}>Balik dan Ganti Catatan Upah</Text>
+            <Text style={styles.muted}>Data lama tetap menjadi jejak. Sistem membalik catatan lama dan membuat catatan pengganti tanpa mengubah baris ledger asal.</Text>
             <Text style={styles.muted}>
               {editAbsTarget?.tanggal} · {editAbsTarget?.kegiatan ?? "-"}
             </Text>
@@ -1340,6 +1393,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               onChangeText={setEditAbsKegiatan}
               placeholder="Contoh: Penyiangan Petak A"
             />
+            <Text style={styles.label}>Alasan koreksi</Text>
+            <TextInput
+              style={styles.input}
+              value={editAbsAlasan}
+              onChangeText={setEditAbsAlasan}
+              placeholder="Jelaskan kesalahan data awal"
+            />
             <View style={styles.rowBtns}>
               <TouchableOpacity
                 style={[styles.cancelBtn, styles.flexBtn]}
@@ -1351,7 +1411,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 style={[styles.primaryBtn, styles.flexBtn]}
                 onPress={simpanKoreksiAbsensi}
               >
-                <Text style={styles.primaryBtnText}>Simpan Koreksi</Text>
+                <Text style={styles.primaryBtnText}>Balik & Buat Pengganti</Text>
               </TouchableOpacity>
             </View>
           </View>

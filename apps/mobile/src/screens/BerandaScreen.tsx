@@ -121,7 +121,7 @@ export default function BerandaScreen({
             .limit(1),
           supabase.from("pengeluaran").select("id, tanggal, total, petikan_id").eq("siklus_id", s.id).limit(3000),
           supabase.from("pembelian").select("produk_id, tanggal, jumlah, total").eq("siklus_id", s.id).limit(3000),
-          supabase.from("absensi").select("id, tanggal, upah, terbayar, status_bayar, petikan_id").eq("siklus_id", s.id).eq("status_bayar", "belum").limit(3000),
+          supabase.from("v_absensi_aktif").select("id, tanggal, upah, terbayar, status_bayar, petikan_id").eq("siklus_id", s.id).eq("status_bayar", "belum").limit(3000),
           supabase.from("utang").select("id, tanggal, jumlah, terbayar, referensi_tabel, referensi_id, jenis").eq("siklus_id", s.id).is("deleted_at", null).limit(3000),
         ]);
       const expenseRows = expenseResult.data;

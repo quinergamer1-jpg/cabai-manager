@@ -1079,8 +1079,78 @@ export default function CatatScreen({
         })),
       );
 
-      const { error } = await supabase.from("aplikasi").insert(rows);
-      if (error) throw error;
+      const biayaLain = Number(appBiayaLainStr.replace(/\D/g, "") || "0");
+      const biayaDetail = [
+        { nama: "Kopi", nilai: Number(appBiayaKopiStr.replace(/\D/g, "") || "0") },
+        { nama: "Rokok", nilai: Number(appBiayaRokokStr.replace(/\D/g, "") || "0") },
+        { nama: "Makan", nilai: Number(appBiayaMakanStr.replace(/\D/g, "") || "0") },
+        { nama: "BBM", nilai: Number(appBiayaBbmStr.replace(/\D/g, "") || "0") },
+      ].filter((b) => b.nilai > 0);
+      const totalBiayaNonUpah = biayaLain + biayaDetail.reduce((sum, item) => sum + item.nilai, 0);
+      const upahRows = appUpahPekerjaIds
+        .map((pid) => ({ pekerja_id: pid, upah: Number((appUpahNilai[pid] ?? "").replace(/\D/g, "") || "0") }))
+        .filter((u) => u.upah > 0);
+      const totalUpahAktivitas = upahRows.reduce((s, u) => s + u.upah, 0);
+      const petakNamaAktivitas = petakTerpilih.length === petakList.length
+        ? "Semua Petak"
+        : petakTerpilih.map((id) => petakList.find((p) => p.id === id)?.nama).filter(Boolean).join(", ");
+      const absRows = petakTerpilih.flatMap((petakId) => upahRows.map((u) => ({
+        id: makeUuid(),
+        siklus_id: siklusId,
+        pekerja_id: u.pekerja_id,
+        petak_id: petakId,
+        tanggal: todayIso(),
+        kegiatan: `${jenisAplikasi} ${petakNamaAktivitas}`.trim(),
+        jumlah_hari: Number(appUpahHariStr.replace(",", ".") || "1"),
+        upah: u.upah,
+        terbayar: appUpahStatus === "sudah" ? u.upah : 0,
+        status_bayar: appUpahStatus === "sudah" ? "lunas" : "belum",
+        created_by: penggunaId,
+      })));
+      const expenseBase = {
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        sumber_dana: appSumber,
+        status_anggaran: "dalam_pagu",
+        ...(appSumber === "kas" ? appKasFields() : { akun_id: appAkunId, metode: null }),
+        created_by: penggunaId,
+      };
+      const pengeluaranRows = appBiayaStatusBayar === "sudah" ? [
+        ...(biayaLain > 0 ? [{
+          ...expenseBase, id: makeUuid(), kategori: "lain",
+          barang_jasa: appBiayaLainKet.trim() || `Konsumsi ${jenisAplikasi}`, total: biayaLain,
+        }] : []),
+        ...biayaDetail.map((b) => ({
+          ...expenseBase, id: makeUuid(), kategori: "lain",
+          barang_jasa: `${b.nama} - ${jenisAplikasi}`, total: b.nilai,
+        })),
+      ] : [];
+      if (appUpahStatus === "sudah" && totalUpahAktivitas > 0) {
+        pengeluaranRows.push({
+          ...expenseBase, id: makeUuid(), kategori: "tenaga_kerja",
+          barang_jasa: `Upah ${upahRows.length} pekerja (${jenisAplikasi})`, total: totalUpahAktivitas,
+        });
+      }
+      const utangRows = totalBiayaNonUpah > 0 && appBiayaStatusBayar === "belum" ? [{
+        siklus_id: siklusId,
+        tanggal: todayIso(),
+        pihak: appBiayaPihak.trim(),
+        jenis: "jasa",
+        barang_jasa: appBiayaLainKet.trim() || `${jenisAplikasi}: ${biayaDetail.map((item) => item.nama).join(", ") || "Biaya tambahan"}`,
+        jumlah: totalBiayaNonUpah,
+        keterangan: `Biaya ${jenisAplikasi}`,
+        referensi_tabel: "aplikasi",
+        referensi_id: rows[0]?.id,
+        created_by: penggunaId,
+      }] : [];
+
+      const { error: simpanError } = await supabase.rpc("simpan_aktivitas_lapangan_terpadu", {
+        p_aplikasi: rows,
+        p_absensi: absRows,
+        p_pengeluaran: pengeluaranRows,
+        p_utang: utangRows,
+      });
+      if (simpanError) throw simpanError;
 
       // Catat ke pengingat_log untuk setiap jenis aktivitas
       const jenisMap: Record<string, string> = {
@@ -1102,125 +1172,6 @@ export default function CatatScreen({
             catatan: `Via CatatScreen - ${item.nama}`,
           });
         }
-      }
-
-      const biayaLain = Number(appBiayaLainStr.replace(/\D/g, "") || "0");
-      if (biayaLain > 0 && appBiayaStatusBayar === "sudah") {
-        await supabase.from("pengeluaran").insert({
-          id: makeUuid(),
-          siklus_id: siklusId,
-          tanggal: todayIso(),
-          kategori: "lain",
-          barang_jasa: appBiayaLainKet.trim() || `Konsumsi ${jenisAplikasi}`,
-          total: biayaLain,
-          sumber_dana: appSumber,
-          status_anggaran: "dalam_pagu",
-          ...appKasFields(),
-          created_by: penggunaId,
-        });
-      }
-
-      // Catat biaya tambahan detail (kopi/rokok/makan/BBM)
-      const biayaDetail = [
-        { nama: "Kopi", nilai: Number(appBiayaKopiStr.replace(/\D/g, "") || "0") },
-        { nama: "Rokok", nilai: Number(appBiayaRokokStr.replace(/\D/g, "") || "0") },
-        { nama: "Makan", nilai: Number(appBiayaMakanStr.replace(/\D/g, "") || "0") },
-        { nama: "BBM", nilai: Number(appBiayaBbmStr.replace(/\D/g, "") || "0") },
-      ].filter((b) => b.nilai > 0);
-
-      if (biayaDetail.length > 0 && appBiayaStatusBayar === "sudah") {
-        await supabase.from("pengeluaran").insert(
-          biayaDetail.map((b) => ({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal: todayIso(),
-            kategori: "lain",
-            barang_jasa: `${b.nama} - ${jenisAplikasi}`,
-            total: b.nilai,
-            sumber_dana: appSumber,
-            status_anggaran: "dalam_pagu",
-            ...appKasFields(),
-            created_by: penggunaId,
-          })),
-        );
-      }
-      const totalBiayaNonUpah =
-        biayaLain + biayaDetail.reduce((sum, item) => sum + item.nilai, 0);
-      if (totalBiayaNonUpah > 0 && appBiayaStatusBayar === "belum") {
-        await catatUtang({
-          penggunaId,
-          jenis: "jasa",
-          pihak: appBiayaPihak,
-          barangJasa:
-            appBiayaLainKet.trim() ||
-            `${jenisAplikasi}: ${biayaDetail.map((item) => item.nama).join(", ") || "Biaya tambahan"}`,
-          jumlah: totalBiayaNonUpah,
-          keterangan: `Biaya ${jenisAplikasi}`,
-          referensiTabel: "aplikasi",
-          referensiId: rows[0]?.id ?? null,
-        });
-      }
-
-      // Upah pekerja untuk aktivitas ini
-      const upahRows = appUpahPekerjaIds
-        .map((pid) => ({
-          pekerja_id: pid,
-          upah: Number((appUpahNilai[pid] ?? "").replace(/\D/g, "") || "0"),
-        }))
-        .filter((u) => u.upah > 0);
-
-      let totalUpahAktivitas = 0;
-      if (upahRows.length > 0) {
-        totalUpahAktivitas = upahRows.reduce((s, u) => s + u.upah, 0);
-        const petakNamaAktivitas =
-          petakTerpilih.length === petakList.length
-            ? "Semua Petak"
-            : petakTerpilih
-                .map((id) => petakList.find((p) => p.id === id)?.nama)
-                .filter(Boolean)
-                .join(", ");
-        const { error: errAbs } = await supabase.from("absensi").insert(
-          petakTerpilih.flatMap((petakId) =>
-            upahRows.map((u) => ({
-              id: makeUuid(),
-              siklus_id: siklusId,
-              pekerja_id: u.pekerja_id,
-              petak_id: petakId,
-              tanggal: todayIso(),
-              jenis_kegiatan: jenisAplikasi,
-              kegiatan: `${jenisAplikasi} ${petakNamaAktivitas}`.trim(),
-              jumlah_hari: Number(appUpahHariStr.replace(",", ".") || "1"),
-              upah: u.upah,
-              status_bayar: appUpahStatus === "sudah" ? "lunas" : "belum",
-              created_by: penggunaId,
-            })),
-          ),
-        );
-        if (errAbs) throw errAbs;
-
-        if (appUpahStatus === "sudah") {
-          const { error: errPeng } = await supabase.from("pengeluaran").insert({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal: todayIso(),
-            kategori: "tenaga_kerja",
-            barang_jasa: `Upah ${upahRows.length} pekerja (${jenisAplikasi})`,
-            total: totalUpahAktivitas,
-            sumber_dana: appSumber,
-            status_anggaran: "dalam_pagu",
-            ...appKasFields(),
-            created_by: penggunaId,
-          });
-          if (errPeng) throw errPeng;
-        }
-      }
-
-      // Potong saldo cadangan bila sumber dana = cadangan
-      const totalBiayaAktivitas =
-        (appBiayaStatusBayar === "sudah" ? totalBiayaNonUpah : 0) +
-        (appUpahStatus === "sudah" ? totalUpahAktivitas : 0);
-      if (appSumber === "cadangan") {
-        await catatMutasiKeluarCadangan(totalBiayaAktivitas, `Pengeluaran aktivitas ${jenisAplikasi}`);
       }
 
       setAppJumlahHabis("");
@@ -1416,6 +1367,7 @@ export default function CatatScreen({
           kegiatan: `Petik ${kgPerOrg} kg (${petikKg} kg total) di ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "Petak"}`,
           jumlah_hari: 0.5,
           upah: upahPerOrg,
+          terbayar: petikUpahStatus === "sudah" ? upahPerOrg : 0,
           status_bayar: petikUpahStatus === "sudah" ? "lunas" : "belum",
           created_by: penggunaId,
         }));
@@ -2298,23 +2250,12 @@ export default function CatatScreen({
       }
       for (const [id, jumlah] of perAkun) if (!cekSaldoKeluar(jumlah, id)) return;
     } else if (keluarSumber === "kas" && !cekSaldoKeluar(totalDibayar, akunFields().akun_id)) return;
-    const simpanBagianOps = async (row: Record<string, unknown>, index: number) => {
-      const rows = alokasiOps.length
-        ? bagianOps.flatMap((p, i) => alokasiOps[index][i] > 0 ? [{ ...row, id: makeUuid(), total: alokasiOps[index][i], akun_id: p.akunId, metode: p.sumber === "cadangan" ? null : p.metode, sumber_dana: p.sumber === "cadangan" ? "cadangan" : "kas" }] : [])
-        : [row];
-      const { error } = bagianOps.some(p => p.sumber === "cadangan")
-        ? await supabase.rpc("simpan_pengeluaran_akun", { p_baris: rows })
-        : await supabase.from("pengeluaran").insert(rows);
-      if (error) throw error;
-    };
     setSaving(true);
     try {
       const penggunaId = await getPenggunaId();
       const tanggal = todayIso();
       const kegiatanLabel = keluarBarang.trim() || "Operasional Lapangan";
-
-      if (jmlPekerja > 0) {
-        const absensiRows = keluarPekerjaIds.map((pid) => ({
+      const absensiRows = jmlPekerja > 0 ? keluarPekerjaIds.map((pid) => ({
           id: makeUuid(),
           siklus_id: siklusId,
           pekerja_id: pid,
@@ -2323,101 +2264,96 @@ export default function CatatScreen({
           kegiatan: kegiatanLabel,
           jumlah_hari: lamaHari,
           upah: rincian.upahPerPekerja,
+          terbayar: keluarStatusBayarUpah === "sudah" ? rincian.upahPerPekerja : 0,
           status_bayar: keluarStatusBayarUpah === "sudah" ? "lunas" : "belum",
           petikan_id: keluarPetikanId,
           created_by: penggunaId,
-        }));
-        const { error: errAbs } = await supabase.from("absensi").insert(absensiRows);
-        if (errAbs) throw errAbs;
-
-        if (keluarStatusBayarUpah === "sudah" && rincian.totalUpah > 0) {
-          await simpanBagianOps({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal,
+        })) : [];
+      const expenseBase = {
+        siklus_id: siklusId,
+        tanggal,
+        status_anggaran: "dalam_pagu",
+        created_by: penggunaId,
+      };
+      const expenseGroups: { row: Record<string, unknown>; index: number }[] = [];
+      if (jmlPekerja > 0 && keluarStatusBayarUpah === "sudah" && rincian.totalUpah > 0) {
+        expenseGroups.push({ row: {
+            ...expenseBase,
             kategori: "tenaga_kerja",
             barang_jasa: `Upah ${jmlPekerja} org x ${lamaHari} hari (${kegiatanLabel})`,
             kegiatan: kegiatanLabel,
             petikan_id: keluarPetikanId,
             total: rincian.totalUpah,
-            sumber_dana: keluarSumber,
-            status_anggaran: "dalam_pagu",
-            ...(keluarSumber === "kas" ? akunFields() : {}),
-            created_by: penggunaId,
-          }, 0);
-        }
-
-        if (rincian.biayaTambahan > 0 && keluarBiayaStatusBayar === "sudah") {
-          await simpanBagianOps({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal,
+          }, index: 0 });
+      }
+      if (jmlPekerja > 0 && rincian.biayaTambahan > 0 && keluarBiayaStatusBayar === "sudah") {
+        expenseGroups.push({ row: {
+            ...expenseBase,
             kategori: keluarKategori,
             barang_jasa: `Rokok/Makan (${kegiatanLabel})`,
             kegiatan: kegiatanLabel,
             petikan_id: keluarPetikanId,
             total: rincian.biayaTambahan,
-            sumber_dana: keluarSumber,
-            status_anggaran: "dalam_pagu",
-            ...(keluarSumber === "kas" ? akunFields() : {}),
-            created_by: penggunaId,
-          }, 1);
-        }
+          }, index: 1 });
       }
-
       if (totalManual > 0 && keluarBiayaStatusBayar === "sudah") {
-        await simpanBagianOps({
-          id: makeUuid(),
-          siklus_id: siklusId,
-          tanggal,
-          kategori: keluarKategori,
-          barang_jasa: kegiatanLabel,
-          kegiatan: kegiatanLabel,
-          petikan_id: keluarPetikanId,
-          total: totalManual,
-          sumber_dana: keluarSumber,
-          status_anggaran: "dalam_pagu",
-          ...(keluarSumber === "kas" ? akunFields() : {}),
-          created_by: penggunaId,
-        }, 2);
+        expenseGroups.push({ row: {
+            ...expenseBase,
+            kategori: keluarKategori,
+            barang_jasa: kegiatanLabel,
+            kegiatan: kegiatanLabel,
+            petikan_id: keluarPetikanId,
+            total: totalManual,
+          }, index: 2 });
       }
-
       if (adminOps > 0) {
-        await simpanBagianOps({
-          id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "lain",
-          barang_jasa: `Biaya admin · ${kegiatanLabel}`, kegiatan: kegiatanLabel,
-          total: adminOps, sumber_dana: "kas", status_anggaran: "dalam_pagu",
-          ...akunFields(), created_by: penggunaId,
-        }, 3);
+        expenseGroups.push({ row: {
+            ...expenseBase,
+            kategori: "lain",
+            barang_jasa: `Biaya admin · ${kegiatanLabel}`,
+            kegiatan: kegiatanLabel,
+            total: adminOps,
+          }, index: 3 });
       }
-      const totalBiayaNonUpah =
-        rincian.biayaTambahan + totalManual;
-      if (totalBiayaNonUpah > 0 && keluarBiayaStatusBayar === "belum") {
-        const jenisUtang: JenisUtang = /sewa/i.test(kegiatanLabel) ? "sewa_mesin" : "jasa";
-        await catatUtang({
-          penggunaId,
-          jenis: jenisUtang,
-          pihak: keluarBiayaPihak,
-          barangJasa:
-            rincian.biayaTambahan > 0 && totalManual > 0
-              ? `${kegiatanLabel} dan biaya rokok/makan`
-              : rincian.biayaTambahan > 0
-                ? `Rokok/Makan (${kegiatanLabel})`
-                : kegiatanLabel,
-          jumlah: totalBiayaNonUpah,
-          keterangan: `Pengeluaran operasional: ${kegiatanLabel}`,
-        });
-      }
+      const pengeluaranRows: Record<string, unknown>[] = expenseGroups.flatMap<Record<string, unknown>>(({ row, index }) => {
+        if (alokasiOps.length) {
+          return bagianOps.flatMap((p, i) => alokasiOps[index]?.[i] > 0 ? [{
+            ...row,
+            id: makeUuid(),
+            total: alokasiOps[index][i],
+            akun_id: p.akunId,
+            metode: p.sumber === "cadangan" ? null : p.metode,
+            sumber_dana: p.sumber === "cadangan" ? "cadangan" : "kas",
+          }] : []);
+        }
+        return [{
+          ...row,
+          id: makeUuid(),
+          sumber_dana: keluarSumber,
+          akun_id: keluarSumber === "cadangan" ? cadanganAkunId : akunFields().akun_id,
+          metode: keluarSumber === "cadangan" ? null : akunFields().metode,
+        }];
+      });
+      const totalBiayaNonUpah = rincian.biayaTambahan + totalManual;
+      const utangRows = totalBiayaNonUpah > 0 && keluarBiayaStatusBayar === "belum" ? [{
+        siklus_id: siklusId,
+        tanggal,
+        pihak: keluarBiayaPihak.trim(),
+        jenis: /sewa/i.test(kegiatanLabel) ? "sewa_mesin" : "jasa",
+        barang_jasa: rincian.biayaTambahan > 0 && totalManual > 0
+          ? `${kegiatanLabel} dan biaya rokok/makan`
+          : rincian.biayaTambahan > 0 ? `Rokok/Makan (${kegiatanLabel})` : kegiatanLabel,
+        jumlah: totalBiayaNonUpah,
+        keterangan: `Pengeluaran operasional: ${kegiatanLabel}`,
+        created_by: penggunaId,
+      }] : [];
 
-      if (keluarSumber === "cadangan") {
-        const totalKeluarOps =
-          (keluarBiayaStatusBayar === "sudah" ? totalManual : 0) +
-          (jmlPekerja > 0
-            ? (keluarBiayaStatusBayar === "sudah" ? rincian.biayaTambahan : 0) +
-              (keluarStatusBayarUpah === "sudah" ? rincian.totalUpah : 0)
-            : 0);
-        await catatMutasiKeluarCadangan(totalKeluarOps, `Pengeluaran ${kegiatanLabel}`);
-      }
+      const { error } = await supabase.rpc("simpan_operasional_terpadu", {
+        p_absensi: absensiRows,
+        p_pengeluaran: pengeluaranRows,
+        p_utang: utangRows,
+      });
+      if (error) throw error;
 
       setKeluarBarang("");
       setKeluarPetikanId(null);

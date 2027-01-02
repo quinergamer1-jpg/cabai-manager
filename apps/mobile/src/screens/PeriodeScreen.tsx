@@ -191,7 +191,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       let upahTerutang = 0;
       {
         const { data: absData, error: errAbsensi } = await supabase
-          .from("absensi")
+          .from("v_absensi_aktif")
           .select("upah, terbayar, status_bayar")
           .eq("siklus_id", aktif.id);
         if (errAbsensi) throw errAbsensi;

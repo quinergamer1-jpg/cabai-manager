@@ -42,6 +42,7 @@ create table if not exists utang (
   created_by      uuid references pengguna(id),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz,
+  updated_by      uuid references pengguna(id),
   deleted_at      timestamptz,
   deleted_by      uuid references pengguna(id)
 );

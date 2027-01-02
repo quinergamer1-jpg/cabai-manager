@@ -12,6 +12,10 @@ Mencatat pekerja, absensi, dan upah. Nama pekerja boleh dikosongkan.
 - Form hadir: pekerja (pilih dari daftar), tanggal, kegiatan, jumlah hari. Upah terisi dari upah default × jumlah hari.
 - Rekap per minggu: total hari dan total upah per pekerja.
 - Rincian di Pengeluaran Operasional: pilih kategori (olah lahan, sewa, ajir, pasang mulsa, pasang tali, dll.), pilih pekerja (multi-pilih), lama bekerja (hari), upah per orang, biaya rokok/makan, dan status bayar (`sudah` atau `belum`/tempo). Jika `belum`, otomatis tercatat sebagai utang upah per orang di menu Utang Piutang.
+- Di form aktivitas lapangan, metode upah `Hutang (Belum Dibayar)` mencatat upah sebagai saldo belum dibayar pada absensi masing-masing pekerja. Pekerja tersebut adalah pihak yang berpiutang; pembayaran baru memotong akun ketika dicatat di menu Utang Piutang.
+- Simpan aktivitas lapangan, absensi, pembayaran upah langsung, biaya tambahan, dan hutang biaya aktivitas dilakukan satu transaksi database.
+- Operasional yang mencatat absensi, biaya multi-akun, atau hutang juga disimpan satu transaksi. Jika ada bagian gagal, seluruh penyimpanan dibatalkan.
+- Koreksi absensi belum dibayar dilakukan dengan catatan pembalik dan catatan pengganti dalam satu transaksi, serta wajib mencatat alasan. Catatan yang sudah dibayar tidak dapat dikoreksi langsung agar slip dan saldo tetap selaras.
 
 ## Aturan
 - Upah = jumlah hari × upah harian.

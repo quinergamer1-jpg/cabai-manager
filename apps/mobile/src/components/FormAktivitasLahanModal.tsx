@@ -217,8 +217,12 @@ export function FormAktivitasLahanModal({
       const manual = upahMap[id]?.trim();
       return sum + (manual ? Number(manual.replace(/\D/g, "") || "0") : Number(pekerjaList.find((p) => p.id === id)?.upah_default ?? 0));
     }, 0);
-    const kandidat = akunList.filter((a) => a.aktif && (metodeUpah === "tunai" ? a.jenis === "kas" : a.jenis !== "kas"));
+    const kandidat = akunList.filter((a) => a.aktif && (metodeUpah === "tunai" ? a.jenis === "kas" : metodeUpah === "transfer" ? a.jenis !== "kas" : metodeUpah === "cadangan"));
     const akunBayar = kandidat.find((a) => a.id === akunUpahId) ?? (kandidat.length === 1 ? kandidat[0] : undefined);
+    if (metodeUpah !== "hutang" && upahTotal > 0 && !akunBayar) {
+      Alert.alert("Akun belum dipilih", "Pilih akun sumber untuk pembayaran upah.");
+      return;
+    }
     if ((metodeUpah === "tunai" || metodeUpah === "transfer") && upahTotal > 0) {
       const cek = validasiSaldoAkun(akunBayar, upahTotal);
       if (!cek.ok) {
@@ -284,9 +288,6 @@ export function FormAktivitasLahanModal({
                 catatan: catatanDasar,
               },
             ];
-      const { error: errApp } = await supabase.from("aplikasi").insert(appRows);
-      if (errApp) throw errApp;
-
       // Absensi per pekerja — upah masuk kewajiban (status belum), dibayar via alur upah biasa
       // Upah per pekerja: input manual menang atas upah_default
       const upahPerPekerja = (pid: string) => {
@@ -307,16 +308,12 @@ export function FormAktivitasLahanModal({
           kegiatan: `${label} ${petakNama}`.trim(),
           jumlah_hari: 1,
           upah: upahPerPekerja(pid),
+          terbayar: metodeUpah === "hutang" ? 0 : upahPerPekerja(pid),
           status_bayar: metodeUpah === "hutang" ? "belum" : "lunas",
           created_by: penggunaId,
         };
       });
-      const { error: errAbs } = await supabase.from("absensi").insert(absRows);
-      if (errAbs) throw errAbs;
-
-      // Upah langsung dibayar → catat pengeluaran tunai/transfer/cadangan
-      if (metodeUpah !== "hutang" && totalUpah > 0) {
-        const { error: errPg } = await supabase.from("pengeluaran").insert({
+      const pengeluaranRows = metodeUpah !== "hutang" && totalUpah > 0 ? [{
           id: makeUuid(),
           siklus_id: siklusId,
           tanggal,
@@ -325,13 +322,18 @@ export function FormAktivitasLahanModal({
           kegiatan: `${label} — ${petakNama}`,
           total: totalUpah,
           sumber_dana: metodeUpah === "cadangan" ? "cadangan" : "kas",
-          akun_id: metodeUpah === "cadangan" ? null : akunBayar?.id ?? null,
-          metode: metodeUpah === "transfer" ? "transfer" : "tunai",
+          akun_id: akunBayar?.id ?? null,
+          metode: metodeUpah === "cadangan" ? null : metodeUpah,
           status_anggaran: "dalam_pagu",
           created_by: penggunaId,
-        });
-        if (errPg) throw errPg;
-      }
+        }] : [];
+      const { error: errSimpan } = await supabase.rpc("simpan_aktivitas_lapangan_terpadu", {
+        p_aplikasi: appRows,
+        p_absensi: absRows,
+        p_pengeluaran: pengeluaranRows,
+        p_utang: [],
+      });
+      if (errSimpan) throw errSimpan;
 
       setPetakId(null);
       setPekerjaIds([]);
@@ -465,11 +467,11 @@ export function FormAktivitasLahanModal({
                     </TouchableOpacity>
                   ))}
                 </View>
-                {(metodeUpah === "tunai" || metodeUpah === "transfer") && (
+                {metodeUpah !== "hutang" && (
                   <View style={styles.chipRow}>
-                    {akunList.filter((a) => a.aktif && (metodeUpah === "tunai" ? a.jenis === "kas" : a.jenis !== "kas")).map((a) => (
-                      <TouchableOpacity key={a.id} style={[styles.chip, akunUpahId === a.id && styles.chipActive]} onPress={() => setAkunUpahId(a.id)}>
-                        <Text style={styles.chipText}>{a.nama} ({formatRupiah(a.saldo)})</Text>
+                    {akunList.filter((a) => a.aktif && (metodeUpah === "tunai" ? a.jenis === "kas" : metodeUpah === "transfer" ? a.jenis !== "kas" : true)).map((a) => (
+                      <TouchableOpacity key={a.id} style={[styles.chip, (akunUpahId === a.id || (!akunUpahId && akunList.filter((x) => x.aktif && (metodeUpah === "tunai" ? x.jenis === "kas" : metodeUpah === "transfer" ? x.jenis !== "kas" : true)).length === 1)) && styles.chipActive]} onPress={() => setAkunUpahId(a.id)}>
+                        <Text style={[styles.chipText, (akunUpahId === a.id || (!akunUpahId && akunList.filter((x) => x.aktif && (metodeUpah === "tunai" ? x.jenis === "kas" : metodeUpah === "transfer" ? x.jenis !== "kas" : true)).length === 1)) && styles.chipTextActive]}>{a.nama} ({formatRupiah(a.saldo)})</Text>
                       </TouchableOpacity>
                     ))}
                   </View>

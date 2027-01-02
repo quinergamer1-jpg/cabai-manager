@@ -137,7 +137,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
       let absRows: { pekerja_id: string; upah: number | null; terbayar: number | null; status_bayar: string | null }[] = [];
       {
         const { data: abs } = await supabase
-          .from("absensi")
+          .from("v_absensi_aktif")
           .select("id, pekerja_id, upah, terbayar, status_bayar")
           .eq("siklus_id", s.id);
         absRows = abs ?? [];

@@ -130,7 +130,7 @@ export async function muatDataBiayaBerjalan(
     supabase.from("pekerja").select("id, nama").is("deleted_at", null),
     lte(
       supabase
-        .from("absensi")
+        .from("v_absensi_aktif")
         .select("id, pekerja_id, tanggal, petikan_id, jenis_kegiatan, kegiatan, upah, terbayar, status_bayar")
         .eq("siklus_id", s.id),
     ).limit(5000),

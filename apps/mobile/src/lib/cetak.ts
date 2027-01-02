@@ -6,6 +6,12 @@ import { getPenggunaId } from "./utils";
 import type { BarisCetakPembelian } from './laporanPembelian';
 import type { ringkasLaporanPembelian } from '@cabai/core';
 
+function escapeHtml(teks: string): string {
+  return teks.replace(/[&<>"']/g, (karakter) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[karakter] ?? karakter);
+}
+
 async function catatGenerateDokumen(recordId: string | undefined, jenis: string): Promise<void> {
   try {
     if (!recordId) return;
@@ -805,6 +811,7 @@ export function cetakLaporanUtangPiutang(params: {
     terbayar: number;
     jatuh_tempo: string;
     status: string;
+    riwayat?: { tanggal: string; jumlah: number; metode: string; sumber: string; akun: string; keterangan: string }[];
   }[];
   utang: {
     tanggal: string;
@@ -814,12 +821,14 @@ export function cetakLaporanUtangPiutang(params: {
     jumlah: number;
     terbayar: number;
     status: string;
+    riwayat?: { tanggal: string; jumlah: number; metode: string; sumber: string; akun: string; keterangan: string }[];
   }[];
 }) {
   const rowsPiu = params.piutang
     .map((p) => {
       const sisa = Math.max(0, p.jumlah - p.terbayar);
       const terlambat = p.jatuh_tempo && p.jatuh_tempo < new Date().toISOString().slice(0, 10);
+      const rincian = (p.riwayat ?? []).map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.tanggal)}</td><td>${escapeHtml(r.sumber)}</td><td>${escapeHtml(r.metode || "-")}</td><td>${escapeHtml(r.akun || "-")}</td><td style="text-align:right">${formatRupiah(r.jumlah)}</td><td>${escapeHtml(r.keterangan || "-")}</td></tr>`).join("");
       return `<tr>
         <td>${p.pembeli}</td>
         <td style="text-align:right">${formatRupiah(p.jumlah)}</td>
@@ -827,12 +836,13 @@ export function cetakLaporanUtangPiutang(params: {
         <td style="text-align:right"><strong>${formatRupiah(sisa)}</strong></td>
         <td>${p.jatuh_tempo || "-"}</td>
         <td>${terlambat ? "⚠️ Terlambat" : p.status === "lunas" ? "Lunas" : "Berjalan"}</td>
-      </tr>`;
+      </tr>${rincian ? `<tr><td colspan="6"><strong>Rincian cicilan</strong><table><thead><tr><th>No</th><th>Tanggal</th><th>Arah</th><th>Metode</th><th>Akun</th><th>Jumlah</th><th>Catatan</th></tr></thead><tbody>${rincian}</tbody></table></td></tr>` : ""}`;
     })
     .join("");
   const rowsUt = params.utang
     .map((u) => {
       const sisa = Math.max(0, u.jumlah - u.terbayar);
+      const rincian = (u.riwayat ?? []).map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.tanggal)}</td><td>${escapeHtml(r.sumber)}</td><td>${escapeHtml(r.metode || "-")}</td><td>${escapeHtml(r.akun || "-")}</td><td style="text-align:right">${formatRupiah(r.jumlah)}</td><td>${escapeHtml(r.keterangan || "-")}</td></tr>`).join("");
       return `<tr>
         <td>${u.tanggal}</td><td>${u.pihak}</td><td>${u.jenis}</td>
         <td>${u.barang_jasa || "-"}</td>
@@ -840,7 +850,7 @@ export function cetakLaporanUtangPiutang(params: {
         <td style="text-align:right">${formatRupiah(u.terbayar)}</td>
         <td style="text-align:right"><strong>${formatRupiah(sisa)}</strong></td>
         <td>${u.status === "lunas" ? "Lunas" : "Belum"}</td>
-      </tr>`;
+      </tr>${rincian ? `<tr><td colspan="8"><strong>Rincian cicilan</strong><table><thead><tr><th>No</th><th>Tanggal</th><th>Sumber</th><th>Metode</th><th>Akun</th><th>Jumlah</th><th>Catatan</th></tr></thead><tbody>${rincian}</tbody></table></td></tr>` : ""}`;
     })
     .join("");
   const totPiu = params.piutang.reduce((a, p) => a + Math.max(0, p.jumlah - p.terbayar), 0);

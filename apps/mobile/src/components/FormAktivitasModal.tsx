@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
-import { hitungBiayaPemakaianBerikutnya, hitungKeluarCadangan, hitungUpahAktivitas, type BeliRow, type AppRow } from "@cabai/core";
+import { buatUtangBiayaAktivitas, hitungBiayaPemakaianBerikutnya, hitungKeluarCadangan, hitungUpahAktivitas, type BeliRow, type AppRow } from "@cabai/core";
 import { tampilkanError } from "../lib/konfirmasi";
 import { validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
 import { supabase } from "../lib/supabase";
@@ -174,12 +174,17 @@ export function FormAktivitasModal({
   // 4. Biaya Lain
   const [biayaKopi, setBiayaKopi] = useState("");
   const [metodeKopi, setMetodeKopi] = useState<MetodeBayar>("tunai");
+  const [pihakKopi, setPihakKopi] = useState("");
   const [biayaRokok, setBiayaRokok] = useState("");
   const [metodeRokok, setMetodeRokok] = useState<MetodeBayar>("transfer");
+  const [pihakRokok, setPihakRokok] = useState("");
   const [biayaMakan, setBiayaMakan] = useState("");
   const [metodeMakan, setMetodeMakan] = useState<MetodeBayar>("transfer");
+  const [pihakMakan, setPihakMakan] = useState("");
   const [biayaBbm, setBiayaBbm] = useState("");
   const [metodeBbm, setMetodeBbm] = useState<MetodeBayar>("tunai");
+  const [pihakBbm, setPihakBbm] = useState("");
+  const [akunBiayaIds, setAkunBiayaIds] = useState<Record<string, string>>({});
 
   const [saving, setSaving] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -257,6 +262,26 @@ export function FormAktivitasModal({
   }, [biayaKopi, biayaRokok, biayaMakan, biayaBbm]);
 
   const grandTotal = biayaProdukOnly + totalUpahPekerja + totalBiayaLain;
+
+  function akunUntukBiaya(metode: MetodeBayar) {
+    if (metode === "tunai") return akunList.filter((a) => a.jenis === "kas");
+    if (metode === "transfer") return akunList.filter((a) => a.jenis !== "kas");
+    if (metode === "cadangan") return akunList;
+    return [];
+  }
+
+  function akunBiayaTerpilih(kunci: string, metode: MetodeBayar) {
+    const daftar = akunUntukBiaya(metode);
+    const pilihan = akunBiayaIds[kunci];
+    if (pilihan && daftar.some((a) => a.id === pilihan)) return pilihan;
+    return daftar.length === 1 ? daftar[0].id : "";
+  }
+
+  function akunPekerjaTerpilih() {
+    const daftar = akunUntukBiaya(metodePekerja);
+    if (akunPekerjaId && daftar.some((a) => a.id === akunPekerjaId)) return akunPekerjaId;
+    return daftar.length === 1 ? daftar[0].id : "";
+  }
 
   function tambahMix() {
     const prod = produkList.find((p) => p.id === produkId);
@@ -337,12 +362,51 @@ export function FormAktivitasModal({
       Alert.alert("Validasi", "Pilih kegunaan aktivitas (hama/penyakit/nutrisi).");
       return;
     }
-    if (metodePekerja !== "hutang" && metodePekerja !== "cadangan" && totalUpahPekerja > 0) {
-      const akunId = akunPekerjaId || akunList.find((a) => a.jenis === (metodePekerja === "transfer" ? "bank" : "kas"))?.id;
-      const cek = validasiSaldoAkun(akunList.find((a) => a.id === akunId), totalUpahPekerja);
-      if (!cek.ok) {
-        Alert.alert("Saldo tidak cukup", cek.pesan);
+    try {
+      buatUtangBiayaAktivitas([
+        { nama: "Kopi", jumlah: Number(biayaKopi.replace(/\D/g, "") || "0"), metode: metodeKopi, pihak: pihakKopi },
+        { nama: "Rokok", jumlah: Number(biayaRokok.replace(/\D/g, "") || "0"), metode: metodeRokok, pihak: pihakRokok },
+        { nama: "Makan", jumlah: Number(biayaMakan.replace(/\D/g, "") || "0"), metode: metodeMakan, pihak: pihakMakan },
+        { nama: "BBM", jumlah: Number(biayaBbm.replace(/\D/g, "") || "0"), metode: metodeBbm, pihak: pihakBbm },
+      ], { siklusId, tanggal, referensiId: "validasi", createdBy: null, kegiatan: LABEL_JENIS[jenis] });
+    } catch (e) {
+      Alert.alert("Kreditur belum lengkap", getErrMsg(e, "Isi pihak pemberi hutang untuk setiap biaya yang dihutangkan."));
+      return;
+    }
+    const daftarBiaya = [
+      { kunci: "kopi", nama: "Kopi", nilai: Number(biayaKopi.replace(/\D/g, "") || "0"), metode: metodeKopi },
+      { kunci: "rokok", nama: "Rokok", nilai: Number(biayaRokok.replace(/\D/g, "") || "0"), metode: metodeRokok },
+      { kunci: "makan", nama: "Makan", nilai: Number(biayaMakan.replace(/\D/g, "") || "0"), metode: metodeMakan },
+      { kunci: "bbm", nama: "BBM", nilai: Number(biayaBbm.replace(/\D/g, "") || "0"), metode: metodeBbm },
+    ];
+    for (const biaya of daftarBiaya.filter((b) => b.nilai > 0 && b.metode !== "hutang")) {
+      const akunId = akunBiayaTerpilih(biaya.kunci, biaya.metode);
+      const akun = akunList.find((a) => a.id === akunId);
+      if (!akunId) {
+        Alert.alert("Akun belum dipilih", `Pilih akun sumber untuk biaya ${biaya.nama}.`);
         return;
+      }
+      if (biaya.metode !== "cadangan") {
+        const cek = validasiSaldoAkun(akun, biaya.nilai);
+        if (!cek.ok) {
+          Alert.alert("Saldo tidak cukup", cek.pesan);
+          return;
+        }
+      }
+    }
+    if (metodePekerja !== "hutang" && totalUpahPekerja > 0) {
+      const akunId = akunPekerjaTerpilih();
+      const akun = akunList.find((a) => a.id === akunId);
+      if (!akunId) {
+        Alert.alert("Akun belum dipilih", "Pilih akun sumber untuk pembayaran upah.");
+        return;
+      }
+      if (metodePekerja !== "cadangan") {
+        const cek = validasiSaldoAkun(akun, totalUpahPekerja);
+        if (!cek.ok) {
+          Alert.alert("Saldo tidak cukup", cek.pesan);
+          return;
+        }
       }
     }
     setShowConfirm(true);
@@ -385,13 +449,10 @@ export function FormAktivitasModal({
         catatan: ket,
         created_by: penggunaId,
       }));
-      const { error: errApp } = await supabase.from("aplikasi").insert(appRows);
-      if (errApp) throw errApp;
-
-      // 2. Insert absensi pekerja (dan pengeluaran bila sudah dibayar)
-      if (pekerjaIds.length > 0) {
+      // Susun absensi serta seluruh dampak uang/stok sebelum satu RPC atomik.
+      const absRows = pekerjaIds.length > 0 ? (() => {
         const h = Number(lamaHari.replace(",", ".") || "0.5");
-        const absRows = pekerjaIds.map((pid) => {
+        return pekerjaIds.map((pid) => {
           const p = pekerjaList.find((x) => x.id === pid);
           const custom = upahMap[pid];
           const upah = hitungUpahAktivitas(h > 0 ? h : 0.5, p?.upah_default ?? 55000,
@@ -410,59 +471,64 @@ export function FormAktivitasModal({
             created_by: penggunaId,
           };
         });
-        const { error: errAbs } = await supabase.from("absensi").insert(absRows);
-        if (errAbs) throw errAbs;
+      })() : [];
 
-        if (metodePekerja !== "hutang" && totalUpahPekerja > 0) {
-          const { error: errUpah } = await supabase.from("pengeluaran").insert({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal,
-            kategori: "tenaga_kerja",
-            barang_jasa: `Upah ${LABEL_JENIS[jenis]} (${pekerjaIds.length} org, ${metodePekerja})`,
-            kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}`,
-            total: totalUpahPekerja,
-            metode: metodePekerja === "transfer" ? "transfer" : "tunai",
-            sumber_dana: metodePekerja === "cadangan" ? "cadangan" : "kas",
-            akun_id: metodePekerja === "cadangan" ? null : (akunPekerjaId || akunList.find((a) => a.jenis === (metodePekerja === "transfer" ? "bank" : "kas"))?.id || null),
-            status_anggaran: "dalam_pagu",
-            created_by: penggunaId,
-          });
-          if (errUpah) throw errUpah;
-        }
-      }
-
-      // 3. Insert biaya lain per pos (metode bayar terpisah: kopi/rokok/makan/bbm)
+      // 2. Biaya tambahan dibayar dan biaya tambahan yang masih menjadi utang.
       const posBiaya = [
-        { nama: "Kopi", nilai: Number(biayaKopi.replace(/\D/g, "") || "0"), metode: metodeKopi },
-        { nama: "Rokok", nilai: Number(biayaRokok.replace(/\D/g, "") || "0"), metode: metodeRokok },
-        { nama: "Makan", nilai: Number(biayaMakan.replace(/\D/g, "") || "0"), metode: metodeMakan },
-        { nama: "BBM", nilai: Number(biayaBbm.replace(/\D/g, "") || "0"), metode: metodeBbm },
+        { nama: "Kopi", nilai: Number(biayaKopi.replace(/\D/g, "") || "0"), metode: metodeKopi, pihak: pihakKopi },
+        { nama: "Rokok", nilai: Number(biayaRokok.replace(/\D/g, "") || "0"), metode: metodeRokok, pihak: pihakRokok },
+        { nama: "Makan", nilai: Number(biayaMakan.replace(/\D/g, "") || "0"), metode: metodeMakan, pihak: pihakMakan },
+        { nama: "BBM", nilai: Number(biayaBbm.replace(/\D/g, "") || "0"), metode: metodeBbm, pihak: pihakBbm },
       ].filter((p) => p.nilai > 0);
-      if (posBiaya.length > 0) {
-        await supabase.from("pengeluaran").insert(
-          posBiaya.map((p) => ({
-            id: makeUuid(),
-            siklus_id: siklusId,
-            tanggal,
-            kategori: "lain",
-            barang_jasa: `${p.nama} (${LABEL_JENIS[jenis]}) [${p.metode.toUpperCase()}]`,
-            kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}`,
-            total: p.nilai,
-            sumber_dana: p.metode === "cadangan" ? "cadangan" : "kas",
-            status_anggaran: "dalam_pagu",
-            created_by: penggunaId,
-          })),
-        );
-      }
+      const posHutang = buatUtangBiayaAktivitas(posBiaya.map((p) => ({
+        nama: p.nama, jumlah: p.nilai, metode: p.metode, pihak: p.pihak,
+      })), {
+        siklusId,
+        tanggal,
+        referensiId: appRows[0]?.id ?? makeUuid(),
+        createdBy: penggunaId,
+        kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}`,
+      });
+      const posDibayar = posBiaya.filter((p) => p.metode !== "hutang");
+      const pengeluaranRows = [
+        ...(metodePekerja !== "hutang" && totalUpahPekerja > 0 ? [{
+          id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "tenaga_kerja",
+          barang_jasa: `Upah ${LABEL_JENIS[jenis]} (${pekerjaIds.length} org, ${metodePekerja})`,
+          kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}`, total: totalUpahPekerja,
+          metode: metodePekerja === "cadangan" ? null : metodePekerja,
+          sumber_dana: metodePekerja === "cadangan" ? "cadangan" : "kas",
+          akun_id: akunPekerjaTerpilih(), status_anggaran: "dalam_pagu", created_by: penggunaId,
+        }] : []),
+        ...posDibayar.map((p) => ({
+          id: makeUuid(), siklus_id: siklusId, tanggal, kategori: "lain",
+          barang_jasa: `${p.nama} (${LABEL_JENIS[jenis]}) [${p.metode.toUpperCase()}]`,
+          kegiatan: `${LABEL_JENIS[jenis]} — ${petakNama}`, total: p.nilai,
+          sumber_dana: p.metode === "cadangan" ? "cadangan" : "kas",
+          metode: p.metode === "cadangan" ? null : p.metode,
+          akun_id: akunBiayaTerpilih(p.nama.toLowerCase(), p.metode),
+          status_anggaran: "dalam_pagu", created_by: penggunaId,
+        })),
+      ];
+      const { error: errSimpan } = await supabase.rpc("simpan_aktivitas_lapangan_terpadu", {
+        p_aplikasi: appRows,
+        p_absensi: absRows,
+        p_pengeluaran: pengeluaranRows,
+        p_utang: posHutang,
+      });
+      if (errSimpan) throw errSimpan;
 
       setShowConfirm(false);
       setMixList([]);
       setPekerjaIds([]);
       setBiayaKopi("");
+      setPihakKopi("");
       setBiayaRokok("");
+      setPihakRokok("");
       setBiayaMakan("");
+      setPihakMakan("");
       setBiayaBbm("");
+      setPihakBbm("");
+      setAkunBiayaIds({});
       setCatatan("");
       setTargetSerangan("");
       setSuhu("");
@@ -920,17 +986,20 @@ export function FormAktivitasModal({
                     </TouchableOpacity>
                   ))}
                 </View>
-                {metodePekerja === "transfer" && (
-                  <View style={styles.chipRow}>
-                    {akunList.filter((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas" && !a.nama.toLowerCase().includes("tunai")).length === 0 ? (
+                {metodePekerja === "hutang" ? (
+                  <Text style={{ fontSize: 12, color: "#6B7280", marginTop: 4 }}>Upah belum dibayar dan tercatat sebagai kewajiban kepada pekerja yang dipilih. Saldo akun belum dipotong.</Text>
+                ) : null}
+                {metodePekerja !== "hutang" && totalUpahPekerja > 0 && (
+                  <View>
+                    <Text style={styles.label}>{metodePekerja === "cadangan" ? "Akun penyimpan cadangan" : metodePekerja === "tunai" ? "Kas yang membayar" : "Rekening yang membayar"}</Text>
+                    <View style={styles.chipRow}>
+                    {akunUntukBiaya(metodePekerja).length === 0 ? (
                       <Text style={{ fontSize: 12, color: "#C62828" }}>
-                        Belum ada rekening/e-wallet terdaftar di Akun Dana.
+                        Belum ada akun yang sesuai di Akun Dana.
                       </Text>
                     ) : (
-                      akunList
-                        .filter((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas")
-                        .map((ak) => {
-                          const aktif = akunPekerjaId === ak.id;
+                      akunUntukBiaya(metodePekerja).map((ak) => {
+                          const aktif = akunPekerjaTerpilih() === ak.id;
                           return (
                             <TouchableOpacity
                               key={ak.id}
@@ -944,6 +1013,7 @@ export function FormAktivitasModal({
                           );
                         })
                     )}
+                    </View>
                   </View>
                 )}
               </View>
@@ -960,10 +1030,10 @@ export function FormAktivitasModal({
               <View style={styles.sectionBody}>
                 {(
                   [
-                    { label: "Kopi", val: biayaKopi, setVal: setBiayaKopi, met: metodeKopi, setMet: setMetodeKopi },
-                    { label: "Rokok", val: biayaRokok, setVal: setBiayaRokok, met: metodeRokok, setMet: setMetodeRokok },
-                    { label: "Makan", val: biayaMakan, setVal: setBiayaMakan, met: metodeMakan, setMet: setMetodeMakan },
-                    { label: "BBM", val: biayaBbm, setVal: setBiayaBbm, met: metodeBbm, setMet: setMetodeBbm },
+                    { id: "kopi", label: "Kopi", val: biayaKopi, setVal: setBiayaKopi, met: metodeKopi, setMet: setMetodeKopi, pihak: pihakKopi, setPihak: setPihakKopi },
+                    { id: "rokok", label: "Rokok", val: biayaRokok, setVal: setBiayaRokok, met: metodeRokok, setMet: setMetodeRokok, pihak: pihakRokok, setPihak: setPihakRokok },
+                    { id: "makan", label: "Makan", val: biayaMakan, setVal: setBiayaMakan, met: metodeMakan, setMet: setMetodeMakan, pihak: pihakMakan, setPihak: setPihakMakan },
+                    { id: "bbm", label: "BBM", val: biayaBbm, setVal: setBiayaBbm, met: metodeBbm, setMet: setMetodeBbm, pihak: pihakBbm, setPihak: setPihakBbm },
                   ] as const
                 ).map((item) => (
                   <View key={item.label} style={{ gap: 4, marginBottom: 6 }}>
@@ -990,27 +1060,36 @@ export function FormAktivitasModal({
                         </TouchableOpacity>
                       ))}
                     </View>
-                    {item.met === "transfer" && (
-                      <View style={styles.chipRow}>
-                        {akunList.filter((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas" && !a.nama.toLowerCase().includes("tunai")).length === 0 ? (
+                    {item.met === "hutang" ? (
+                      <TextInput
+                        style={styles.input}
+                        value={item.pihak}
+                        onChangeText={item.setPihak}
+                        placeholder="Nama pemberi hutang (pengelola / pihak lain)"
+                      />
+                    ) : null}
+                    {item.met !== "hutang" && Number(item.val.replace(/\D/g, "") || "0") > 0 && (
+                      <View>
+                        <Text style={styles.label}>{item.met === "cadangan" ? "Akun penyimpan cadangan" : item.met === "tunai" ? "Kas yang membayar" : "Rekening yang membayar"}</Text>
+                        <View style={styles.chipRow}>
+                        {akunUntukBiaya(item.met).length === 0 ? (
                           <Text style={{ fontSize: 12, color: "#C62828" }}>
-                            Belum ada rekening/e-wallet terdaftar di Akun Dana.
+                            Belum ada akun yang sesuai di Akun Dana.
                           </Text>
                         ) : (
-                          akunList
-                            .filter((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas")
-                            .map((ak) => (
+                          akunUntukBiaya(item.met).map((ak) => (
                               <TouchableOpacity
                                 key={ak.id}
-                                style={[styles.chip, akunPekerjaId === ak.id && styles.chipActive]}
-                                onPress={() => setAkunPekerjaId(ak.id)}
+                                style={[styles.chip, (akunBiayaIds[item.id] ?? (akunUntukBiaya(item.met).length === 1 ? akunUntukBiaya(item.met)[0].id : "")) === ak.id && styles.chipActive]}
+                                onPress={() => setAkunBiayaIds((prev) => ({ ...prev, [item.id]: ak.id }))}
                               >
-                                <Text style={[styles.chipText, akunPekerjaId === ak.id && styles.chipTextActive]}>
+                                <Text style={[styles.chipText, (akunBiayaIds[item.id] ?? (akunUntukBiaya(item.met).length === 1 ? akunUntukBiaya(item.met)[0].id : "")) === ak.id && styles.chipTextActive]}>
                                   {ak.nama} ({formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))})
                                 </Text>
                               </TouchableOpacity>
-                            ))
+                          ))
                         )}
+                        </View>
                       </View>
                     )}
                   </View>
@@ -1061,6 +1140,9 @@ export function FormAktivitasModal({
               <Text style={styles.confirmItem}>• Produk ({mixList.length}): {mixList.map((m) => `${m.nama} ${m.jumlahHabis}${m.satuan}`).join(", ")}</Text>
               <Text style={styles.confirmItem}>• Pekerja ({pekerjaIds.length}): {formatRupiah(totalUpahPekerja)} [{metodePekerja}]</Text>
               <Text style={styles.confirmItem}>• Biaya Lain: {formatRupiah(totalBiayaLain)} (metode per pos)</Text>
+              {[{ id: "kopi", nama: "Kopi", nilai: biayaKopi, metode: metodeKopi, pihak: pihakKopi }, { id: "rokok", nama: "Rokok", nilai: biayaRokok, metode: metodeRokok, pihak: pihakRokok }, { id: "makan", nama: "Makan", nilai: biayaMakan, metode: metodeMakan, pihak: pihakMakan }, { id: "bbm", nama: "BBM", nilai: biayaBbm, metode: metodeBbm, pihak: pihakBbm }]
+                .filter((b) => Number(b.nilai.replace(/\D/g, "") || "0") > 0)
+                .map((b) => <Text key={b.nama} style={styles.confirmItem}>  ↳ {b.nama}: {formatRupiah(Number(b.nilai.replace(/\D/g, "") || "0"))} · {b.metode === "hutang" ? `hutang ke ${b.pihak.trim() || "(kreditur belum diisi)"}` : `${b.metode} · ${akunList.find((a) => a.id === akunBiayaTerpilih(b.id, b.metode))?.nama ?? "akun belum dipilih"}`}</Text>)}
               <Text style={[styles.confirmItem, styles.bold, { marginTop: 8 }]}>
                 Total 1x Aktivitas: {formatRupiah(grandTotal)}
               </Text>

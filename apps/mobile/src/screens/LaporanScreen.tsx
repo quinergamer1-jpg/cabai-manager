@@ -307,7 +307,7 @@ export default function LaporanScreen({
           stok: stokRows,
         });
       } else if (jenis === "utang") {
-        const [{ data: piu }, { data: piuPel }, { data: ut }, { data: utPel }] =
+        const [{ data: piu }, { data: piuPel }, { data: ut }, { data: utPel }, { data: piuKas }, { data: utKas }, { data: akunDana }] =
           await Promise.all([
             supabase
               .from("penjualan_piutang")
@@ -315,7 +315,7 @@ export default function LaporanScreen({
               .eq("siklus_id", siklus.id),
             supabase
               .from("penjualan_piutang_pelunasan")
-              .select("piutang_id, jumlah")
+              .select("id, piutang_id, tanggal, jumlah, metode, keterangan")
               .is("deleted_at", null),
             supabase
               .from("utang")
@@ -326,17 +326,36 @@ export default function LaporanScreen({
               .is("deleted_at", null),
             supabase
               .from("utang_pelunasan")
-              .select("utang_id, jumlah")
+              .select("id, utang_id, tanggal, jumlah, metode, akun_id, keterangan")
               .eq("siklus_id", siklus.id)
               .is("deleted_at", null),
+            supabase.from("kas_masuk").select("referensi_id, akun_id").eq("sumber", "piutang").is("deleted_at", null),
+            supabase.from("kas_keluar").select("referensi_id, akun_id").eq("tujuan", "pelunasan_utang").is("deleted_at", null),
+            supabase.from("akun_dana").select("id, nama").is("deleted_at", null),
           ]);
         const pelPiu = new Map<string, number>();
+        const idPiuSiklus = new Set((piu ?? []).map((p: any) => p.id));
+        const piuAkun = new Map((piuKas ?? []).map((p: any) => [p.referensi_id, p.akun_id]));
+        const utangAkunCadangan = new Map((utKas ?? []).map((p: any) => [p.referensi_id, p.akun_id]));
+        const akunNama = new Map((akunDana ?? []).map((a: any) => [a.id, a.nama]));
+        const riwayatPiu = new Map<string, any[]>();
         for (const p of piuPel ?? []) {
+          if (!idPiuSiklus.has(p.piutang_id) || p.tanggal > sampai) continue;
           pelPiu.set(p.piutang_id, (pelPiu.get(p.piutang_id) ?? 0) + Number(p.jumlah));
+          const arr = riwayatPiu.get(p.piutang_id) ?? [];
+          const akunId = piuAkun.get(p.id);
+          arr.push({ tanggal: p.tanggal, jumlah: Number(p.jumlah), metode: p.metode ?? "", sumber: "Uang masuk", akun: akunId ? akunNama.get(akunId) ?? "Akun tidak dikenal" : "", keterangan: p.keterangan ?? "" });
+          riwayatPiu.set(p.piutang_id, arr);
         }
         const pelUt = new Map<string, number>();
+        const riwayatUtang = new Map<string, any[]>();
         for (const p of utPel ?? []) {
+          if (p.tanggal > sampai) continue;
           pelUt.set(p.utang_id, (pelUt.get(p.utang_id) ?? 0) + Number(p.jumlah));
+          const arr = riwayatUtang.get(p.utang_id) ?? [];
+          const akunId = p.akun_id ?? utangAkunCadangan.get(p.id);
+          arr.push({ tanggal: p.tanggal, jumlah: Number(p.jumlah), metode: p.metode ?? "", sumber: p.akun_id ? "Kas / rekening" : "Cadangan", akun: akunId ? akunNama.get(akunId) ?? "Akun tidak dikenal" : "", keterangan: p.keterangan ?? "" });
+          riwayatUtang.set(p.utang_id, arr);
         }
         cetakLaporanUtangPiutang({
           siklusNama: siklus.nama,
@@ -350,6 +369,7 @@ export default function LaporanScreen({
               terbayar: pelPiu.get(p.id) ?? 0,
               jatuh_tempo: p.jatuh_tempo ?? "",
               status: p.status,
+              riwayat: (riwayatPiu.get(p.id) ?? []).sort((a, b) => a.tanggal.localeCompare(b.tanggal)),
             })),
           utang: (ut ?? []).map((u: any) => ({
             tanggal: u.tanggal,
@@ -359,11 +379,12 @@ export default function LaporanScreen({
             jumlah: Number(u.jumlah),
             terbayar: pelUt.get(u.id) ?? 0,
             status: u.status,
+            riwayat: (riwayatUtang.get(u.id) ?? []).sort((a, b) => a.tanggal.localeCompare(b.tanggal)),
           })),
         });
       } else if (jenis === "biaya") {
         const { data: abs } = await supabase
-          .from("absensi")
+          .from("v_absensi_aktif")
           .select("tanggal, kegiatan, jumlah_hari, upah")
           .eq("siklus_id", siklus.id)
           .gte("tanggal", dari)
