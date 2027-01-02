@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungBiayaPerKejadianPetik, cekDuaPetikanDiBawahBiaya, hitungEstimasiKondisiSiklus, hitungSisaUtang, RENCANA_KERJA_SIKLUS, RINGKASAN_TAHAP_RENCANA, TUJUAN_BUDIDAYA, varianUntukLahanBaru } from "@cabai/core";
 import { formatHst, formatPersenBps, formatRupiah } from "../lib/format";
@@ -6,6 +6,7 @@ import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { hitungHst } from "../lib/utils";
 import { hitungProyeksiBerjalan, type ProyeksiBerjalan } from "../lib/proyeksi";
+import { pilihSiklusBeranda } from "../lib/pilihSiklusBeranda";
 
 interface PetikanSingkat {
   tanggal: string;
@@ -52,11 +53,16 @@ export default function BerandaScreen({
 }) {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<RingkasanBeranda | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const requestId = useRef(0);
   const [pengingatJadwal, setPengingatJadwal] = useState<string[]>([]);
   const [rencanaTerbuka, setRencanaTerbuka] = useState(false);
 
   const muat = useCallback(async () => {
+    const thisRequest = ++requestId.current;
     setLoading(true);
+    setLoadError(null);
+    setData(null);
     try {
       let s: {
         id: string;
@@ -72,19 +78,21 @@ export default function BerandaScreen({
 
       const kolomSiklus = "id, nama, tanggal_mulai, kebutuhan_modal, aset_nilai, batas_status_dana, persen_minimum_dana, target_kg, target_omzet";
       if (siklusId) {
-        const { data: siklusList } = await supabase
+        const { data: siklusList, error } = await supabase
           .from("siklus")
           .select(kolomSiklus)
           .eq("id", siklusId)
           .is("ditutup_at", null)
           .limit(1);
-        s = siklusList?.[0] ?? null;
-      }
-      if (!s) {
+        if (error) throw error;
+        s = pilihSiklusBeranda(siklusId, siklusList ?? []);
+        // Siklus yang dipilih harus tetap menjadi konteks. Jangan diam-diam
+        // menampilkan siklus default lain saat query pilihan gagal/tidak ada.
+      } else {
         s = await fetchSiklusAktif(kolomSiklus);
       }
       if (!s) {
-        setData(null);
+        if (thisRequest === requestId.current) setData(null);
         return;
       }
 
@@ -202,6 +210,7 @@ export default function BerandaScreen({
       cekJadwal("Semprot", "semprot", j?.jadwal_semprot_nutrisi_hari);
       cekJadwal("Penyiraman", "penyiraman", j?.jadwal_penyiraman_hari);
 
+      if (thisRequest !== requestId.current) return;
       setPengingatJadwal(pengingatList);
 
       // Hitung HST
@@ -278,8 +287,13 @@ export default function BerandaScreen({
             }))
           : null,
       });
+    } catch (error) {
+      if (thisRequest === requestId.current) {
+        const detail = error instanceof Error ? error.message : "Kesalahan tidak diketahui.";
+        setLoadError(`Data siklus gagal dimuat: ${detail}`);
+      }
     } finally {
-      setLoading(false);
+      if (thisRequest === requestId.current) setLoading(false);
     }
   }, [siklusId]);
 
@@ -297,6 +311,20 @@ export default function BerandaScreen({
   }
 
   if (!data) {
+    if (loadError) {
+      return (
+        <View style={[styles.card, styles.cardError]}>
+          <Text style={styles.value}>Data siklus tidak dapat ditampilkan</Text>
+          <Text style={styles.muted}>{loadError}</Text>
+          <Text style={styles.muted}>
+            Siklus lain tidak akan ditampilkan sebagai pengganti. Periksa koneksi atau coba muat ulang.
+          </Text>
+          <TouchableOpacity style={[styles.primaryBtn, { marginTop: 12 }]} onPress={() => void muat()}>
+            <Text style={styles.primaryBtnText}>Muat ulang siklus ini</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
     return (
       <View style={styles.card}>
         <Text style={styles.value}>Belum ada siklus aktif.</Text>

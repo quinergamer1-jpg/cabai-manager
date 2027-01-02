@@ -1,8 +1,8 @@
 # Status Verifikasi Aplikasi
 
 **Pembaruan:** 2 Januari 2027 (WIB)  
-**Commit web terbaru yang sudah terbit:** `194fb3c` — perbaikan query utang dan sisa cicilan di Beranda  
-**Status deploy GitHub Pages:** berhasil; perbaikan pemuatan daftar siklus sesudah pembuatan sedang disiapkan  
+**Commit web terbaru yang sudah terbit:** `bc98e2a` — daftar siklus dimuat ulang setelah siklus dibuat
+**Status deploy GitHub Pages:** commit `bc98e2a` berhasil terbit; ditemukan masalah pemilihan siklus di Beranda dan perbaikannya sedang dikerjakan
 **Status kesiapan transaksi nyata:** belum terverifikasi penuh
 
 Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsung. Lulus build atau tes rumus tidak otomatis berarti seluruh alur transaksi sudah terbukti berhasil.
@@ -39,13 +39,14 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 - Sudah diperbaiki dan diterbitkan: query membaca kolom yang ada, mengambil cicilan aktif, lalu menghitung sisa utang lewat fungsi `packages/core` dengan validasi integer rupiah. Tes mencakup cicilan sebagian, lunas, kelebihan bayar, serta input tidak valid; tes core 77/77 lulus.
 - Setelah deploy `194fb3c`, halaman dimuat ulang dan konsol diperiksa ulang. Dua HTTP 400 tidak muncul lagi; yang tersisa hanya permintaan favicon 404 yang tidak terkait data transaksi.
 - Siklus uji `UJI E2E 20270102` berhasil dibuat lewat aplikasi, ID `37858057-58eb-4c80-be54-24c3adcaa41a`, kebutuhan modal Rp10.000. Siklus belum diisi investor atau saldo. Pada versi web saat dibuat, siklus tersimpan di Supabase tetapi tidak langsung muncul di pemilih siklus.
-- Kode lokal sudah diperbaiki untuk memuat ulang daftar siklus dan memilih siklus baru setelah pembuatan. TypeScript lulus; perbaikan ini belum terbit dan belum diuji live.
+- Daftar siklus diperbarui setelah siklus dibuat dan terbit pada `bc98e2a`. Uji halaman terbaru menemukan bug baru: pemilih menandai `UJI E2E 20270102`, tetapi isi Beranda masih menampilkan CRM ORI212.
+- Penyebab yang terlihat di kode: Beranda diam-diam mengambil siklus default saat pembacaan siklus pilihan gagal, dan permintaan lama dapat menimpa hasil terbaru. Perbaikan lokal sedang disiapkan agar kegagalan tampil jelas dan data siklus berbeda tidak menggantikan pilihan.
 
 ## Belum diuji end-to-end
 
 - Pembayaran berhasil saat saldo positif, termasuk satu pembayaran multi-akun dan cicilan bertahap, lalu verifikasi saldo sebelum/sesudah serta riwayat cicilan.
 - Beranda terbaru setelah perbaikan query utang: pastikan HTTP 400 hilang dan estimasi biaya mencerminkan sisa cicilan.
-- Pemilih siklus setelah pembuatan: siklus baru harus muncul langsung, terpilih, dan semua tab mengikuti siklus yang sama.
+- Pemilih siklus pada seluruh tab: saat ini ada ketidakcocokan nyata antara pilihan UJI dan isi Beranda. Jangan catat transaksi sampai perbaikan diterbitkan dan diverifikasi.
 - Uji transaksi pembelian dan stok sampai penggunaan produk, lalu pencocokan kuantitas dan saldo.
 - Uji pemasukan panen, biaya per petikan, pembayaran upah, pengeluaran operasional, talangan, piutang, dan pelunasan dengan akun sumber yang benar.
 - Uji pengembalian modal dan pembagian laba kepada beberapa investor/pengelola, termasuk kuitansi dan mutasi.
