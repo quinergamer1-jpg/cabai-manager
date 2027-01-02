@@ -90,7 +90,13 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
-export default function ModalScreen({ siklusId }: { siklusId?: string | null }) {
+export default function ModalScreen({
+  siklusId,
+  onSiklusDibuat,
+}: {
+  siklusId?: string | null;
+  onSiklusDibuat?: (id: string) => Promise<void> | void;
+}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [siklus, setSiklus] = useState<SiklusRow | null>(null);
@@ -260,6 +266,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
         setLoading(true);
         setError(null);
         try {
+      let dibuatSiklusId: string | null = null;
       if (siklus && editingSiklus) {
         const { error: err } = await supabase
           .from("siklus")
@@ -275,7 +282,7 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           .eq("id", siklus.id);
         if (err) throw err;
       } else {
-        const { error: err } = await supabase.from("siklus").insert({
+        const { data: baru, error: err } = await supabase.from("siklus").insert({
           nama,
           tanggal_mulai: tanggalMulai,
           kebutuhan_modal: kebutuhanModal,
@@ -284,12 +291,14 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
           target_kg: targetKg,
           target_omzet: targetOmzet,
           fase: siklusFase || null,
-        });
+        }).select("id").single();
         if (err) throw err;
+        dibuatSiklusId = baru.id;
       }
           setSiklusNamaBaru("");
           setShowSiklusModal(false);
           await muatData();
+          if (dibuatSiklusId) await onSiklusDibuat?.(dibuatSiklusId);
         } catch (e) {
           setSiklusError(getErrMsg(e, "Gagal menyimpan siklus."));
           setLoading(false);

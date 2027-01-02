@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Modal, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -53,21 +53,26 @@ export default function App() {
     lainnya: 0,
   });
 
-  useEffect(() => {
+  const muatDaftarSiklus = useCallback(async (pilihId?: string) => {
     if (!session) return;
-    supabase
+    const { data, error } = await supabase
       .from("siklus")
       .select("id, nama")
       .is("ditutup_at", null)
-      .order("created_at", { ascending: false })
-      .then(({ data }) => {
-        const list = data ?? [];
-        setSiklusList(list);
-        if (list.length > 0 && (!selectedSiklusId || !list.some((s) => s.id === selectedSiklusId))) {
-          setSelectedSiklusId(list[0].id);
-        }
-      });
-  }, [session, tab]);
+      .order("created_at", { ascending: false });
+    if (error) return;
+    const list = data ?? [];
+    setSiklusList(list);
+    setSelectedSiklusId((sebelumnya) => {
+      if (pilihId && list.some((s) => s.id === pilihId)) return pilihId;
+      if (sebelumnya && list.some((s) => s.id === sebelumnya)) return sebelumnya;
+      return list[0]?.id ?? null;
+    });
+  }, [session]);
+
+  useEffect(() => {
+    void muatDaftarSiklus();
+  }, [muatDaftarSiklus, tab]);
 
   // Badge tab Lainnya: piutang belum + upah belum + talangan belum lunas
   useEffect(() => {
@@ -303,7 +308,7 @@ export default function App() {
           />
         )}
 
-        {tab === "modal" && <ModalScreen siklusId={selectedSiklusId} />}
+        {tab === "modal" && <ModalScreen siklusId={selectedSiklusId} onSiklusDibuat={muatDaftarSiklus} />}
 
         {tab === "periode" && <PeriodeScreen siklusId={selectedSiklusId} />}
 
