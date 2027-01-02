@@ -18,6 +18,7 @@ import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/uti
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { cetakLaporanPekerja } from "../lib/cetak";
 import { hitungSemuaSaldoAkun, validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
+import { salinTautan } from "../lib/salinTautan";
 
 const PILIHAN_UPAH = [30_000, 40_000, 50_000, 55_000] as const;
 
@@ -227,7 +228,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     );
   }
 
-  async function buatLinkNotaPekerja(pekerja: PekerjaRow) {
+  async function buatLinkNotaPekerja(pekerja: PekerjaRow, aksi: "kirim" | "salin" = "kirim") {
     try {
       // Ambil slip terbaru yang belum TTD, fallback ke slip terakhir
       const { data: slips } = await supabase
@@ -247,6 +248,10 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         return;
       }
       const linkNota = `https://quinergamer1-jpg.github.io/cabai-manager/?nota=${slip.token_akses}`;
+      if (aksi === "salin") {
+        await salinTautan(linkNota);
+        return;
+      }
       const teks = `Halo ${pekerja.nama ?? "Bapak/Ibu"}, ini nota pembayaran upah Anda. Buka link, periksa rincian, lalu tanda tangani sebagai bukti sudah menerima uang: ${linkNota}`;
       const wa = waLink(pekerja.no_hp, teks);
       const tombol: { text: string; onPress?: () => void; style?: "cancel" }[] = [
@@ -850,6 +855,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                     onPress={() => buatLinkNotaPekerja(p)}
                   >
                     <Text style={styles.secondaryBtnText}>Kirim Link Nota Upah</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.secondaryBtn, { marginTop: 6 }]}
+                    onPress={() => buatLinkNotaPekerja(p, "salin")}
+                  >
+                    <Text style={styles.secondaryBtnText}>Salin Link Nota Upah</Text>
                   </TouchableOpacity>
                 </View>
               );
@@ -1504,6 +1515,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 onPress={() => detailPekerjaTarget && buatLinkNotaPekerja(detailPekerjaTarget)}
               >
                 <Text style={styles.primaryBtnText}>Kirim Link Nota</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.secondaryBtn, styles.flexBtn]}
+                onPress={() => detailPekerjaTarget && buatLinkNotaPekerja(detailPekerjaTarget, "salin")}
+              >
+                <Text style={styles.secondaryBtnText}>Salin Link</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.secondaryBtn, styles.flexBtn]}

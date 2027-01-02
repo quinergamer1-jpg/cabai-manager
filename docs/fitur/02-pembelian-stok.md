@@ -19,6 +19,7 @@ Mencatat pembelian dan menghitung stok dari pembelian dan pemakaian.
 - Pengguna dapat menambahkan banyak produk ke nota dan menekan `Tambah Nota Berikutnya` untuk nota lain tanpa menutup form.
 - Setiap nota memilih satu siklus yang masih berjalan. Siklus aktif menjadi pilihan awal; barang, ongkir, admin, sumber pembayaran, cadangan, hutang, bukti, dan nomor nota tetap mengikuti siklus nota itu. Jika satu nota fisik mencakup dua siklus, catat sebagai dua alokasi nota.
 - Pembayaran kas/rekening divalidasi terhadap saldo yang dialokasikan ke siklus dan akun tersebut, bukan hanya saldo fisik gabungan. Pengeluaran cadangan tetap diuji per siklus dan per lokasi akun.
+- Form pembayaran menyediakan panel rincian saldo yang dapat dibuka: saldo fisik rekening, saldo yang dialokasikan ke siklus nota, cadangan, dan saldo tersedia. Label pilihan akun menyebut saldo fisik secara jelas agar tidak disalahartikan sebagai hak pakai siklus.
 - Sebelum simpan, sistem menampilkan ringkasan jumlah nota, produk, ongkir, total, dan pemisahan sumber dana.
 - Satu nota dapat dibayar dari beberapa akun kas atau rekening melalui pilihan pembayaran gabungan. Jumlah setiap bagian harus sama dengan total barang, ongkir, dan admin. Rincian pembayaran disimpan di `pembelian_bayar`. Dana cadangan, hutang, pengelola, dan pribadi tetap dipilih sebagai sumber tunggal.
 - Daftar pembelian: kartu per entri, filter per bulan.

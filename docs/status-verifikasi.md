@@ -2,7 +2,7 @@
 
 **Pembaruan:** 2 Januari 2027 (WIB)  
 **Commit web terbaru yang sudah terbit:** `09dfd05` — mencegah ringkasan Beranda memakai siklus lain
-**Status deploy GitHub Pages:** terbit dan diverifikasi langsung di Chrome pada 2 Januari 2027
+**Status deploy GitHub Pages:** terbit dan diverifikasi langsung di Chrome pada 2 Januari 2027; panel rincian saldo dan tombol salin nota pekerja masih menunggu deploy
 **Status kesiapan transaksi nyata:** belum terverifikasi penuh
 
 Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsung. Lulus build atau tes rumus tidak otomatis berarti seluruh alur transaksi sudah terbukti berhasil.
@@ -43,6 +43,8 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 - Daftar siklus diperbarui setelah siklus dibuat dan terbit pada `bc98e2a`.
 - Uji halaman terbaru menemukan pemilih menandai `UJI E2E 20270102`, tetapi isi Beranda masih menampilkan CRM ORI212. Perbaikan `09dfd05` mencegah fallback diam-diam ke siklus lain, menampilkan pesan bila query pilihan gagal, dan mengabaikan permintaan lama yang selesai belakangan.
 - Setelah deploy, UJI → CRM → UJI diuji langsung; setiap kali nama, target, saldo terkumpul, dan isi ringkasan cocok dengan siklus yang dipilih. Siklus UJI masih kosong (Rp0 terkumpul), CRM tetap menunjukkan data miliknya.
+- Setelah itu, lewat aplikasi dibuat investor uji `Investor UJI E2E` dan setoran Rp10.000 ke siklus UJI, tanggal 2 Januari 2027, transfer ke `gopay 079`. Halaman Modal memperlihatkan setoran Rp10.000; Buku Dana memperlihatkan saldo siklus UJI Rp10.000 dan tersedia Rp10.000, terpisah dari saldo siklus CRM.
+- Form pembelian diuji sampai pratinjau: produk baru 1 botol × 100 ml seharga Rp1.000, toko `tanimas sejati`, transfer `gopay 079`. Nota belum disimpan; menunggu konfirmasi pengguna sebelum mutasi saldo dan stok.
 - Konsol Chrome tidak menunjukkan galat query Supabase; hanya 404 `favicon.ico`, yang tidak memengaruhi data aplikasi.
 
 ## Belum diuji end-to-end
@@ -51,6 +53,7 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 - Beranda terbaru setelah perbaikan query utang: pastikan HTTP 400 hilang dan estimasi biaya mencerminkan sisa cicilan.
 - Pemilih siklus pada seluruh tab selain Beranda belum diuji silang satu per satu.
 - Uji transaksi pembelian dan stok sampai penggunaan produk, lalu pencocokan kuantitas dan saldo.
+- Uji panel rincian saldo siklus dan tombol salin tautan pekerja pada halaman terbit (perubahan kode lokal belum dideploy).
 - Uji pemasukan panen, biaya per petikan, pembayaran upah, pengeluaran operasional, talangan, piutang, dan pelunasan dengan akun sumber yang benar.
 - Uji pengembalian modal dan pembagian laba kepada beberapa investor/pengelola, termasuk kuitansi dan mutasi.
 - Uji pembalik transaksi dan pemulihan ketika operasi gagal di tengah.

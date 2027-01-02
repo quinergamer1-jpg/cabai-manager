@@ -13,6 +13,7 @@ import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
 import { buatUtangBiayaAktivitas, hitungBiayaPemakaianBerikutnya, hitungKeluarCadangan, hitungUpahAktivitas, type BeliRow, type AppRow } from "@cabai/core";
 import { tampilkanError } from "../lib/konfirmasi";
 import { validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
+import RincianSaldoSiklus from "./RincianSaldoSiklus";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
@@ -970,6 +971,7 @@ export function FormAktivitasModal({
                 })}
 
                 <Text style={styles.label}>Metode Bayar Pekerja</Text>
+                <RincianSaldoSiklus siklusId={siklusId} akunList={akunList} />
                 <View style={styles.chipRow}>
                   {(akunList.some((a) => (a.jenis as string) !== "tunai" && (a.jenis as string) !== "kas" && !a.nama.toLowerCase().includes("tunai"))
                     ? (["hutang", "tunai", "transfer", "cadangan"] as const)
@@ -1007,7 +1009,7 @@ export function FormAktivitasModal({
                               onPress={() => setAkunPekerjaId(ak.id)}
                             >
                               <Text style={[styles.chipText, aktif && styles.chipTextActive]}>
-                                {ak.nama} ({formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))})
+                                {ak.nama} · saldo fisik {formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))}
                               </Text>
                             </TouchableOpacity>
                           );

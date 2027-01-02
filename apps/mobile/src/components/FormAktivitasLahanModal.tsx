@@ -12,6 +12,7 @@ import {
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
+import RincianSaldoSiklus from "./RincianSaldoSiklus";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
 
 export type JenisAktivitasLahan =
@@ -468,12 +469,15 @@ export function FormAktivitasLahanModal({
                   ))}
                 </View>
                 {metodeUpah !== "hutang" && (
-                  <View style={styles.chipRow}>
+                  <View>
+                    <RincianSaldoSiklus siklusId={siklusId} akunList={akunList} />
+                    <View style={styles.chipRow}>
                     {akunList.filter((a) => a.aktif && (metodeUpah === "tunai" ? a.jenis === "kas" : metodeUpah === "transfer" ? a.jenis !== "kas" : true)).map((a) => (
                       <TouchableOpacity key={a.id} style={[styles.chip, (akunUpahId === a.id || (!akunUpahId && akunList.filter((x) => x.aktif && (metodeUpah === "tunai" ? x.jenis === "kas" : metodeUpah === "transfer" ? x.jenis !== "kas" : true)).length === 1)) && styles.chipActive]} onPress={() => setAkunUpahId(a.id)}>
-                        <Text style={[styles.chipText, (akunUpahId === a.id || (!akunUpahId && akunList.filter((x) => x.aktif && (metodeUpah === "tunai" ? x.jenis === "kas" : metodeUpah === "transfer" ? x.jenis !== "kas" : true)).length === 1)) && styles.chipTextActive]}>{a.nama} ({formatRupiah(a.saldo)})</Text>
+                        <Text style={[styles.chipText, (akunUpahId === a.id || (!akunUpahId && akunList.filter((x) => x.aktif && (metodeUpah === "tunai" ? x.jenis === "kas" : metodeUpah === "transfer" ? x.jenis !== "kas" : true)).length === 1)) && styles.chipTextActive]}>{a.nama} · saldo fisik {formatRupiah(a.saldo)}</Text>
                       </TouchableOpacity>
                     ))}
+                    </View>
                   </View>
                 )}
               </>

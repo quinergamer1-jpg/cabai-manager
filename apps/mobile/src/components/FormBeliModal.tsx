@@ -21,6 +21,7 @@ import { formatTanggalNota, tanggalHariIniWib, tanggalNotaValid } from "../lib/t
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, makeUuid } from "../lib/utils";
 import { muatLokasiCadangan } from "../lib/cadangan";
+import RincianSaldoSiklus from "./RincianSaldoSiklus";
 
 function beriPesan(judul: string, pesan: string) {
   if (Platform.OS === "web" && typeof window !== "undefined") {
@@ -1828,6 +1829,7 @@ export function FormBeliModal({
             <Text style={styles.hintText}>
               Pilih metode pembayaran untuk nota ini sebelum membuka konfirmasi. Jika berbeda, simpan sementara lalu isi nota berikutnya.
             </Text>
+            <RincianSaldoSiklus siklusId={notaSiklusId} akunList={akunList} />
             {!!pesanPembayaran && <Text style={{ color: "#B91C1C", fontWeight: "700" }}>{pesanPembayaran}</Text>}
             <TouchableOpacity style={[styles.outlineBtn, { marginVertical: 8 }]} onPress={() => { setBayarGabungan((v) => !v); setSudahPilihPembayaran(!bayarGabungan); setPesanPembayaran(""); }}>
               <Text style={styles.outlineBtnText}>{bayarGabungan ? "Gunakan satu metode" : "Gabungkan pembayaran tunai dan transfer"}</Text>
@@ -1889,7 +1891,7 @@ export function FormBeliModal({
                     onPress={() => setAkunId(ak.id)}
                   >
                     <Text style={[styles.chipText, akunId === ak.id && styles.chipTextActive]}>
-                      {ak.nama} ({formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))})
+                      {ak.nama} · saldo fisik {formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -1904,7 +1906,7 @@ export function FormBeliModal({
                     onPress={() => setAkunId(ak.id)}
                   >
                     <Text style={[styles.chipText, akunId === ak.id && styles.chipTextActive]}>
-                      {ak.nama} ({formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))})
+                      {ak.nama} · saldo fisik {formatRupiah(Number((ak as { saldo?: number }).saldo ?? 0))}
                     </Text>
                   </TouchableOpacity>
                 ))}
