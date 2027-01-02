@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   StyleSheet,
@@ -135,7 +136,7 @@ export default function PengaturanScreen({ onBack }: { onBack: () => void }) {
       ) : null}
 
       {loading ? (
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
       ) : !siklusId ? (
         <View style={styles.card}>
           <Text style={styles.muted}>Belum ada siklus aktif.</Text>
@@ -285,44 +286,44 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 16 },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua, marginTop: 16 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
     gap: 6,
   },
-  label: { fontSize: 14, color: "#616161", marginTop: 6 },
-  muted: { fontSize: 13, color: "#757575", marginTop: 4 },
+  label: { fontSize: 14, color: warna.teksPudar, marginTop: 6 },
+  muted: { fontSize: 13, color: warna.teksPudar2, marginTop: 4 },
   feedback: {
     borderRadius: 10,
     borderWidth: 1,
     padding: 12,
     marginVertical: 6,
   },
-  feedbackBerhasil: { backgroundColor: "#E8F5E9", borderColor: "#2E7D32" },
-  feedbackGagal: { backgroundColor: "#FFEBEE", borderColor: "#C62828" },
-  feedbackText: { color: "#212121", fontSize: 15, fontWeight: "600" },
+  feedbackBerhasil: { backgroundColor: warna.hijauPucat, borderColor: warna.hijau },
+  feedbackGagal: { backgroundColor: warna.merahMuda, borderColor: warna.merah },
+  feedbackText: { color: warna.teks, fontSize: 15, fontWeight: "600" },
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
 });

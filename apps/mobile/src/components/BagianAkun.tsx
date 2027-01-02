@@ -2,6 +2,7 @@ import React from "react";
 import { View, Text, TextInput, TouchableOpacity, StyleSheet } from "react-native";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import type { AkunDana } from "../lib/akun";
+import { warna } from "../lib/tema";
 
 export type BagianAkunInput = { jumlahStr: string; metode: "tunai" | "transfer"; akunId: string | null; sumber?: "kas" | "cadangan" };
 export function bagianBaru(jumlah = 0, sumber: "kas" | "cadangan" = "kas"): BagianAkunInput {
@@ -30,4 +31,4 @@ export default function BagianAkun({ value, onChange, akun, total, izinkanCadang
     <Text>Total bagian {formatRupiah(terisi)} · Target {formatRupiah(total)}</Text>
   </View>;
 }
-const s = StyleSheet.create({box:{gap:8,padding:10,backgroundColor:"#E8F5E9",borderRadius:10},row:{gap:5},title:{fontWeight:"700",color:"#1B5E20"},input:{backgroundColor:"white",borderWidth:1,borderColor:"#aaa",borderRadius:8,padding:9},wrap:{flexDirection:"row",flexWrap:"wrap",gap:6},chip:{padding:8,borderRadius:8,borderWidth:1,borderColor:"#aaa"},active:{backgroundColor:"#A5D6A7",borderColor:"#1B5E20"},remove:{color:"#B71C1C"}});
+const s = StyleSheet.create({box:{gap:8,padding:10,backgroundColor:warna.hijauPucat,borderRadius:10},row:{gap:5},title:{fontWeight:"700",color:warna.hijauTua},input:{backgroundColor:"white",borderWidth:1,borderColor:warna.abu_AAAAAA,borderRadius:8,padding:9},wrap:{flexDirection:"row",flexWrap:"wrap",gap:6},chip:{padding:8,borderRadius:8,borderWidth:1,borderColor:warna.abu_AAAAAA},active:{backgroundColor:warna.hijauTerang,borderColor:warna.hijauTua},remove:{color:warna.merah_B71C1C}});

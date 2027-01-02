@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -129,11 +130,11 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
                 paddingVertical: 6,
                 borderRadius: 16,
                 borderWidth: 1,
-                borderColor: aktif ? "#1B5E20" : "#D1D5DB",
-                backgroundColor: aktif ? "#1B5E20" : "#FFFFFF",
+                borderColor: aktif ? warna.hijauTua : warna.abu_D1D5DB,
+                backgroundColor: aktif ? warna.hijauTua : warna.putih,
               }}
             >
-              <Text style={{ fontSize: 12, fontWeight: "600", color: aktif ? "#FFFFFF" : "#374151" }}>
+              <Text style={{ fontSize: 12, fontWeight: "600", color: aktif ? warna.putih : warna.abu_374151 }}>
                 {ak === "semua" ? "Semua" : ak}
               </Text>
             </TouchableOpacity>
@@ -151,7 +152,7 @@ export default function LogAuditScreen({ onBack }: { onBack: () => void }) {
       ) : null}
 
       {loading ? (
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
       ) : logs.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.muted}>Belum ada catatan log audit.</Text>
@@ -210,20 +211,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  label: { fontSize: 14, color: "#616161", fontWeight: "600" },
-  value: { fontSize: 16, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 13, color: "#757575", marginTop: 4 },
+  label: { fontSize: 14, color: warna.teksPudar, fontWeight: "600" },
+  value: { fontSize: 16, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 13, color: warna.teksPudar2, marginTop: 4 },
   aksiBadge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
@@ -231,19 +232,19 @@ const styles = StyleSheet.create({
     minWidth: 50,
     alignItems: "center",
   },
-  aksiCreate: { backgroundColor: "#E8F5E9" },
-  aksiUpdate: { backgroundColor: "#FFF3E0" },
-  aksiDelete: { backgroundColor: "#FFEBEE" },
-  aksiKunci: { backgroundColor: "#E3F2FD" },
-  aksiGenerate: { backgroundColor: "#F3E5F5" },
-  aksiLain: { backgroundColor: "#F5F5F5" },
-  aksiText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5, color: "#424242" },
+  aksiCreate: { backgroundColor: warna.hijauPucat },
+  aksiUpdate: { backgroundColor: warna.oranyePucat },
+  aksiDelete: { backgroundColor: warna.merahMuda },
+  aksiKunci: { backgroundColor: warna.biruMuda },
+  aksiGenerate: { backgroundColor: warna.ungu_F3E5F5 },
+  aksiLain: { backgroundColor: warna.abu_F5F5F5 },
+  aksiText: { fontSize: 10, fontWeight: "700", letterSpacing: 0.5, color: warna.teksLembut },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
 });

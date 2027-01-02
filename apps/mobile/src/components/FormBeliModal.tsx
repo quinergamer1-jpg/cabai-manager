@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as ImagePicker from "expo-image-picker";
+import { warna } from "../lib/tema";
 import {
   Alert,
   Image,
@@ -871,7 +872,7 @@ export function FormBeliModal({
     const caption = [
       `NOTA PEMBELIAN #${nomor}`,
       `Siklus: ${daftarSiklusBeli.find((s) => s.id === nota.siklusId)?.nama ?? "-"}`,
-      `Tanggal: ${formatTanggalNota(nota.tanggal)}`,
+      `Tanggal: ${formatTanggalNota(nota.tanggal, true)}`,
       `Toko: ${[...new Set(nota.items.map((it) => it.tokoId ? tokoList.find((t) => t.id === it.tokoId)?.nama ?? it.tokoId : it.tokoBaruNama).filter(Boolean))].join(", ")}`,
       "",
       ...nota.items.map((it, i) => `${i + 1}. ${it.produkNama} · ${formatAngka(it.jumlahKemasan)} ${it.jenisKemasan} x ${formatAngka(it.isiAsli ?? it.isiPerKemasan)} ${it.satuanIsi ?? it.satuan} · ${formatRupiah(it.hargaPerKemasan)}/kemasan · ${formatRupiah(hasil.items[i].subtotal)}${it.tokoKhusus ? ` · Toko: ${tokoList.find((t) => t.id === it.tokoId)?.nama ?? it.tokoBaruNama}` : ""}`),
@@ -1247,7 +1248,7 @@ export function FormBeliModal({
             <Text style={styles.stepTitle}>Dari toko mana?</Text>
             <Text style={styles.fieldLabel}>Tanggal nota (YYYY-MM-DD)</Text>
             <TextInput style={styles.input} value={tanggalNota} onChangeText={setTanggalNota} placeholder="2027-01-31" />
-            <Text style={styles.hintText}>Tanggal ini digunakan untuk riwayat dan pencatatan pembayaran nota.</Text>
+            <Text style={styles.hintText}>{formatTanggalNota(tanggalNota, true)}. Tanggal ini dipakai pada riwayat, bukti Telegram, dan pembayaran nota.</Text>
             <Text style={styles.fieldLabel}>Siklus yang menanggung nota ini</Text>
             <Text style={styles.stepHelp}>Semua barang, biaya, pembayaran, dan stok pada nota ini masuk ke satu siklus.</Text>
             <View style={styles.chipRow}>
@@ -1259,17 +1260,17 @@ export function FormBeliModal({
             <Text style={styles.fieldLabel}>Cari toko terdaftar</Text>
             <TextInput style={styles.input} value={cariToko} onChangeText={setCariToko} placeholder="Ketik nama toko" />
             <Text style={styles.stepHelp}>Pilih toko pada nota. Jika belum terdaftar, tambahkan di bawah.</Text>
-            <View style={{ backgroundColor: "#E0F2FE", borderColor: "#0369A1", borderWidth: 2, borderRadius: 10, padding: 12, marginBottom: 10 }}>
-              <Text style={[styles.label, { color: "#0C4A6E", fontSize: 16, fontWeight: "700" }]}>Toko tempat membeli</Text>
-              <Text style={{ color: "#164E63", fontSize: 13 }}>Wajib pilih toko atau penjual online/offline untuk nota ini.</Text>
-              <Text style={{ color: "#0C4A6E", fontWeight: "700", marginVertical: 6 }}>Terpilih: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Belum memilih toko"}</Text>
+            <View style={{ backgroundColor: warna.langit_E0F2FE, borderColor: warna.langit_0369A1, borderWidth: 2, borderRadius: 10, padding: 12, marginBottom: 10 }}>
+              <Text style={[styles.label, { color: warna.langit_0C4A6E, fontSize: 16, fontWeight: "700" }]}>Toko tempat membeli</Text>
+              <Text style={{ color: warna.sian_164E63, fontSize: 13 }}>Wajib pilih toko atau penjual online/offline untuk nota ini.</Text>
+              <Text style={{ color: warna.langit_0C4A6E, fontWeight: "700", marginVertical: 6 }}>Terpilih: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Belum memilih toko"}</Text>
               <View style={styles.chipRow}>
                 {tokoList.filter((t) => normalisasiNamaProduk(t.nama).includes(normalisasiNamaProduk(cariToko))).map((t) => (
                   <TouchableOpacity key={t.id} style={[styles.chip, notaTokoId === t.id && styles.chipActive]} onPress={() => { ubahTokoNota(t.id); setShowKelolaToko(false); }}>
                     <Text style={[styles.chipText, notaTokoId === t.id && styles.chipTextActive]}>{t.nama}</Text>
                   </TouchableOpacity>
                 ))}
-                <TouchableOpacity style={[styles.chip, { backgroundColor: "#075985", borderColor: "#075985" }]} onPress={() => setShowKelolaToko(true)}>
+                <TouchableOpacity style={[styles.chip, { backgroundColor: warna.langit_075985, borderColor: warna.langit_075985 }]} onPress={() => setShowKelolaToko(true)}>
                   <Text style={styles.chipTextActive}>+ Tambah toko</Text>
                 </TouchableOpacity>
               </View>
@@ -1335,12 +1336,12 @@ export function FormBeliModal({
                       ) : kata ? (
                         <Text style={styles.newBadge}>Produk baru · Akan didaftarkan</Text>
                       ) : null}
-                      {terakhir ? <View style={{ backgroundColor: "#E0F2FE", borderRadius: 10, padding: 10, gap: 4 }}>
-                        <Text style={{ color: "#075985", fontWeight: "700" }}>Pembelian terakhir</Text>
-                        <Text style={{ color: "#164E63", fontSize: 13 }}>
-                          {terakhir.tanggal} · {tokoList.find((t) => t.id === terakhir.toko_id)?.nama ?? terakhir.supplier ?? "Toko tidak tercatat"}
+                      {terakhir ? <View style={{ backgroundColor: warna.langit_E0F2FE, borderRadius: 10, padding: 10, gap: 4 }}>
+                        <Text style={{ color: warna.langit_075985, fontWeight: "700" }}>Pembelian terakhir</Text>
+                        <Text style={{ color: warna.sian_164E63, fontSize: 13 }}>
+                          {formatTanggalNota(terakhir.tanggal, true)} · {tokoList.find((t) => t.id === terakhir.toko_id)?.nama ?? terakhir.supplier ?? "Toko tidak tercatat"}
                         </Text>
-                        <Text style={{ color: "#164E63", fontSize: 13 }}>
+                        <Text style={{ color: warna.sian_164E63, fontSize: 13 }}>
                           {terakhir.harga_per_kemasan == null ? "Harga kemasan tidak tercatat" : formatRupiah(terakhir.harga_per_kemasan)}
                           {" / "}{terakhir.jenis_kemasan ?? "kemasan"} · {terakhir.isi_per_kemasan == null ? "?" : formatAngka(terakhir.isi_per_kemasan)} {terakhir.satuan_isi ?? ""}
                         </Text>
@@ -1399,7 +1400,7 @@ export function FormBeliModal({
                       <Text style={styles.fieldLabel}>Harga per kemasan (Rp)</Text>
                       <TextInput style={styles.input} placeholder="Harga per kemasan (Rp)" keyboardType="numeric" value={b.harga} onChangeText={(v) => ubah("harga", formatInputRibuan(v))} />
                       {pratinjau ? <Text style={styles.existingBadge}>Subtotal {formatRupiah(pratinjau.subtotal)} · Stok masuk {formatAngka(pratinjau.totalIsi)} {b.satuan}</Text> : null}
-                      {barisProduk.length > 1 ? <TouchableOpacity onPress={() => setBarisProduk((prev) => prev.filter((_, j) => j !== i))}><Text style={{ color: "#B91C1C", fontWeight: "700" }}>Hapus baris</Text></TouchableOpacity> : null}
+                      {barisProduk.length > 1 ? <TouchableOpacity onPress={() => setBarisProduk((prev) => prev.filter((_, j) => j !== i))}><Text style={{ color: warna.merahTua, fontWeight: "700" }}>Hapus baris</Text></TouchableOpacity> : null}
                     </View>
                   );
                 })}
@@ -1409,7 +1410,7 @@ export function FormBeliModal({
                 <TouchableOpacity style={styles.primaryBtn} disabled={saving} onPress={() => void masukkanBanyakProduk()}>
                   <Text style={styles.primaryBtnText}>{saving ? "Menyiapkan..." : "Lanjut ke pembayaran"}</Text>
                 </TouchableOpacity>
-                {pesanProduk ? <Text style={{ color: "#B91C1C", fontWeight: "700", marginTop: 8 }}>{pesanProduk}</Text> : null}
+                {pesanProduk ? <Text style={{ color: warna.merahTua, fontWeight: "700", marginTop: 8 }}>{pesanProduk}</Text> : null}
               </View>
             ) : null}
             {!showBanyakProduk ? <>
@@ -1434,8 +1435,8 @@ export function FormBeliModal({
                 : "Produk lama — ketuk salah satu untuk memilih"}
             </Text>
             {cariProduk.trim() && produkList.filter((p) => p.nama.toLowerCase().includes(cariProduk.trim().toLowerCase())).length === 0 ? (
-              <View style={{ backgroundColor: "#FFF8E1", borderColor: "#FFB300", borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 8 }}>
-                <Text style={{ color: "#6D4C41", fontWeight: "700" }}>
+              <View style={{ backgroundColor: warna.kuning_FFF8E1, borderColor: warna.kuning_FFB300, borderWidth: 1, borderRadius: 8, padding: 10, marginBottom: 8 }}>
+                <Text style={{ color: warna.cokelat_6D4C41, fontWeight: "700" }}>
                   Produk “{cariProduk.trim()}” belum terdaftar.
                 </Text>
                 <Text style={[styles.hintText, { marginTop: 3 }]}>Tambahkan sebagai produk baru. Sistem akan langsung mengarahkannya ke rincian pembelian.</Text>
@@ -1486,7 +1487,7 @@ export function FormBeliModal({
 
             {showProdukBaru ? (
               <View style={styles.subBox}>
-                <Text style={[styles.label, { color: "#1B5E20" }]}>Daftarkan produk yang belum ada</Text>
+                <Text style={[styles.label, { color: warna.hijauTua }]}>Daftarkan produk yang belum ada</Text>
                 <Text style={styles.hintText}>Setelah disimpan, isi jumlah kemasan dan harga untuk memasukkan produk ke nota.</Text>
                 <TextInput
                   style={styles.input}
@@ -1597,7 +1598,7 @@ export function FormBeliModal({
                   </>
                 )}
                 {produkBaruTerakhir ? (
-                  <Text style={[styles.hintText, { color: "#2E7D32", fontWeight: "700" }]}>
+                  <Text style={[styles.hintText, { color: warna.hijau, fontWeight: "700" }]}>
                     ✓ "{produkBaruTerakhir}" tersimpan dan sudah dipilih untuk item nota ini.
                   </Text>
                 ) : null}
@@ -1615,7 +1616,7 @@ export function FormBeliModal({
                 termasuk produk baru yang baru disimpan (form massal tetap terbuka) */}
             {produkTerpilih && (
               <View style={styles.subBox}>
-                <Text style={[styles.label, { color: "#1B5E20" }]}>
+                <Text style={[styles.label, { color: warna.hijauTua }]}>
                   2. Isi rincian pembelian — {produkTerpilih.nama} ({produkTerpilih.satuan_default})
                 </Text>
                 <Text style={styles.label}>Satuan kemasan pembelian</Text>
@@ -1715,13 +1716,13 @@ export function FormBeliModal({
                 {previewBiayaPerIsi !== null && (
                   <View
                     style={{
-                      backgroundColor: "#E8F5E9",
+                      backgroundColor: warna.hijauPucat,
                       borderRadius: 8,
                       padding: 8,
                       marginTop: 6,
                     }}
                   >
-                    <Text style={{ fontSize: 16, fontWeight: "700", color: "#2E7D32" }}>
+                    <Text style={{ fontSize: 16, fontWeight: "700", color: warna.hijau }}>
                       ≈ {formatRupiah(previewBiayaPerIsi ?? 0)} per {produkTerpilih.satuan_default}
                     </Text>
                     <Text style={styles.hintText}>
@@ -1731,7 +1732,7 @@ export function FormBeliModal({
                   </View>
                 )}
                 {hargaInfo ? (
-                  <Text style={[styles.hintText, { color: "#2E7D32" }]}>{hargaInfo}</Text>
+                  <Text style={[styles.hintText, { color: warna.hijau }]}>{hargaInfo}</Text>
                 ) : null}
                 {riwayatRows.length > 0 ? (
                   <View style={{ marginTop: 4 }}>
@@ -1740,7 +1741,7 @@ export function FormBeliModal({
                     </Text>
                     {riwayatRows.slice(0, 5).map((r, i) => (
                       <Text key={i} style={styles.hintText}>
-                        {r.tanggal} · {r.tokoNama} · {r.jumlah} {r.satuan} ·{" "}
+                        {formatTanggalNota(r.tanggal, true)} · {r.tokoNama} · {r.jumlah} {r.satuan} ·{" "}
                         {formatRupiah(r.harga_satuan)}/{r.satuan}
                       </Text>
                     ))}
@@ -1759,8 +1760,8 @@ export function FormBeliModal({
             <View style={styles.subBox}>
               <Text style={styles.label}>3. Daftar Nota ({semuaNota.length} nota, {notaItems.length} produk aktif)</Text>
               {notaDrafts.map((n, i) => (
-                <View key={`draft-${i}`} style={{ backgroundColor: "#E8F5E9", borderRadius: 8, padding: 8, marginBottom: 6 }}>
-                  <Text style={{ fontWeight: "700", color: "#1B5E20" }}>Nota {i + 1} tersimpan sementara</Text>
+                <View key={`draft-${i}`} style={{ backgroundColor: warna.hijauPucat, borderRadius: 8, padding: 8, marginBottom: 6 }}>
+                  <Text style={{ fontWeight: "700", color: warna.hijauTua }}>Nota {i + 1} tersimpan sementara</Text>
                   <Text style={styles.hintText}>{n.items.length} produk · Toko {(tokoList.find((t) => t.id === n.tokoId)?.nama ?? n.tokoBaruNama) || "Umum"} · Ongkir {formatRupiah(n.ongkir)} · Total {formatRupiah(hitungNotaPembelianProporsional(n.items, n.ongkir).grandTotal)}</Text>
                 </View>
               ))}
@@ -1788,7 +1789,7 @@ export function FormBeliModal({
                       <TouchableOpacity
                         onPress={() => setNotaItems((prev) => prev.filter((_, i) => i !== idx))}
                       >
-                        <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>
+                        <Text style={{ color: warna.merah, fontWeight: "700", fontSize: 12 }}>
                           Hapus
                         </Text>
                       </TouchableOpacity>
@@ -1799,7 +1800,7 @@ export function FormBeliModal({
               <Text style={styles.totalText}>
                 Grand Total Nota: {formatRupiah(hasilNota.grandTotal)}
               </Text>
-              <Text style={[styles.totalText, { color: "#1B5E20", marginTop: 4 }]}>Total Semua Nota: {formatRupiah(totalSemuaNota)}</Text>
+              <Text style={[styles.totalText, { color: warna.hijauTua, marginTop: 4 }]}>Total Semua Nota: {formatRupiah(totalSemuaNota)}</Text>
               <Text style={styles.hintText}>Total ongkir semua nota: {formatRupiah(semuaNota.reduce((a, n) => a + n.ongkir, 0))}</Text>
             </View>
 
@@ -1807,7 +1808,7 @@ export function FormBeliModal({
             {langkah === 2 ? <>
             <View style={styles.subBox}>
               <Text style={styles.stepTitle}>Biaya & pembayaran nota {notaDrafts.length + 1}</Text>
-              <Text style={styles.hintText}>Tanggal: {formatTanggalNota(tanggalNota)}</Text>
+              <Text style={styles.hintText}>Tanggal: {formatTanggalNota(tanggalNota, true)}</Text>
               <Text style={styles.totalText}>{notaItems.length} produk · {formatRupiah(hasilNota.grandTotal)}</Text>
               <Text style={styles.hintText}>Toko: {tokoList.find((t) => t.id === notaTokoId)?.nama ?? "Tanpa toko"}</Text>
               <TouchableOpacity style={styles.outlineBtn} onPress={() => {
@@ -1830,7 +1831,7 @@ export function FormBeliModal({
               Pilih metode pembayaran untuk nota ini sebelum membuka konfirmasi. Jika berbeda, simpan sementara lalu isi nota berikutnya.
             </Text>
             <RincianSaldoSiklus siklusId={notaSiklusId} akunList={akunList} />
-            {!!pesanPembayaran && <Text style={{ color: "#B91C1C", fontWeight: "700" }}>{pesanPembayaran}</Text>}
+            {!!pesanPembayaran && <Text style={{ color: warna.merahTua, fontWeight: "700" }}>{pesanPembayaran}</Text>}
             <TouchableOpacity style={[styles.outlineBtn, { marginVertical: 8 }]} onPress={() => { setBayarGabungan((v) => !v); setSudahPilihPembayaran(!bayarGabungan); setPesanPembayaran(""); }}>
               <Text style={styles.outlineBtnText}>{bayarGabungan ? "Gunakan satu metode" : "Gabungkan pembayaran tunai dan transfer"}</Text>
             </TouchableOpacity>
@@ -1919,7 +1920,7 @@ export function FormBeliModal({
               </Text>
             ) : null}
             {sudahPilihPembayaran && (metode === "pengelola" || metode === "pribadi") && (
-              <Text style={[styles.hintText, { marginTop: 6, color: "#6D4C41" }]}> 
+              <Text style={[styles.hintText, { marginTop: 6, color: warna.cokelat_6D4C41 }]}>
                 Tidak perlu mengisi saldo akun. Nominal otomatis mengikuti total nota dan tidak mengurangi saldo kas/rekening investor.
                 {metode === "pengelola" ? " Catat sebagai kontribusi pengelola." : " Catat sebagai dana pribadi."}
               </Text>
@@ -1940,7 +1941,7 @@ export function FormBeliModal({
               <Text
                 style={[
                   styles.hintText,
-                  { marginTop: 6, color: saldoCadangan !== null && totalSemuaNota > saldoCadangan ? "#C62828" : "#2E7D32" },
+                  { marginTop: 6, color: saldoCadangan !== null && totalSemuaNota > saldoCadangan ? warna.merah : warna.hijau },
                 ]}
               >
                 Saldo cadangan: {saldoCadangan !== null ? formatRupiah(saldoCadangan) : "..."}
@@ -1978,7 +1979,7 @@ export function FormBeliModal({
               </TouchableOpacity>
               {buktiRef ? (
                 <TouchableOpacity onPress={() => setBuktiRef("")}>
-                  <Text style={[styles.linkText, { color: "#C62828" }]}>Hapus</Text>
+                  <Text style={[styles.linkText, { color: warna.merah }]}>Hapus</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -2057,7 +2058,7 @@ export function FormBeliModal({
                 const namaToko = (tokoList.find((t) => t.id === n.tokoId)?.nama ?? n.tokoBaruNama) || "Umum";
                 return (
                   <View key={`konfirmasi-nota-${notaIdx}`}>
-                    <Text style={[styles.confirmItem, { fontWeight: "700", color: "#1B5E20", marginTop: 6 }]}>Nota {notaIdx + 1} · {daftarSiklusBeli.find((s) => s.id === n.siklusId)?.nama ?? "Siklus"} · {formatTanggalNota(n.tanggal)} · Toko: {namaToko} · Ongkir: {formatRupiah(n.ongkir)}</Text>
+                    <Text style={[styles.confirmItem, { fontWeight: "700", color: warna.hijauTua, marginTop: 6 }]}>Nota {notaIdx + 1} · {daftarSiklusBeli.find((s) => s.id === n.siklusId)?.nama ?? "Siklus"} · {formatTanggalNota(n.tanggal, true)} · Toko: {namaToko} · Ongkir: {formatRupiah(n.ongkir)}</Text>
                     {n.bagianBayar ? n.bagianBayar.map((p, i) => <Text key={i} style={styles.confirmItem}>
                       {p.metode === "tunai" ? "Tunai" : "Transfer"} · {akunList.find((a) => a.id === p.akunId)?.nama} · {formatRupiah(Number(p.nominal.replace(/\D/g, "")))}
                     </Text>) : <Text style={styles.confirmItem}>Pembayaran: {n.metode} {akunList.find((a) => a.id === n.akunId)?.nama ?? ""}</Text>}
@@ -2109,20 +2110,20 @@ export function FormBeliModal({
 const styles = StyleSheet.create({
   confirmBackdrop: {
     position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 12,
     zIndex: 10,
   },
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 12,
   },
   card: {
     flexShrink: 1,
-    backgroundColor: "#F8FAF9",
+    backgroundColor: warna.sage_F8FAF9,
     borderRadius: 20,
     padding: 18,
     maxHeight: "92%",
@@ -2136,30 +2137,30 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     marginBottom: 8,
   },
-  eyebrow: { fontSize: 10, fontWeight: "700", letterSpacing: 2, color: "#0F766E" },
-  title: { fontSize: 22, fontWeight: "700", color: "#173B36" },
+  eyebrow: { fontSize: 10, fontWeight: "700", letterSpacing: 2, color: warna.teal_0F766E },
+  title: { fontSize: 22, fontWeight: "700", color: warna.teal_173B36 },
   progressRow: { flexDirection: "row", gap: 6, marginBottom: 14 },
-  progressItem: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 10, borderRadius: 10, backgroundColor: "#E2E8E6" },
-  progressActive: { backgroundColor: "#0F766E" },
-  progressText: { fontSize: 12, fontWeight: "700", color: "#425852" },
-  progressTextActive: { color: "#FFFFFF" },
-  stepTitle: { fontSize: 19, fontWeight: "700", color: "#173B36", marginBottom: 4 },
-  stepHelp: { fontSize: 13, color: "#475D57", lineHeight: 19, marginBottom: 10 },
-  productCard: { backgroundColor: "#FFFFFF", borderColor: "#C8DAD5", borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 12, gap: 6 },
-  productTitle: { fontSize: 16, fontWeight: "700", color: "#0F766E" },
-  fieldLabel: { fontSize: 13, fontWeight: "700", color: "#263E38", marginTop: 6 },
-  smallLabel: { fontSize: 12, fontWeight: "600", color: "#425852" },
+  progressItem: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 10, borderRadius: 10, backgroundColor: warna.biruAbu_E2E8E6 },
+  progressActive: { backgroundColor: warna.teal_0F766E },
+  progressText: { fontSize: 12, fontWeight: "700", color: warna.teal_425852 },
+  progressTextActive: { color: warna.putih },
+  stepTitle: { fontSize: 19, fontWeight: "700", color: warna.teal_173B36, marginBottom: 4 },
+  stepHelp: { fontSize: 13, color: warna.teal_475D57, lineHeight: 19, marginBottom: 10 },
+  productCard: { backgroundColor: warna.putih, borderColor: warna.sage_C8DAD5, borderWidth: 1, borderRadius: 14, padding: 12, marginTop: 12, gap: 6 },
+  productTitle: { fontSize: 16, fontWeight: "700", color: warna.teal_0F766E },
+  fieldLabel: { fontSize: 13, fontWeight: "700", color: warna.teal_263E38, marginTop: 6 },
+  smallLabel: { fontSize: 12, fontWeight: "600", color: warna.teal_425852 },
   fieldRow: { flexDirection: "row", gap: 8 },
   fieldColumn: { flex: 1, gap: 4 },
-  existingBadge: { color: "#166534", backgroundColor: "#DCFCE7", borderRadius: 8, padding: 8, fontWeight: "700", fontSize: 12 },
-  newBadge: { color: "#854D0E", backgroundColor: "#FEF3C7", borderRadius: 8, padding: 8, fontWeight: "700", fontSize: 12 },
+  existingBadge: { color: warna.hijau_166534, backgroundColor: warna.hijau_DCFCE7, borderRadius: 8, padding: 8, fontWeight: "700", fontSize: 12 },
+  newBadge: { color: warna.cokelat_854D0E, backgroundColor: warna.kuning_FEF3C7, borderRadius: 8, padding: 8, fontWeight: "700", fontSize: 12 },
   hstBadge: {
     marginTop: 4,
     alignSelf: "flex-start",
     fontSize: 12,
     fontWeight: "600",
-    color: "#E65100",
-    backgroundColor: "#FFF3E0",
+    color: warna.oranyeTua,
+    backgroundColor: warna.oranyePucat,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
@@ -2168,9 +2169,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: "#F3F4F6",
+    backgroundColor: warna.abu_F3F4F6,
   },
-  closeBtnText: { fontSize: 13, fontWeight: "700", color: "#374151" },
+  closeBtnText: { fontSize: 13, fontWeight: "700", color: warna.abu_374151 },
   scroll: { flexShrink: 1, minHeight: 0 },
   rowBetween: {
     flexDirection: "row",
@@ -2178,24 +2179,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     marginTop: 8,
   },
-  linkText: { fontSize: 12, fontWeight: "700", color: "#1565C0" },
+  linkText: { fontSize: 12, fontWeight: "700", color: warna.biru },
   subBox: {
     marginTop: 8,
     padding: 10,
     borderRadius: 8,
-    backgroundColor: "#F0F7FF",
+    backgroundColor: warna.langit_F0F7FF,
     borderWidth: 1,
-    borderColor: "#BBDEFB",
+    borderColor: warna.langit_BBDEFB,
   },
-  label: { fontSize: 14, fontWeight: "700", color: "#263E38", marginTop: 6, marginBottom: 4 },
+  label: { fontSize: 14, fontWeight: "700", color: warna.teal_263E38, marginTop: 6, marginBottom: 4 },
   input: {
     borderWidth: 1,
-    borderColor: "#A8BDB6",
+    borderColor: warna.sage_A8BDB6,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 10,
     fontSize: 14,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
   },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: {
@@ -2203,24 +2204,24 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#D1D5DB",
-    backgroundColor: "#F9FAFB",
+    borderColor: warna.abu_D1D5DB,
+    backgroundColor: warna.abu_F9FAFB,
   },
-  chipActive: { backgroundColor: "#0F766E", borderColor: "#0F766E" },
-  chipText: { fontSize: 12, color: "#374151" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "600" },
-  hintText: { fontSize: 12, color: "#365E55", fontWeight: "600", marginTop: 4 },
+  chipActive: { backgroundColor: warna.teal_0F766E, borderColor: warna.teal_0F766E },
+  chipText: { fontSize: 12, color: warna.abu_374151 },
+  chipTextActive: { color: warna.putih, fontWeight: "600" },
+  hintText: { fontSize: 12, color: warna.teal_365E55, fontWeight: "600", marginTop: 4 },
   notaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 },
-  totalText: { fontSize: 14, fontWeight: "700", color: "#0D47A1", marginTop: 6 },
+  totalText: { fontSize: 14, fontWeight: "700", color: warna.biru_0D47A1, marginTop: 6 },
   outlineBtn: {
     borderWidth: 1,
-    borderColor: "#1565C0",
+    borderColor: warna.biru,
     borderRadius: 8,
     paddingVertical: 9,
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
   },
-  outlineBtnText: { color: "#1565C0", fontWeight: "700", fontSize: 13 },
+  outlineBtnText: { color: warna.biru, fontWeight: "700", fontSize: 13 },
   footerRow: { flexDirection: "row", gap: 10, marginTop: 12 },
   footerBtn: {
     flex: 1,
@@ -2229,9 +2230,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  cancelBtn: { backgroundColor: "#EEEEEE" },
-  cancelText: { color: "#424242", fontWeight: "600" },
-  primaryBtn: { backgroundColor: "#0F766E", borderRadius: 10, paddingVertical: 12, alignItems: "center" },
-  primaryBtnText: { color: "#FFFFFF", fontWeight: "700" },
-  confirmItem: { fontSize: 13, color: "#374151", marginBottom: 4 },
+  cancelBtn: { backgroundColor: warna.abuMuda },
+  cancelText: { color: warna.teksLembut, fontWeight: "600" },
+  primaryBtn: { backgroundColor: warna.teal_0F766E, borderRadius: 10, paddingVertical: 12, alignItems: "center" },
+  primaryBtnText: { color: warna.putih, fontWeight: "700" },
+  confirmItem: { fontSize: 13, color: warna.abu_374151, marginBottom: 4 },
 });

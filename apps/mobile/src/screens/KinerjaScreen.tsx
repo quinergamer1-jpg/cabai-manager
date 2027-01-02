@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -433,7 +434,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       return;
     }
     const html = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>${judul}</title>
-<style>body{font-family:Arial,sans-serif;padding:32px;color:#111;line-height:1.5}h1{font-size:18px;text-align:center}h2{font-size:13px;text-align:center;color:#444;font-weight:normal}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #333;padding:6px 8px;font-size:12px;text-align:left}.note{font-size:11px;color:#555;margin-top:20px}</style></head><body>
+<style>body{font-family:Arial,sans-serif;padding:32px;color:${warna.abu_111111};line-height:1.5}h1{font-size:18px;text-align:center}h2{font-size:13px;text-align:center;color:${warna.abu_444444};font-weight:normal}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid ${warna.abu_333333};padding:6px 8px;font-size:12px;text-align:left}.note{font-size:11px;color:${warna.abu_555555};margin-top:20px}</style></head><body>
 <h1>${judul}</h1><h2>Cabai Manager — laporan berjalan, digenerate ${todayIso()}</h2>${isi}
 <p class="note">Dokumen ini digenerate otomatis dari data siklus. Angka berjalan dapat berubah sampai siklus ditutup.</p>
 </body></html>`;
@@ -462,7 +463,7 @@ export default function KinerjaScreen({ onBack, siklusId }: { onBack: () => void
       )
       .join("");
     const baris = (t: string, v: string) =>
-      `<tr><td style="padding:5px 8px;border-bottom:1px solid #ddd">${t}</td><td style="padding:5px 8px;border-bottom:1px solid #ddd;text-align:right"><b>${v}</b></td></tr>`;
+      `<tr><td style="padding:5px 8px;border-bottom:1px solid ${warna.abu_DDDDDD}">${t}</td><td style="padding:5px 8px;border-bottom:1px solid ${warna.abu_DDDDDD};text-align:right"><b>${v}</b></td></tr>`;
     const isi = `
 <h2>Investor: <b>${st.inv.nama}</b> · Siklus: <b>${siklus?.nama ?? "-"}</b> · Porsi: <b>${formatPersenBps(st.porsiBps)}${st.sementara ? " (sementara)" : ""}</b></h2>
 <table><tbody>
@@ -504,7 +505,7 @@ ${baris("Sisa hak laba belum dibayar", formatRupiah(st.sisaKewajibanLaba))}
     const isi = `
 <table><tbody>
 ${(function () {
-  const b = (t: string, v: string) => `<tr><td style="padding:5px 8px;border-bottom:1px solid #ddd">${t}</td><td style="padding:5px 8px;border-bottom:1px solid #ddd;text-align:right"><b>${v}</b></td></tr>`;
+  const b = (t: string, v: string) => `<tr><td style="padding:5px 8px;border-bottom:1px solid ${warna.abu_DDDDDD}">${t}</td><td style="padding:5px 8px;border-bottom:1px solid ${warna.abu_DDDDDD};text-align:right"><b>${v}</b></td></tr>`;
   return (
     b("Total kas semua akun", formatRupiah(totalKas)) +
     b("Saldo cadangan", formatRupiah(saldoCadangan)) +
@@ -643,7 +644,7 @@ ${(function () {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat data kinerja...</Text>
       </View>
     );
@@ -688,12 +689,12 @@ ${(function () {
         <Text style={styles.muted}>🔄 Sisa modal proyek: {formatRupiah(sisaModalProyek)}</Text>
         <Text style={styles.muted}>📈 Laba akumulasi periode: {formatRupiah(totalLabaPeriode)}</Text>
         {estimasiPengelola !== null ? (
-          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+          <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
             Bagian pengelola jika laba dibagi sekarang (60%): {formatRupiah(estimasiPengelola)}
             {sisaModalProyek > 0 ? " — estimasi, laba baru sah setelah modal kembali penuh" : ""}
           </Text>
         ) : (
-          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+          <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
             ✅ Siklus ditutup — lihat angka final di Penutupan & Bayar.
           </Text>
         )}
@@ -732,7 +733,7 @@ ${(function () {
 
       {/* Lampu peringatan */}
       {piutangTerlambat > 0 || utangTua > 0 || saldoCadangan < 500_000 ? (
-        <View style={[styles.card, { borderColor: "#F9A825" }]}>
+        <View style={[styles.card, { borderColor: warna.kuning_F9A825 }]}>
           <Text style={styles.label}>⚠️ Perlu perhatian</Text>
           {piutangTerlambat > 0 ? <Text style={styles.muted}>• {piutangTerlambat} piutang lewat jatuh tempo</Text> : null}
           {utangTua > 0 ? <Text style={styles.muted}>• {utangTua} hutang belum dilunasi &gt;30 hari</Text> : null}
@@ -788,14 +789,14 @@ ${(function () {
                     </TouchableOpacity>
                   ) : null}
                   {st.sisaKewajibanLaba > 0 ? (
-                    <TouchableOpacity style={[styles.bayarBtn, { backgroundColor: "#1565C0" }]} onPress={() => bukaBayar(st, "laba")}>
+                    <TouchableOpacity style={[styles.bayarBtn, { backgroundColor: warna.biru }]} onPress={() => bukaBayar(st, "laba")}>
                       <Text style={styles.bayarBtnText}>Bayar Laba</Text>
                     </TouchableOpacity>
                   ) : null}
                 </View>
               ) : null}
               <TouchableOpacity onPress={() => cetakLaporanInvestor(st)} style={{ alignSelf: "flex-start", marginTop: 4 }}>
-                <Text style={{ color: "#1565C0", fontWeight: "600", fontSize: 12 }}>🖨 Cetak Laporan Investor Ini</Text>
+                <Text style={{ color: warna.biru, fontWeight: "600", fontSize: 12 }}>🖨 Cetak Laporan Investor Ini</Text>
               </TouchableOpacity>
             </View>
           ))
@@ -807,7 +808,7 @@ ${(function () {
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
           <Text style={styles.label}>Arus Uang Investor (maks 30 terakhir)</Text>
           <TouchableOpacity onPress={cetakLaporanPengelola}>
-            <Text style={{ color: "#1565C0", fontWeight: "600", fontSize: 12 }}>🖨 Laporan Keseluruhan</Text>
+            <Text style={{ color: warna.biru, fontWeight: "600", fontSize: 12 }}>🖨 Laporan Keseluruhan</Text>
           </TouchableOpacity>
         </View>
         {(() => {
@@ -842,11 +843,11 @@ ${(function () {
                   ) : null}
                   {k && !k.ttd_pengelola_at ? (
                     <TouchableOpacity onPress={() => void ttdPengelolaKuitansi(a.id)} style={{ alignSelf: "flex-start", marginTop: 2 }}>
-                      <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 11 }}>✍️ TTD sebagai Pengelola</Text>
+                      <Text style={{ color: warna.hijauTua, fontWeight: "700", fontSize: 11 }}>✍️ TTD sebagai Pengelola</Text>
                     </TouchableOpacity>
                   ) : null}
                 </View>
-                <Text style={[styles.muted, { fontWeight: "700", color: a.jumlah >= 0 ? "#1B5E20" : "#C62828" }]}>
+                <Text style={[styles.muted, { fontWeight: "700", color: a.jumlah >= 0 ? warna.hijauTua : warna.merah }]}>
                   {a.jumlah >= 0 ? "+" : "-"}{formatRupiah(Math.abs(a.jumlah))}
                 </Text>
               </View>
@@ -870,14 +871,14 @@ ${(function () {
                 return (
                   <TouchableOpacity
                     key={j}
-                    style={[styles.chip, bayarJenis === j && styles.chipActive, sisa <= 0 && { opacity: 0.4 }]}
+                    style={[styles.chip, bayarJenis === j && styles.chipActive, sisa <= 0 && { backgroundColor: warna.abu_F5F5F5, borderColor: warna.abu_DDDDDD }]}
                     disabled={sisa <= 0}
                     onPress={() => {
                       setBayarJenis(j);
                       setBayarJumlahStr(sisa > 0 ? formatInputRibuan(String(sisa)) : "");
                     }}
                   >
-                    <Text style={[styles.chipText, bayarJenis === j && styles.chipTextActive]}>{LABEL_JENIS_BAYAR[j]}</Text>
+                    <Text style={[styles.chipText, bayarJenis === j && styles.chipTextActive, sisa <= 0 && { color: warna.nonaktif }]}>{LABEL_JENIS_BAYAR[j]}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -965,10 +966,10 @@ ${(function () {
 
             </>}
             <View style={{ flexDirection: "row", gap: 8, marginTop: 16 }}>
-              <TouchableOpacity style={[styles.bayarBtn, { flex: 1, backgroundColor: "#757575" }]} onPress={() => setShowBayar(false)}>
+              <TouchableOpacity style={[styles.bayarBtn, { flex: 1, backgroundColor: warna.teksPudar2 }]} onPress={() => setShowBayar(false)}>
                 <Text style={styles.bayarBtnText}>Batal</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.bayarBtn, { flex: 1 }, saving && { opacity: 0.6 }]} disabled={saving} onPress={simpanBayar}>
+              <TouchableOpacity style={[styles.bayarBtn, { flex: 1 }, saving && { backgroundColor: warna.nonaktif }]} disabled={saving} onPress={simpanBayar}>
                 <Text style={styles.bayarBtnText}>{saving ? "Menyimpan..." : pihakBayarTarget ? "Simpan Pembayaran" : "Simpan & Terbitkan Kuitansi"}</Text>
               </TouchableOpacity>
             </View>
@@ -980,44 +981,44 @@ ${(function () {
 }
 
 const styles = StyleSheet.create({
-  stack: { flex: 1, backgroundColor: "#F5F7F5" },
+  stack: { flex: 1, backgroundColor: warna.latar },
   center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 8 },
   backBtn: { paddingHorizontal: 16, paddingVertical: 10 },
-  backBtnText: { color: "#1565C0", fontWeight: "600" },
-  header: { backgroundColor: "#1B5E20", padding: 16 },
-  headerTitle: { color: "#fff", fontSize: 18, fontWeight: "700" },
-  headerSub: { color: "#C8E6C9", fontSize: 13, marginTop: 2 },
+  backBtnText: { color: warna.biru, fontWeight: "600" },
+  header: { backgroundColor: warna.hijauTua, padding: 16 },
+  headerTitle: { color: warna.putih, fontSize: 18, fontWeight: "700" },
+  headerSub: { color: warna.hijauMuda, fontSize: 13, marginTop: 2 },
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: warna.putih,
     marginHorizontal: 16,
     marginTop: 12,
     borderRadius: 12,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
     gap: 4,
   },
-  label: { fontSize: 14, color: "#616161", fontWeight: "700" },
-  muted: { fontSize: 13, color: "#424242" },
-  error: { color: "#C62828", marginHorizontal: 16, marginTop: 8 },
+  label: { fontSize: 14, color: warna.teksPudar, fontWeight: "700" },
+  muted: { fontSize: 13, color: warna.teksLembut },
+  error: { color: warna.merah, marginHorizontal: 16, marginTop: 8 },
   invBox: {
     borderTopWidth: 1,
-    borderTopColor: "#EEEEEE",
+    borderTopColor: warna.abuMuda,
     paddingTop: 8,
     marginTop: 8,
     gap: 2,
   },
-  invNama: { fontSize: 14, fontWeight: "700", color: "#212121", flex: 1 },
-  statusChip: { fontSize: 11, fontWeight: "700", color: "#1B5E20", backgroundColor: "#E8F5E9", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
-  bayarBtn: { backgroundColor: "#1B5E20", borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignItems: "center" },
-  bayarBtnText: { color: "#fff", fontWeight: "700", fontSize: 12 },
+  invNama: { fontSize: 14, fontWeight: "700", color: warna.teks, flex: 1 },
+  statusChip: { fontSize: 11, fontWeight: "700", color: warna.hijauTua, backgroundColor: warna.hijauPucat, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  bayarBtn: { backgroundColor: warna.hijauTua, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, alignItems: "center" },
+  bayarBtnText: { color: warna.putih, fontWeight: "700", fontSize: 12 },
   rowItem: { flexDirection: "row", justifyContent: "space-between", marginTop: 6 },
-  fieldLabel: { fontSize: 12, color: "#616161", fontWeight: "600", marginTop: 10, marginBottom: 4 },
-  input: { borderWidth: 1, borderColor: "#BDBDBD", borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15, backgroundColor: "#fff" },
-  chip: { borderWidth: 1, borderColor: "#BDBDBD", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: "#fff" },
-  chipActive: { borderColor: "#1B5E20", backgroundColor: "#E8F5E9" },
-  chipText: { fontSize: 12, color: "#424242", fontWeight: "600" },
-  chipTextActive: { color: "#1B5E20" },
-  modalBg: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center", padding: 20 },
-  modalCard: { backgroundColor: "#fff", borderRadius: 14, padding: 18, maxHeight: "85%" },
+  fieldLabel: { fontSize: 12, color: warna.teksPudar, fontWeight: "600", marginTop: 10, marginBottom: 4 },
+  input: { borderWidth: 1, borderColor: warna.abu_BDBDBD, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15, backgroundColor: warna.putih },
+  chip: { borderWidth: 1, borderColor: warna.abu_BDBDBD, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: warna.putih },
+  chipActive: { borderColor: warna.hijauTua, backgroundColor: warna.hijauPucat },
+  chipText: { fontSize: 12, color: warna.teksLembut, fontWeight: "600" },
+  chipTextActive: { color: warna.hijauTua },
+  modalBg: { flex: 1, backgroundColor: warna.latarModal, justifyContent: "center", padding: 20 },
+  modalCard: { backgroundColor: warna.putih, borderRadius: 14, padding: 18, maxHeight: "85%" },
 });

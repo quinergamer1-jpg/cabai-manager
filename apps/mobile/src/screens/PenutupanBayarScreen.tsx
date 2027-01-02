@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -144,7 +145,7 @@ export default function PenutupanBayarScreen({
   function cetakKuitansiPihak(r: any) {
     const penerima = r.pihak === "pengelola" ? "Pengelola (hak laba 60%)" : "Pengelola (kontribusi aset kelompok 40%)";
     const akun = akunList.find((a) => a.id === r.akun_id)?.nama ?? "Akun tidak ditemukan";
-    const html = `<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;padding:28px;color:#222}h2{color:#1B5E20}table{width:100%;border-collapse:collapse}td{padding:9px;border-bottom:1px solid #ddd}td:first-child{color:#555;width:38%}</style></head><body><h2>Kuitansi Pembayaran</h2><p>Siklus: ${penutupan?.siklus_id ?? "-"}</p><table><tr><td>Penerima</td><td>${penerima}</td></tr><tr><td>Jenis hak</td><td>${r.jenis === "modal" ? "Pengembalian nilai aset" : "Bagian laba"}</td></tr><tr><td>Tanggal</td><td>${r.tanggal}</td></tr><tr><td>Sumber</td><td>${r.sumber === "cadangan" ? `Dana pemeliharaan · ${akun}` : `${akun} · ${r.metode}`}</td></tr><tr><td>Jumlah</td><td><b>${formatRupiah(Number(r.jumlah))}</b></td></tr><tr><td>ID transaksi</td><td>${r.id}</td></tr></table><p>Dokumen ini merinci pembayaran yang dicatat pada aplikasi.</p></body></html>`;
+    const html = `<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;padding:28px;color:${warna.abu_222222}}h2{color:${warna.hijauTua}}table{width:100%;border-collapse:collapse}td{padding:9px;border-bottom:1px solid ${warna.abu_DDDDDD}}td:first-child{color:${warna.abu_555555};width:38%}</style></head><body><h2>Kuitansi Pembayaran</h2><p>Siklus: ${penutupan?.siklus_id ?? "-"}</p><table><tr><td>Penerima</td><td>${penerima}</td></tr><tr><td>Jenis hak</td><td>${r.jenis === "modal" ? "Pengembalian nilai aset" : "Bagian laba"}</td></tr><tr><td>Tanggal</td><td>${r.tanggal}</td></tr><tr><td>Sumber</td><td>${r.sumber === "cadangan" ? `Dana pemeliharaan · ${akun}` : `${akun} · ${r.metode}`}</td></tr><tr><td>Jumlah</td><td><b>${formatRupiah(Number(r.jumlah))}</b></td></tr><tr><td>ID transaksi</td><td>${r.id}</td></tr></table><p>Dokumen ini merinci pembayaran yang dicatat pada aplikasi.</p></body></html>`;
     void Print.printAsync({ html });
   }
 
@@ -271,7 +272,7 @@ export default function PenutupanBayarScreen({
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat data penutupan...</Text>
       </View>
     );
@@ -335,7 +336,7 @@ export default function PenutupanBayarScreen({
                 <Text
                   style={[
                     styles.muted,
-                    { fontWeight: "700", color: sT > 0 ? "#C62828" : "#1B5E20" },
+                    { fontWeight: "700", color: sT > 0 ? warna.merah : warna.hijauTua },
                   ]}
                 >
                   {sT > 0 ? `Sisa ${formatRupiah(sT)}` : "LUNAS"}
@@ -401,7 +402,7 @@ export default function PenutupanBayarScreen({
                   </TouchableOpacity>}
 
                 <TouchableOpacity
-                  style={[styles.primaryBtn, saving && { opacity: 0.6 }]}
+                  style={[styles.primaryBtn, saving && { backgroundColor: warna.nonaktif }]}
                   onPress={() => bayarInvestor(p)}
                   disabled={saving}
                 >
@@ -434,7 +435,7 @@ export default function PenutupanBayarScreen({
               onChange={(v) => setBagianPihak((prev) => ({ ...prev, [key]: v }))} akun={akunList as any} total={total} izinkanCadangan /> :
               <TouchableOpacity style={styles.chip} onPress={() => setBagianPihak((prev) => ({ ...prev, [key]: [bagianBaru(total)] }))}>
                 <Text style={styles.chipText}>Atur akun dan metode pembayaran</Text></TouchableOpacity>}
-            <TouchableOpacity style={[styles.primaryBtn, saving && { opacity: 0.6 }]} disabled={saving} onPress={() => bayarPihakPengelola(pihak)}>
+            <TouchableOpacity style={[styles.primaryBtn, saving && { backgroundColor: warna.nonaktif }]} disabled={saving} onPress={() => bayarPihakPengelola(pihak)}>
               <Text style={styles.primaryBtnText}>{saving ? "Menyimpan..." : "Catat pembayaran"}</Text>
             </TouchableOpacity>
           </View>;
@@ -449,7 +450,7 @@ export default function PenutupanBayarScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F5F7F5" },
+  root: { flex: 1, backgroundColor: warna.latar },
   content: { padding: 16, gap: 12 },
   stack: { gap: 12 },
   center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 8 },
@@ -458,49 +459,49 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
     gap: 6,
   },
-  value: { fontSize: 16, fontWeight: "700", color: "#212121" },
-  muted: { fontSize: 13, color: "#616161" },
-  label: { fontSize: 13, fontWeight: "600", color: "#616161" },
+  value: { fontSize: 16, fontWeight: "700", color: warna.teks },
+  muted: { fontSize: 13, color: warna.teksPudar },
+  label: { fontSize: 13, fontWeight: "600", color: warna.teksPudar },
   input: {
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 15,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
   },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
-  chipText: { fontSize: 13, color: "#424242" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  chipActive: { backgroundColor: warna.hijau, borderColor: warna.hijau },
+  chipText: { fontSize: 13, color: warna.teksLembut },
+  chipTextActive: { color: warna.putih, fontWeight: "700" },
   primaryBtn: {
     minHeight: 44,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
     marginTop: 4,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 15, fontWeight: "700" },
 });

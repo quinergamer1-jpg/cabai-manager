@@ -3,6 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg } from "../lib/utils";
+import { warna } from "../lib/tema";
 
 type Akun = { id: string; nama: string; saldo?: number };
 type Bagian = { akun_id: string; saldo: number; cadangan: number; tersedia: number };
@@ -20,6 +21,7 @@ export default function RincianSaldoSiklus({
   const [bagian, setBagian] = useState<Bagian[]>([]);
   const [muat, setMuat] = useState(false);
   const [error, setError] = useState("");
+  const [kontrolAktif, setKontrolAktif] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!buka || !siklusId) return;
@@ -28,14 +30,17 @@ export default function RincianSaldoSiklus({
     setError("");
     void (async () => {
       try {
-        const [s, b] = await Promise.all([
+        const [s, b, k] = await Promise.all([
           supabase.from("siklus").select("nama").eq("id", siklusId).maybeSingle(),
           supabase.from("saldo_dana_siklus").select("akun_id,saldo,cadangan,tersedia").eq("siklus_id", siklusId),
+          supabase.from("kontrol_dana_siklus").select("aktif").eq("id", true).maybeSingle(),
         ]);
         if (s.error) throw s.error;
         if (b.error) throw b.error;
+        if (k.error) throw k.error;
         if (batal) return;
         setNamaSiklus(s.data?.nama ?? "Siklus terpilih");
+        setKontrolAktif(k.data ? Boolean(k.data.aktif) : null);
         setBagian((b.data ?? []).map((r) => ({
           akun_id: r.akun_id,
           saldo: Number(r.saldo ?? 0),
@@ -58,6 +63,7 @@ export default function RincianSaldoSiklus({
     {buka ? <View style={styles.content}>
       <Text style={styles.title}>{namaSiklus || "Saldo siklus ini"}</Text>
       <Text style={styles.note}>Saldo fisik rekening dapat memuat uang beberapa siklus. Untuk transaksi ini, periksa saldo tersedia pada siklus di bawah.</Text>
+      {kontrolAktif === false ? <Text style={styles.warning}>Kontrol saldo lintas siklus belum aktif. Saldo ini adalah rincian alokasi, belum jaminan bahwa seluruh saldo lama sudah direkonsiliasi.</Text> : null}
       {muat ? <Text style={styles.note}>Memuat saldo…</Text> : error ? <Text style={styles.error}>{error}</Text> : akunList.length === 0 ? <Text style={styles.note}>Belum ada akun dana aktif.</Text> : akunList.map((a) => {
         const r = bagian.find((x) => x.akun_id === a.id);
         return <View key={a.id} style={styles.row}>
@@ -72,14 +78,15 @@ export default function RincianSaldoSiklus({
 }
 
 const styles = StyleSheet.create({
-  box: { borderWidth: 1, borderColor: "#B5CBB8", borderRadius: 9, backgroundColor: "#F5FAF5", marginTop: 8 },
+  box: { borderWidth: 1, borderColor: warna.sage_B5CBB8, borderRadius: 9, backgroundColor: warna.biruAbu_F5FAF5, marginTop: 8 },
   toggle: { paddingHorizontal: 10, paddingVertical: 9 },
-  toggleText: { color: "#145A32", fontWeight: "700", fontSize: 13 },
+  toggleText: { color: warna.hijau_145A32, fontWeight: "700", fontSize: 13 },
   content: { padding: 10, paddingTop: 0, gap: 7 },
-  title: { color: "#174B27", fontWeight: "700", fontSize: 13 },
-  note: { color: "#4B5563", fontSize: 12 },
-  error: { color: "#B42318", fontSize: 12 },
-  row: { borderTopWidth: 1, borderTopColor: "#D9E7DA", paddingTop: 7, gap: 3 },
-  account: { color: "#26352B", fontWeight: "700", fontSize: 12 },
-  available: { color: "#145A32", fontWeight: "700", fontSize: 12 },
+  title: { color: warna.hijau_174B27, fontWeight: "700", fontSize: 13 },
+  note: { color: warna.abu_4B5563, fontSize: 12 },
+  error: { color: warna.merah_B42318, fontSize: 12 },
+  row: { borderTopWidth: 1, borderTopColor: warna.sage_D9E7DA, paddingTop: 7, gap: 3 },
+  account: { color: warna.hijau_26352B, fontWeight: "700", fontSize: 12 },
+  available: { color: warna.hijau_145A32, fontWeight: "700", fontSize: 12 },
+  warning: { color: warna.cokelat_8A4200, fontSize: 12, fontWeight: "600", backgroundColor: warna.kuning_FFF4DE, padding: 8, borderRadius: 7 },
 });

@@ -3,6 +3,7 @@ import { Alert, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { supabase } from "../lib/supabase";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { getErrMsg, getPenggunaId, todayIso } from "../lib/utils";
+import { warna } from "../lib/tema";
 
 type Baris = { id:string; tanggal:string; kategori:string; uraian:string; nilai:number; bukti_ref:string|null; jenis:string; referensi_id:string|null; investor_id:string|null };
 type Investor = { id:string; nama:string };
@@ -71,35 +72,35 @@ export default function KontribusiNonTunai({ siklusId, totalAset, onChanged }: {
   const jumlah=rows.reduce((a,r)=>a+Number(r.nilai),0);
   const namaPemilik=(id:string|null)=>id?investors.find(i=>i.id===id)?.nama??"Investor tidak ditemukan":"Pengelola";
   const sudahDibalik=new Set(rows.filter(r=>r.jenis==="pembalik"&&r.referensi_id).map(r=>r.referensi_id));
-  return <View style={{gap:8,padding:12,backgroundColor:"#F1F8E9",borderRadius:10}}>
-    <Text style={{fontWeight:"700",color:"#1B5E20"}}>Kontribusi modal non-tunai</Text>
+  return <View style={{gap:8,padding:12,backgroundColor:warna.lime_F1F8E9,borderRadius:10}}>
+    <Text style={{fontWeight:"700",color:warna.hijauTua}}>Kontribusi modal non-tunai</Text>
     <Text>Terdaftar {formatRupiah(jumlah)} · Total modal tercatat {formatRupiah(totalAset)}</Text>
-    {rows.map(r=><View key={r.id} style={{paddingVertical:5,borderBottomWidth:1,borderColor:"#DCE8D5"}}>
+    {rows.map(r=><View key={r.id} style={{paddingVertical:5,borderBottomWidth:1,borderColor:warna.sage_DCE8D5}}>
       <Text style={{fontWeight:"600"}}>{r.uraian} · {formatRupiah(Number(r.nilai))}</Text>
-      <Text style={{color:"#555",fontSize:12}}>Pemilik kontribusi: {namaPemilik(r.investor_id)}</Text>
-      <Text style={{color:"#666",fontSize:12}}>{r.tanggal} · {r.kategori}{r.bukti_ref?` · Bukti ${r.bukti_ref}`:""}</Text>
+      <Text style={{color:warna.abu_555555,fontSize:12}}>Pemilik kontribusi: {namaPemilik(r.investor_id)}</Text>
+      <Text style={{color:warna.abu_666666,fontSize:12}}>{r.tanggal} · {r.kategori}{r.bukti_ref?` · Bukti ${r.bukti_ref}`:""}</Text>
       {r.jenis==="kontribusi"&&!sudahDibalik.has(r.id)&&<View style={{flexDirection:"row",flexWrap:"wrap",gap:14}}>
-        <TouchableOpacity disabled={busy} onPress={()=>mulaiKoreksi(r)}><Text style={{color:"#1565C0",fontWeight:"600"}}>Koreksi rincian</Text></TouchableOpacity>
-        <TouchableOpacity disabled={busy} onPress={()=>void balikkan(r)}><Text style={{color:"#B71C1C",fontWeight:"600"}}>Buat koreksi pembalik</Text></TouchableOpacity>
+        <TouchableOpacity disabled={busy} onPress={()=>mulaiKoreksi(r)}><Text style={{color:warna.biru,fontWeight:"600"}}>Koreksi rincian</Text></TouchableOpacity>
+        <TouchableOpacity disabled={busy} onPress={()=>void balikkan(r)}><Text style={{color:warna.merah_B71C1C,fontWeight:"600"}}>Buat koreksi pembalik</Text></TouchableOpacity>
       </View>}
     </View>)}
-    {jumlah!==totalAset?<Text style={{color:"#A33",fontSize:12}}>Selisih dari nilai modal non-tunai siklus {formatRupiah(totalAset-jumlah)}. Periksa data lama sebelum rekap.</Text>:null}
+    {jumlah!==totalAset?<Text style={{color:warna.merah_AA3333,fontSize:12}}>Selisih dari nilai modal non-tunai siklus {formatRupiah(totalAset-jumlah)}. Periksa data lama sebelum rekap.</Text>:null}
     <Text>{editingId?"Koreksi membuat pembalik dan baris pengganti; riwayat lama tetap tersimpan.":"Catat aset atas nama pihak yang menyumbangkan. Nilainya masuk ke porsi 40% pihak tersebut."}</Text>
-    <Text style={{fontWeight:"600",color:"#444"}}>Pemilik kontribusi</Text>
+    <Text style={{fontWeight:"600",color:warna.abu_444444}}>Pemilik kontribusi</Text>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>
-      <TouchableOpacity onPress={()=>setPemilikId(null)} style={{padding:8,borderWidth:1,borderColor:pemilikId===null?"#1B5E20":"#AAA",borderRadius:8,backgroundColor:pemilikId===null?"#C8E6C9":"white"}}><Text>Pengelola</Text></TouchableOpacity>
-      {investors.map(i=><TouchableOpacity key={i.id} onPress={()=>setPemilikId(i.id)} style={{padding:8,borderWidth:1,borderColor:pemilikId===i.id?"#1B5E20":"#AAA",borderRadius:8,backgroundColor:pemilikId===i.id?"#C8E6C9":"white"}}><Text>{i.nama}</Text></TouchableOpacity>)}
+      <TouchableOpacity onPress={()=>setPemilikId(null)} style={{padding:8,borderWidth:1,borderColor:pemilikId===null?warna.hijauTua:warna.abu_AAAAAA,borderRadius:8,backgroundColor:pemilikId===null?warna.hijauMuda:"white"}}><Text>Pengelola</Text></TouchableOpacity>
+      {investors.map(i=><TouchableOpacity key={i.id} onPress={()=>setPemilikId(i.id)} style={{padding:8,borderWidth:1,borderColor:pemilikId===i.id?warna.hijauTua:warna.abu_AAAAAA,borderRadius:8,backgroundColor:pemilikId===i.id?warna.hijauMuda:"white"}}><Text>{i.nama}</Text></TouchableOpacity>)}
     </View>
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:6}}>{kategoriList.map(k=><TouchableOpacity key={k} onPress={()=>setKategori(k)}
-      style={{padding:7,borderWidth:1,borderColor:kategori===k?"#1B5E20":"#AAA",borderRadius:8,backgroundColor:kategori===k?"#C8E6C9":"white"}}><Text>{k.replaceAll("_"," ")}</Text></TouchableOpacity>)}</View>
+      style={{padding:7,borderWidth:1,borderColor:kategori===k?warna.hijauTua:warna.abu_AAAAAA,borderRadius:8,backgroundColor:kategori===k?warna.hijauMuda:"white"}}><Text>{k.replaceAll("_"," ")}</Text></TouchableOpacity>)}</View>
     <TextInput value={uraian} onChangeText={setUraian} placeholder="Uraian, misalnya olah lahan petak barat" style={styles.input}/>
     <TextInput value={nilai} onChangeText={t=>setNilai(formatInputRibuan(t))} placeholder="Nilai yang disepakati (Rp)" keyboardType="numeric" style={styles.input}/>
     <TextInput value={tanggal} onChangeText={setTanggal} placeholder="Tanggal YYYY-MM-DD" style={styles.input}/>
     <TextInput value={bukti} onChangeText={setBukti} placeholder="ID bukti Telegram (opsional)" style={styles.input}/>
-    <TouchableOpacity disabled={busy} onPress={()=>void simpan()} style={{padding:11,backgroundColor:"#1B5E20",borderRadius:8,alignItems:"center"}}>
+    <TouchableOpacity disabled={busy} onPress={()=>void simpan()} style={{padding:11,backgroundColor:warna.hijauTua,borderRadius:8,alignItems:"center"}}>
       <Text style={{color:"white",fontWeight:"700"}}>{busy?"Menyimpan…":editingId?"Simpan koreksi rincian":"+ Tambah rincian kontribusi"}</Text>
     </TouchableOpacity>
-    {editingId?<TouchableOpacity disabled={busy} onPress={batalKoreksi} style={{padding:9,alignItems:"center"}}><Text style={{color:"#555",fontWeight:"600"}}>Batal koreksi</Text></TouchableOpacity>:null}
+    {editingId?<TouchableOpacity disabled={busy} onPress={batalKoreksi} style={{padding:9,alignItems:"center"}}><Text style={{color:warna.abu_555555,fontWeight:"600"}}>Batal koreksi</Text></TouchableOpacity>:null}
   </View>;
 }
-const styles={input:{borderWidth:1,borderColor:"#AAA",backgroundColor:"white",borderRadius:8,padding:9} as const};
+const styles={input:{borderWidth:1,borderColor:warna.abu_AAAAAA,backgroundColor:"white",borderRadius:8,padding:9} as const};

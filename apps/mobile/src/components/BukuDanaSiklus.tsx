@@ -4,6 +4,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { warna } from "../lib/tema";
 
 type Akun = { akun_id: string; nama: string; aktif: boolean; saldo_fisik: number; belum_dialokasikan: number };
 type Bagian = { akun_id: string; siklus_id: string; saldo: number; cadangan: number; tersedia: number };
@@ -88,7 +89,7 @@ export default function BukuDanaSiklus({ siklusId, versi = 0 }: { siklusId?: str
   }
   const chip = (label: string, dipilih: boolean, aksi: () => void, key: string) =>
     <TouchableOpacity key={key} style={[s.chip, dipilih && s.dipilih]} onPress={aksi}>
-      <Text style={{ color: dipilih ? "#fff" : "#26352B" }}>{label}</Text>
+      <Text style={{ color: dipilih ? warna.putih : warna.hijau_26352B }}>{label}</Text>
     </TouchableOpacity>;
   return <View style={s.box}>
     <Text style={s.title}>Buku dana per siklus</Text>
@@ -127,16 +128,16 @@ export default function BukuDanaSiklus({ siklusId, versi = 0 }: { siklusId?: str
 }
 
 const s = StyleSheet.create({
-  box: { padding: 12, backgroundColor: "#F0F7F1", borderRadius: 12, gap: 8, marginVertical: 8 },
-  title: { color: "#1B5E20", fontWeight: "700", fontSize: 15 },
-  text: { color: "#26352B", fontSize: 13 },
-  warn: { color: "#8A4200", fontSize: 13 },
-  row: { borderTopWidth: 1, borderColor: "#CFDFD0", paddingVertical: 8, gap: 5 },
-  detail: { padding: 8, backgroundColor: "#fff", borderRadius: 8, gap: 3 },
+  box: { padding: 12, backgroundColor: warna.sage_F0F7F1, borderRadius: 12, gap: 8, marginVertical: 8 },
+  title: { color: warna.hijauTua, fontWeight: "700", fontSize: 15 },
+  text: { color: warna.hijau_26352B, fontSize: 13 },
+  warn: { color: warna.cokelat_8A4200, fontSize: 13 },
+  row: { borderTopWidth: 1, borderColor: warna.sage_CFDFD0, paddingVertical: 8, gap: 5 },
+  detail: { padding: 8, backgroundColor: warna.putih, borderRadius: 8, gap: 3 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { borderWidth: 1, borderColor: "#8AA78E", padding: 8, borderRadius: 8 },
-  dipilih: { backgroundColor: "#2E7D32" },
-  button: { backgroundColor: "#2E7D32", padding: 10, borderRadius: 8, alignItems: "center" },
-  putih: { color: "#fff", fontWeight: "700" },
-  input: { borderWidth: 1, borderColor: "#AABAAA", backgroundColor: "#fff", padding: 8, borderRadius: 8 },
+  chip: { borderWidth: 1, borderColor: warna.sage_8AA78E, padding: 8, borderRadius: 8 },
+  dipilih: { backgroundColor: warna.hijau },
+  button: { backgroundColor: warna.hijau, padding: 10, borderRadius: 8, alignItems: "center" },
+  putih: { color: warna.putih, fontWeight: "700" },
+  input: { borderWidth: 1, borderColor: warna.sage_AABAAA, backgroundColor: warna.putih, padding: 8, borderRadius: 8 },
 });

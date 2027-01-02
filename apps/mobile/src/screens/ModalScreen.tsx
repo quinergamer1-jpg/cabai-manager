@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -18,11 +19,13 @@ import {
 } from "@cabai/core";
 import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
+import { formatTanggalNota } from "../lib/tanggalNota";
 import { cetakBeritaAcaraPorsi, cetakKuitansiSetoran } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { hitungProyeksiBerjalan, type ProyeksiBerjalan } from "../lib/proyeksi";
-import { waLink, getPenggunaId } from "../lib/utils";
+import { waLink, getPenggunaId, getPenggunaNama } from "../lib/utils";
+import { useModalTtd } from "../components/TtdMultiModal";
 import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
 import KontribusiNonTunai from "../components/KontribusiNonTunai";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
@@ -148,6 +151,15 @@ export default function ModalScreen({
   const [bagianSetoran, setBagianSetoran] = useState<BagianAkunInput[]>([]);
   const [akunList, setAkunList] = useState<AkunDana[]>([]);
   const [savingSetoran, setSavingSetoran] = useState(false);
+
+  // Blok TTD bersama untuk semua dokumen cetak
+  const { mintaTtd, modalTtd } = useModalTtd();
+  const [pengelolaNama, setPengelolaNama] = useState("");
+  useEffect(() => {
+    void getPenggunaNama().then((n) => {
+      if (n) setPengelolaNama(n);
+    });
+  }, []);
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -497,8 +509,8 @@ export default function ModalScreen({
               { text: "Nanti", style: "cancel" },
               {
                 text: "Cetak Kuitansi PDF",
-                onPress: () =>
-                  cetakKuitansiSetoran({
+                onPress: () => {
+                  const params = {
                     nomor: `KUI-${tanggalSimpan.replace(/-/g, "")}-T${tahap}`,
                     namaInvestor: invNama,
                     siklusNama: siklus.nama,
@@ -507,7 +519,21 @@ export default function ModalScreen({
                     jumlah,
                     caraBayar: caraBayar,
                     recordId: setoranId,
-                  }),
+                  };
+                  mintaTtd({
+                    judul: `Kuitansi Setoran — ${invNama}`,
+                    ringkasan: [
+                      `Investor: ${invNama}`,
+                      `Jumlah: ${formatRupiah(jumlah)}`,
+                      `Tahap ${tahap} · ${formatTanggalNota(tanggalSimpan, true)}`,
+                    ],
+                    pihak: [
+                      { peran: "Penyetor", nama: invNama },
+                      { peran: "Pengelola", nama: pengelolaNama || undefined },
+                    ],
+                    jalankan: (ttd) => cetakKuitansiSetoran({ ...params, ttd }),
+                  });
+                },
               },
             ],
           );
@@ -523,7 +549,7 @@ export default function ModalScreen({
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat data modal...</Text>
       </View>
     );
@@ -570,7 +596,7 @@ export default function ModalScreen({
           />
           <Text style={styles.muted}>Rincian kontribusi non-tunai dicatat satu per satu setelah siklus dibuat.</Text>
           {siklusError ? (
-            <Text style={{ color: "#C62828", fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
+            <Text style={{ color: warna.merah, fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
           ) : null}
           <TouchableOpacity
             style={[styles.primaryBtn, { marginTop: 12 }]}
@@ -625,7 +651,7 @@ export default function ModalScreen({
               setShowSiklusModal(true);
             }}
           >
-            <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 14 }}>+ Siklus Baru</Text>
+            <Text style={{ color: warna.hijauTua, fontWeight: "700", fontSize: 14 }}>+ Siklus Baru</Text>
           </TouchableOpacity>
         </View>
         <Text style={styles.value}>{siklus.nama}</Text>
@@ -662,7 +688,7 @@ export default function ModalScreen({
               setShowSiklusModal(true);
             }}
           >
-            <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 14 }}>Edit</Text>
+            <Text style={{ color: warna.hijauTua, fontWeight: "700", fontSize: 14 }}>Edit</Text>
           </TouchableOpacity>
         </View>
         <Text style={styles.value}>{formatRupiah(siklus.kebutuhan_modal)}</Text>
@@ -694,10 +720,10 @@ export default function ModalScreen({
                 width: `${Math.min(100, Number(statusDana.persenTerkumpulBps) / 100)}%`,
                 backgroundColor:
                   statusDana.status === "penuh"
-                    ? "#1B5E20"
+                    ? warna.hijauTua
                     : statusDana.status === "cukup_minimum"
-                      ? "#F9A825"
-                      : "#C62828",
+                      ? warna.kuning_F9A825
+                      : warna.merah,
               },
             ]}
           />
@@ -722,7 +748,7 @@ export default function ModalScreen({
             {formatRupiah(estimasiProyeksi.biayaProdukTerpakai)}
           </Text>
           {estimasiProyeksi.upahBelum > 0 || estimasiProyeksi.utangBelum > 0 ? (
-            <Text style={[styles.muted, { fontSize: 12, color: "#E65100" }]}>
+            <Text style={[styles.muted, { fontSize: 12, color: warna.oranyeTua }]}>
               Ada upah/utang belum tercatat — rinciannya di menu Lainnya → Biaya Berjalan.
             </Text>
           ) : null}
@@ -805,13 +831,26 @@ export default function ModalScreen({
               });
               return { nama: inv.nama, setoran: totalInv, asetKontribusi, porsiBps: porsi.porsiBps };
             });
-            cetakBeritaAcaraPorsi({
+            const params = {
               siklusNama: siklus.nama,
               tanggal: hariIni,
               asetNilai: siklus.aset_nilai,
               modalProyek,
               daftar,
               recordId: siklus.id,
+            };
+            mintaTtd({
+              judul: "Berita Acara Penetapan Modal dan Porsi",
+              ringkasan: [
+                `Siklus: ${siklus.nama}`,
+                `Modal proyek: ${formatRupiah(modalProyek)}`,
+                `${investors.length} investor`,
+              ],
+              pihak: [
+                { peran: "Pengelola", nama: pengelolaNama || undefined },
+                { peran: "Saksi / Perwakilan Investor" },
+              ],
+              jalankan: (ttd) => cetakBeritaAcaraPorsi({ ...params, ttd }),
             });
           }}
         >
@@ -871,7 +910,7 @@ export default function ModalScreen({
                   </>
                 );
               })()}
-              <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
+              <Text style={[styles.muted, { color: warna.hijauTua, fontWeight: "600", marginTop: 6 }]}>
                 Ketuk untuk lihat detail setoran →
               </Text>
             </TouchableOpacity>
@@ -980,13 +1019,13 @@ export default function ModalScreen({
             />
             {jumlahDraftSetoran > 0 ? (
               jumlahDraftSetoran > sisaKebutuhanDraft ? (
-                <Text style={{ color: "#C62828", fontSize: 13, marginTop: 4 }}>
+                <Text style={{ color: warna.merah, fontSize: 13, marginTop: 4 }}>
                   ⚠️ Melebihi sisa kebutuhan dana sebesar{" "}
                   {formatRupiah(jumlahDraftSetoran - sisaKebutuhanDraft)} — kemungkinan salah ketik.
                   Setoran sebesar ini akan ditolak.
                 </Text>
               ) : sisaSetelahSetoran === 0 ? (
-                <Text style={{ color: "#1B5E20", fontSize: 13, marginTop: 4, fontWeight: "600" }}>
+                <Text style={{ color: warna.hijauTua, fontSize: 13, marginTop: 4, fontWeight: "600" }}>
                   ✅ Setoran ini tepat melunasi sisa kebutuhan dana ({formatRupiah(sisaKebutuhanDraft)}).
                 </Text>
               ) : (
@@ -1097,25 +1136,25 @@ export default function ModalScreen({
                         key={s.id}
                         style={{
                           borderTopWidth: 1,
-                          borderTopColor: "#EEEEEE",
+                          borderTopColor: warna.abuMuda,
                           paddingVertical: 8,
                         }}
                       >
                         <Text style={styles.value}>{formatRupiah(Number(s.jumlah))}</Text>
                         <Text style={styles.muted}>
-                          Tahap {s.tahap} · {s.tanggal} ·{" "}
+                          Tahap {s.tahap} · {formatTanggalNota(s.tanggal, true)} ·{" "}
                           {s.cara_bayar === "transfer" ? "Transfer" : "Tunai"}
                         </Text>
                         {s.bukti_ref ? (
                           <Text style={styles.muted}>Bukti Telegram: {s.bukti_ref}</Text>
                         ) : (
-                          <Text style={[styles.muted, { color: "#E65100" }]}>
+                          <Text style={[styles.muted, { color: warna.oranyeTua }]}>
                             Belum ada bukti Telegram
                           </Text>
                         )}
                         <TouchableOpacity
-                          onPress={() =>
-                            cetakKuitansiSetoran({
+                          onPress={() => {
+                            const params = {
                               nomor: `KUI-${s.tanggal.replace(/-/g, "")}-T${s.tahap}`,
                               namaInvestor: detailInvestor.nama,
                               siklusNama: siklus.nama,
@@ -1124,10 +1163,23 @@ export default function ModalScreen({
                               jumlah: Number(s.jumlah),
                               caraBayar: s.cara_bayar,
                               recordId: s.id,
-                            })
-                          }
+                            };
+                            mintaTtd({
+                              judul: `Kuitansi Setoran — ${detailInvestor.nama}`,
+                              ringkasan: [
+                                `Investor: ${detailInvestor.nama}`,
+                                `Jumlah: ${formatRupiah(Number(s.jumlah))}`,
+                                `Tahap ${s.tahap} · ${formatTanggalNota(s.tanggal, true)}`,
+                              ],
+                              pihak: [
+                                { peran: "Penyetor", nama: detailInvestor.nama },
+                                { peran: "Pengelola", nama: pengelolaNama || undefined },
+                              ],
+                              jalankan: (ttd) => cetakKuitansiSetoran({ ...params, ttd }),
+                            });
+                          }}
                         >
-                          <Text style={{ color: "#1B5E20", fontWeight: "700", marginTop: 4 }}>
+                          <Text style={{ color: warna.hijauTua, fontWeight: "700", marginTop: 4 }}>
                             Cetak PDF Kuitansi →
                           </Text>
                         </TouchableOpacity>
@@ -1143,10 +1195,10 @@ export default function ModalScreen({
                   </TouchableOpacity>
                   {detailInvestor.token_read_hash && !detailInvestor.token_dicabut_at ? (
                     <TouchableOpacity
-                      style={[styles.secondaryBtn, styles.flexBtn, { borderColor: "#E65100" }]}
+                      style={[styles.secondaryBtn, styles.flexBtn, { borderColor: warna.oranyeTua }]}
                       onPress={() => cabutTautanInvestor(detailInvestor)}
                     >
-                      <Text style={[styles.secondaryBtnText, { color: "#E65100" }]}>
+                      <Text style={[styles.secondaryBtnText, { color: warna.oranyeTua }]}>
                         Cabut Tautan
                       </Text>
                     </TouchableOpacity>
@@ -1154,16 +1206,16 @@ export default function ModalScreen({
                 </View>
 
                 {tautanBaru ? (
-                  <View style={{ marginTop: 10, padding: 10, backgroundColor: "#E8F5E9", borderRadius: 8 }}>
+                  <View style={{ marginTop: 10, padding: 10, backgroundColor: warna.hijauPucat, borderRadius: 8 }}>
                     <Text style={styles.label}>Salin tautan baca-saja untuk investor:</Text>
-                    <Text style={{ fontSize: 13, color: "#1B5E20" }} selectable>
+                    <Text style={{ fontSize: 13, color: warna.hijauTua }} selectable>
                       {tautanBaru}
                     </Text>
                     <TouchableOpacity
-                      style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#1B5E20" }]}
+                      style={[styles.secondaryBtn, { marginTop: 8, borderColor: warna.hijauTua }]}
                       onPress={() => void salinTautan(tautanBaru)}
                     >
-                      <Text style={[styles.secondaryBtnText, { color: "#1B5E20" }]}>Salin tautan investor</Text>
+                      <Text style={[styles.secondaryBtnText, { color: warna.hijauTua }]}>Salin tautan investor</Text>
                     </TouchableOpacity>
                     {(() => {
                       const url = waLink(
@@ -1187,7 +1239,7 @@ export default function ModalScreen({
                 ) : null}
 
                 <TouchableOpacity
-                  style={[styles.secondaryBtn, { marginTop: 10, borderColor: "#1565C0" }]}
+                  style={[styles.secondaryBtn, { marginTop: 10, borderColor: warna.biru }]}
                   disabled={kirimUpdateLoading}
                   onPress={async () => {
                     if (!detailInvestor) return;
@@ -1208,15 +1260,15 @@ export default function ModalScreen({
                     }
                   }}
                 >
-                  <Text style={[styles.secondaryBtnText, { color: "#1565C0" }]}>
+                  <Text style={[styles.secondaryBtnText, { color: warna.biru }]}>
                     {kirimUpdateLoading ? "Mengirim..." : "📩 Kirim Update ke Telegram (DM saya)"}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[
                     styles.secondaryBtn,
-                    { marginTop: 8, borderColor: "#25D366" },
-                    (!detailInvestor.no_hp || kirimUpdateLoading) && { opacity: 0.45 },
+                    { marginTop: 8, borderColor: warna.hijau_25D366 },
+                    (!detailInvestor.no_hp || kirimUpdateLoading) && { backgroundColor: warna.abu_F5F5F5, borderColor: warna.abu_DDDDDD },
                   ]}
                   disabled={!detailInvestor.no_hp || kirimUpdateLoading}
                   onPress={async () => {
@@ -1240,7 +1292,7 @@ export default function ModalScreen({
                     }
                   }}
                 >
-                  <Text style={[styles.secondaryBtnText, { color: "#128C7E" }]}>
+                  <Text style={[styles.secondaryBtnText, { color: (!detailInvestor.no_hp || kirimUpdateLoading) ? warna.nonaktif : warna.teal_128C7E }]}>
                     {kirimUpdateLoading
                       ? "Menyiapkan..."
                       : detailInvestor.no_hp
@@ -1268,11 +1320,11 @@ export default function ModalScreen({
                     style={[
                       styles.secondaryBtn,
                       styles.flexBtn,
-                      { borderColor: "#C62828" },
+                      { borderColor: warna.merah },
                     ]}
                     onPress={() => konfirmasiHapusInvestor(detailInvestor)}
                   >
-                    <Text style={[styles.secondaryBtnText, { color: "#C62828" }]}>Hapus</Text>
+                    <Text style={[styles.secondaryBtnText, { color: warna.merah }]}>Hapus</Text>
                   </TouchableOpacity>
                 </View>
                 <TouchableOpacity
@@ -1359,7 +1411,7 @@ export default function ModalScreen({
               ))}
             </View>
             {siklusError ? (
-              <Text style={{ color: "#C62828", fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
+              <Text style={{ color: warna.merah, fontSize: 14, marginTop: 6 }}>{siklusError}</Text>
             ) : null}
             <View style={styles.rowBtns}>
               <TouchableOpacity
@@ -1378,6 +1430,7 @@ export default function ModalScreen({
           </View>
         </View>
       </Modal>
+      {modalTtd}
     </View>
   );
 }
@@ -1386,65 +1439,65 @@ const styles = StyleSheet.create({
   stack: { gap: 12 },
   center: { padding: 32, alignItems: "center", gap: 8 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  readonlyCard: { backgroundColor: "#EEEEEE" },
+  readonlyCard: { backgroundColor: warna.abuMuda },
   progressTrack: {
     height: 10,
     borderRadius: 5,
-    backgroundColor: "#E0E0E0",
+    backgroundColor: warna.garis,
     marginTop: 10,
     overflow: "hidden",
   },
   progressFill: { height: "100%", borderRadius: 5 },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
-  errorText: { fontSize: 14, color: "#C62828", marginBottom: 12 },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua, marginTop: 4 },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4, marginTop: 6 },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
+  errorText: { fontSize: 14, color: warna.merah, marginBottom: 12 },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 8 },
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   secondaryBtn: {
     minHeight: 48,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#2E7D32",
+    borderColor: warna.hijau,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  secondaryBtnText: { color: warna.hijau, fontSize: 16, fontWeight: "700" },
   cancelBtn: {
     minHeight: 48,
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  cancelBtnText: { color: warna.teksLembut, fontSize: 16, fontWeight: "600" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 20,
     gap: 4,
@@ -1452,11 +1505,11 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
   chip: {
@@ -1464,10 +1517,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
-  chipText: { fontSize: 14, color: "#424242" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  chipActive: { backgroundColor: warna.hijau, borderColor: warna.hijau },
+  chipText: { fontSize: 14, color: warna.teksLembut },
+  chipTextActive: { color: warna.putih, fontWeight: "700" },
 });

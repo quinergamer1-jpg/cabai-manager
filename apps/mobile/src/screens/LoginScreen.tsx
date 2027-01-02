@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -97,7 +98,7 @@ export default function LoginScreen() {
           disabled={loading}
         >
           {loading ? (
-            <ActivityIndicator color="#FFFFFF" />
+            <ActivityIndicator color={warna.putih} />
           ) : (
             <Text style={styles.btnText}>Masuk</Text>
           )}
@@ -114,16 +115,16 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#F5F7F5",
+    backgroundColor: warna.latar,
     justifyContent: "center",
     padding: 20,
   },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 24,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
     width: "100%",
     maxWidth: 440,
     alignSelf: "center",
@@ -131,12 +132,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: "700",
-    color: "#1B5E20",
+    color: warna.hijauTua,
     textAlign: "center",
   },
   subtitle: {
     fontSize: 16,
-    color: "#616161",
+    color: warna.teksPudar,
     textAlign: "center",
     marginTop: 4,
     marginBottom: 20,
@@ -144,27 +145,27 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 16,
     fontWeight: "600",
-    color: "#212121",
+    color: warna.teks,
     marginBottom: 6,
     marginTop: 12,
   },
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 14,
     fontSize: 16,
-    color: "#212121",
-    backgroundColor: "#FAFAFA",
+    color: warna.teks,
+    backgroundColor: warna.abu_FAFAFA,
   },
   passwordRow: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
     overflow: "hidden",
   },
   passwordInput: {
@@ -173,7 +174,7 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 14,
     fontSize: 16,
-    color: "#212121",
+    color: warna.teks,
   },
   toggleBtn: {
     minHeight: 48,
@@ -184,26 +185,26 @@ const styles = StyleSheet.create({
   toggleText: {
     fontSize: 14,
     fontWeight: "600",
-    color: "#1B5E20",
+    color: warna.hijauTua,
   },
   error: {
-    color: "#C62828",
+    color: warna.merah,
     fontSize: 14,
     marginTop: 12,
   },
   btn: {
     minHeight: 52,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 20,
   },
-  btnDisabled: { opacity: 0.7 },
-  btnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  btnDisabled: { backgroundColor: warna.nonaktif },
+  btnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   note: {
     fontSize: 13,
-    color: "#757575",
+    color: warna.teksPudar2,
     textAlign: "center",
     marginTop: 16,
   },

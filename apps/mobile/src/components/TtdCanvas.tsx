@@ -1,5 +1,6 @@
 import React, { useRef } from "react";
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { warna } from "../lib/tema";
 
 interface TtdCanvasProps {
   onChangeSignature: (dataUrl: string | null) => void;
@@ -36,7 +37,7 @@ export function TtdCanvas({ onChangeSignature }: TtdCanvasProps) {
     const { x, y } = getPos(e);
     ctx.lineWidth = 2.5;
     ctx.lineCap = "round";
-    ctx.strokeStyle = "#1B4332";
+    ctx.strokeStyle = warna.hijauGelap;
     ctx.beginPath();
     ctx.moveTo(x, y);
   }
@@ -86,9 +87,9 @@ export function TtdCanvas({ onChangeSignature }: TtdCanvasProps) {
         style={{
           width: "100%",
           height: 110,
-          border: "1px dashed #9CA3AF",
+          border: `1px dashed ${warna.abu_9CA3AF}`,
           borderRadius: 8,
-          backgroundColor: "#F9FAFB",
+          backgroundColor: warna.abu_F9FAFB,
           touchAction: "none",
         }}
       />
@@ -99,7 +100,7 @@ export function TtdCanvas({ onChangeSignature }: TtdCanvasProps) {
 const styles = StyleSheet.create({
   wrap: { marginTop: 8 },
   header: { flexDirection: "row", justifyContent: "space-between", marginBottom: 4 },
-  label: { fontSize: 12, fontWeight: "600", color: "#374151" },
-  clearText: { fontSize: 12, fontWeight: "700", color: "#C62828" },
-  muted: { fontSize: 12, color: "#6B7280", marginTop: 6 },
+  label: { fontSize: 12, fontWeight: "600", color: warna.abu_374151 },
+  clearText: { fontSize: 12, fontWeight: "700", color: warna.merah },
+  muted: { fontSize: 12, color: warna.abu_6B7280, marginTop: 6 },
 });

@@ -1,15 +1,21 @@
 import { Platform } from "react-native";
 import * as Print from "expo-print";
 import { formatPersenBps, formatRupiah } from "./format";
+import { formatTanggalNota, tanggalHariIniWib } from "./tanggalNota";
 import { supabase } from "./supabase";
 import { getPenggunaId } from "./utils";
 import type { BarisCetakPembelian } from './laporanPembelian';
 import type { ringkasLaporanPembelian } from '@cabai/core';
+import { warna } from "./tema";
 
 function escapeHtml(teks: string): string {
   return teks.replace(/[&<>"']/g, (karakter) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[karakter] ?? karakter);
+}
+
+function tanggalCetak(tanggal: string): string {
+  return formatTanggalNota(String(tanggal ?? ""), true);
 }
 
 async function catatGenerateDokumen(recordId: string | undefined, jenis: string): Promise<void> {
@@ -35,19 +41,47 @@ function bungkusHtml(judul: string, bodyHtml: string): string {
   <meta charset="utf-8" />
   <title>${judul}</title>
   <style>
-    body { font-family: Arial, sans-serif; padding: 32px; color: #111; line-height: 1.5; }
+    body { font-family: Arial, sans-serif; padding: 32px; color: ${warna.abu_111111}; line-height: 1.5; }
     h1 { font-size: 18px; margin-bottom: 4px; text-align: center; }
-    h2 { font-size: 14px; font-weight: normal; margin-top: 0; text-align: center; color: #444; }
+    h2 { font-size: 14px; font-weight: normal; margin-top: 0; text-align: center; color: ${warna.abu_444444}; }
     table { width: 100%; border-collapse: collapse; margin-top: 16px; }
-    th, td { border: 1px solid #333; padding: 8px; font-size: 13px; text-align: left; }
-    th { background: #f0f0f0; }
+    th, td { border: 1px solid ${warna.abu_333333}; padding: 8px; font-size: 13px; text-align: left; }
+    th { background: ${warna.abu_F0F0F0}; }
     .ttd { display: flex; justify-content: space-between; margin-top: 48px; }
     .ttd-box { width: 42%; text-align: center; }
-    .ttd-space { height: 64px; }
+    .ttd-space { height: 64px; display: flex; align-items: center; justify-content: center; }
+    .ttd-img { max-height: 64px; max-width: 180px; }
   </style>
 </head>
 <body>${bodyHtml}</body>
 </html>`;
+}
+
+/**
+ * SATU-SATUNYA mekanisme blok tanda tangan untuk semua dokumen cetak.
+ * Setiap pihak: peran (label), nama opsional (kosong = titik-titik),
+ * gambar opsional (data URL PNG goresan TTD), tanggal opsional.
+ */
+export interface PihakTtd {
+  peran: string;
+  nama?: string | null;
+  gambar?: string | null;
+  tanggal?: string | null;
+}
+
+export function blokTtdHtml(pihak: PihakTtd[]): string {
+  const boxes = pihak
+    .map((p) => {
+      const nama = (p.nama ?? "").trim();
+      const tanggal = (p.tanggal ?? "").trim();
+      const gambar = (p.gambar ?? "").trim();
+      const ruangTtd = gambar
+        ? `<img class="ttd-img" src="${gambar}" alt="Tanda tangan" />`
+        : "";
+      return `<div class="ttd-box">${escapeHtml(p.peran)},<div class="ttd-space">${ruangTtd}</div>(${nama ? ` ${escapeHtml(nama)} ` : " ............................ "})${tanggal ? `<br/><small>${escapeHtml(tanggal)}</small>` : ""}</div>`;
+    })
+    .join("");
+  return `<div class="ttd">${boxes}</div>`;
 }
 
 function bukaPrintHtml(judul: string, bodyHtml: string, jendela?: Window | null): void {
@@ -73,21 +107,19 @@ export function cetakKuitansiSetoran(params: {
   jumlah: number;
   caraBayar: string;
   recordId?: string;
+  ttd?: PihakTtd[];
 }): void {
   const html = `
     <h1>KUITANSI SETORAN MODAL</h1>
     <h2>${params.siklusNama} · No: ${params.nomor}</h2>
     <table>
       <tr><th>Sudah terima dari</th><td>${params.namaInvestor}</td></tr>
-      <tr><th>Tanggal</th><td>${params.tanggal}</td></tr>
+      <tr><th>Tanggal</th><td>${tanggalCetak(params.tanggal)}</td></tr>
       <tr><th>Tahap</th><td>Tahap ${params.tahap}</td></tr>
       <tr><th>Cara bayar</th><td>${params.caraBayar === "transfer" ? "Transfer Bank" : "Tunai"}</td></tr>
       <tr><th>Jumlah</th><td><strong>${formatRupiah(params.jumlah)}</strong></td></tr>
     </table>
-    <div class="ttd">
-      <div class="ttd-box">Penyetor,<div class="ttd-space"></div>( ${params.namaInvestor} )</div>
-      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    </div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Penyetor", nama: params.namaInvestor }, { peran: "Pengelola" }])}
   `;
   void catatGenerateDokumen(params.recordId, "kuitansi_setoran");
   bukaPrintHtml(`Kuitansi - ${params.namaInvestor}`, html);
@@ -100,6 +132,7 @@ export function cetakBeritaAcaraPorsi(params: {
   modalProyek: number;
   daftar: { nama: string; setoran: number; asetKontribusi: number; porsiBps: number }[];
   recordId?: string;
+  ttd?: PihakTtd[];
 }): void {
   const rows = params.daftar
     .map(
@@ -116,7 +149,7 @@ export function cetakBeritaAcaraPorsi(params: {
 
   const html = `
     <h1>BERITA ACARA PENETAPAN MODAL DAN PORSI</h1>
-    <h2>${params.siklusNama} · Tanggal: ${params.tanggal}</h2>
+    <h2>${params.siklusNama} · Tanggal: ${tanggalCetak(params.tanggal)}</h2>
     <p>Total Modal Proyek (Aset ${formatRupiah(params.asetNilai)} + Setoran): <strong>${formatRupiah(params.modalProyek)}</strong></p>
     <table>
       <thead>
@@ -124,10 +157,7 @@ export function cetakBeritaAcaraPorsi(params: {
       </thead>
       <tbody>${rows}</tbody>
     </table>
-    <div class="ttd">
-      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-      <div class="ttd-box">Saksi / Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
-    </div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi / Perwakilan Investor" }])}
   `;
   void catatGenerateDokumen(params.recordId, "berita_acara_porsi");
   bukaPrintHtml(`Berita Acara - ${params.siklusNama}`, html);
@@ -152,12 +182,13 @@ export function cetakNotaSlip(params: {
   ttdPada?: string | null;
   ttdGambar?: string | null;
   recordId?: string;
+  ttd?: PihakTtd[];
 }): void {
   const rows = params.rincian
     .map(
       (r, i) => `<tr>
         <td>${i + 1}</td>
-        <td>${r.tanggal}</td>
+        <td>${tanggalCetak(r.tanggal)}</td>
         <td>${r.kegiatan ?? "-"}</td>
         <td style="text-align:center">${r.jumlah_hari}</td>
         <td style="text-align:right">${formatRupiah(r.dibayar ?? r.upah)}${r.dibayar != null && r.dibayar < r.upah ? `<br/><small>(sisa ${formatRupiah(r.sisa_setelah ?? r.upah - r.dibayar)})</small>` : ""}</td>
@@ -165,13 +196,9 @@ export function cetakNotaSlip(params: {
     )
     .join("");
 
-  const ttdGambarHtml = params.ttdGambar
-    ? `<img src="${params.ttdGambar}" style="max-height:64px;max-width:180px" />`
-    : `<div class="ttd-space"></div>`;
-
   const html = `
     <h1>NOTA PEMBAYARAN UPAH</h1>
-    <h2>Diterima dari: Pengelola · Tanggal: ${params.tanggalBayar} · Metode: ${params.metodeBayar === "transfer" ? "Transfer" : "Tunai"}</h2>
+    <h2>Diterima dari: Pengelola · Tanggal: ${tanggalCetak(params.tanggalBayar)} · Metode: ${params.metodeBayar === "transfer" ? "Transfer" : "Tunai"}</h2>
     <table>
       <thead>
         <tr><th>No</th><th>Tanggal</th><th>Kegiatan</th><th>Hari</th><th>Upah</th></tr>
@@ -182,10 +209,10 @@ export function cetakNotaSlip(params: {
       </tfoot>
     </table>
     <p style="margin-top:16px">Telah diterima upah di atas sejumlah <strong>${formatRupiah(params.totalUpah)}</strong> untuk pekerjaan sebagai berikut, dan menyatakan tidak ada tagihan upah lain atas rincian di atas.</p>
-    <div class="ttd">
-      <div class="ttd-box">Pekerja,<div style="min-height:64px">${ttdGambarHtml}</div><strong>${params.ttdNama ?? params.namaPekerja}</strong>${params.ttdPada ? `<br/><small>${params.ttdPada}</small>` : ""}</div>
-      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    </div>
+    ${blokTtdHtml(params.ttd ?? [
+      { peran: "Pekerja", nama: params.ttdNama ?? params.namaPekerja, gambar: params.ttdGambar, tanggal: params.ttdPada },
+      { peran: "Pengelola" },
+    ])}
   `;
   void catatGenerateDokumen(params.recordId, "nota_slip_upah");
   bukaPrintHtml(`Nota Upah - ${params.namaPekerja}`, html);
@@ -207,6 +234,7 @@ export function cetakNotaPenjualan(params: {
   petakNama: string;
   rincian: RincianNotaPenjualan[];
   recordId?: string;
+  ttd?: PihakTtd[];
 }): void {
   const totalKg = params.rincian.reduce((sum, r) => sum + r.kg, 0);
   const totalNilai = params.rincian.reduce((sum, r) => sum + r.subtotal, 0);
@@ -219,7 +247,7 @@ export function cetakNotaPenjualan(params: {
 
   const html = `
     <h1>NOTA PENJUALAN PANEN</h1>
-    <h2>${params.siklusNama} · Petikan ke-${params.nomorPetikan} · ${params.tanggal}</h2>
+    <h2>${params.siklusNama} · Petikan ke-${params.nomorPetikan} · ${tanggalCetak(params.tanggal)}</h2>
     <table>
       <tr><th>${params.jenisPenerima}</th><td>${params.namaPenerima || "-"}</td></tr>
       <tr><th>Petak / Lahan</th><td>${params.petakNama}</td></tr>
@@ -231,10 +259,7 @@ export function cetakNotaPenjualan(params: {
         <tr><th colspan="2" style="text-align:right">TOTAL</th><th style="text-align:right">${totalKg} kg</th><th></th><th style="text-align:right">${formatRupiah(totalNilai)}</th></tr>
       </tfoot>
     </table>
-    <div class="ttd">
-      <div class="ttd-box">${params.jenisPenerima},<div class="ttd-space"></div>( ${params.namaPenerima || "........................"} )</div>
-      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    </div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: params.jenisPenerima, nama: params.namaPenerima }, { peran: "Pengelola" }])}
   `;
   void catatGenerateDokumen(params.recordId, "nota_penjualan");
   bukaPrintHtml(`Nota Penjualan - Petikan ke-${params.nomorPetikan}`, html);
@@ -268,29 +293,30 @@ export function cetakLaporanTutupSiklus(params: {
   rincianAsetKontribusi: Array<{ tanggal: string; pemilik: string; uraian: string; jumlah: number }>;
   rincianUpah: Array<{ nama: string; upah: number; terbayar: number; sisa: number }>;
   recordId?: string;
+  ttd?: PihakTtd[];
 }) {
   const rowBeli = params.rincianBeli
     .map(
       (b) =>
-        `<tr><td>${b.tanggal}</td><td>${b.supplier ?? "Umum"}</td><td style="text-align:right">${formatRupiah(b.total)}</td></tr>`,
+        `<tr><td>${tanggalCetak(b.tanggal)}</td><td>${b.supplier ?? "Umum"}</td><td style="text-align:right">${formatRupiah(b.total)}</td></tr>`,
     )
     .join("");
   const rowKeluar = params.rincianKeluar
     .map(
       (k) =>
-        `<tr><td>${k.tanggal}</td><td>${k.kategori} - ${k.barang_jasa}</td><td style="text-align:right">${formatRupiah(k.total)}</td></tr>`,
+        `<tr><td>${tanggalCetak(k.tanggal)}</td><td>${k.kategori} - ${k.barang_jasa}</td><td style="text-align:right">${formatRupiah(k.total)}</td></tr>`,
     )
     .join("");
   const rowPetik = params.rincianPetik
     .map(
       (p) =>
-        `<tr><td>${p.tanggal}</td><td>${p.kg} kg</td><td style="text-align:right">${formatRupiah(p.omzet)}</td></tr>`,
+        `<tr><td>${tanggalCetak(p.tanggal)}</td><td>${p.kg} kg</td><td style="text-align:right">${formatRupiah(p.omzet)}</td></tr>`,
     )
     .join("");
 
   const html = `
     <h1>LAPORAN PENUTUPAN SIKLUS</h1>
-    <div class="meta">Siklus: <b>${params.siklusNama}</b> · Tanggal Tutup: <b>${params.tanggalTutup}</b></div>
+    <div class="meta">Siklus: <b>${params.siklusNama}</b> · Tanggal Tutup: <b>${tanggalCetak(params.tanggalTutup)}</b></div>
     <div class="box">
       <div>Total Modal Disetor: <b>${formatRupiah(params.totalModal)}</b></div>
       <div>Total Pembelian (Pupuk/Obat/dll): <b>${formatRupiah(params.totalBeli)}</b></div>
@@ -301,9 +327,9 @@ export function cetakLaporanTutupSiklus(params: {
       <div>Kelompok pemilik modal (40%): <b>${formatRupiah(params.hakInvestor)}</b> · Hak Pengelola (60%): <b>${formatRupiah(params.hakPengelola)}</b></div>
     </div>
     <h3>Setoran Modal Investor</h3>
-    <table><thead><tr><th>Tanggal</th><th>Investor</th><th>Jumlah</th></tr></thead><tbody>${params.rincianSetoran.map((s) => `<tr><td>${s.tanggal}</td><td>${s.investor}</td><td style="text-align:right">${formatRupiah(s.jumlah)}</td></tr>`).join("") || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
+    <table><thead><tr><th>Tanggal</th><th>Investor</th><th>Jumlah</th></tr></thead><tbody>${params.rincianSetoran.map((s) => `<tr><td>${tanggalCetak(s.tanggal)}</td><td>${s.investor}</td><td style="text-align:right">${formatRupiah(s.jumlah)}</td></tr>`).join("") || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
     <h3>Kontribusi Aset Non-Tunai</h3>
-    <table><thead><tr><th>Tanggal</th><th>Pemilik porsi</th><th>Uraian</th><th>Nilai diakui</th></tr></thead><tbody>${params.rincianAsetKontribusi.map((a) => `<tr><td>${a.tanggal}</td><td>${a.pemilik}</td><td>${a.uraian}</td><td style="text-align:right">${formatRupiah(a.jumlah)}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada aset non-tunai</td></tr>"}</tbody></table>
+    <table><thead><tr><th>Tanggal</th><th>Pemilik porsi</th><th>Uraian</th><th>Nilai diakui</th></tr></thead><tbody>${params.rincianAsetKontribusi.map((a) => `<tr><td>${tanggalCetak(a.tanggal)}</td><td>${a.pemilik}</td><td>${a.uraian}</td><td style="text-align:right">${formatRupiah(a.jumlah)}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada aset non-tunai</td></tr>"}</tbody></table>
     <h3>Rekap Upah Pekerja</h3>
     <table><thead><tr><th>Pekerja</th><th>Total Upah</th><th>Terbayar</th><th>Sisa</th></tr></thead><tbody>${params.rincianUpah.map((u) => `<tr><td>${u.nama}</td><td style="text-align:right">${formatRupiah(u.upah)}</td><td style="text-align:right">${formatRupiah(u.terbayar)}</td><td style="text-align:right">${formatRupiah(u.sisa)}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada data</td></tr>"}</tbody></table>
     <h3>Lampiran Pembelian</h3>
@@ -312,10 +338,7 @@ export function cetakLaporanTutupSiklus(params: {
     <table><thead><tr><th>Tanggal</th><th>Keterangan</th><th>Total</th></tr></thead><tbody>${rowKeluar || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
     <h3>Lampiran Panen / Petikan</h3>
     <table><thead><tr><th>Tanggal</th><th>Berat</th><th>Omzet</th></tr></thead><tbody>${rowPetik || "<tr><td colspan='3'>Tidak ada data</td></tr>"}</tbody></table>
-    <div class="ttd">
-      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-      <div class="ttd-box">Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
-    </div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Perwakilan Investor" }])}
   `;
   void catatGenerateDokumen(params.recordId, "laporan_tutup_siklus");
   bukaPrintHtml(`Laporan Tutup Siklus - ${params.siklusNama}`, html);
@@ -332,6 +355,7 @@ export function cetakMutasiArusKas(params: {
     jumlah: number;
     saldoSesudah?: number;
   }>;
+  ttd?: PihakTtd[];
 }) {
   const totalMasuk = params.mutasi
     .filter((m) => m.jenis === "masuk")
@@ -344,11 +368,11 @@ export function cetakMutasiArusKas(params: {
     .map(
       (m) =>
         `<tr>
-          <td>${m.tanggal}</td>
+          <td>${tanggalCetak(m.tanggal)}</td>
           <td>${m.jenis === "masuk" ? "Masuk" : "Keluar"}</td>
           <td>${m.kategori}</td>
           <td>${m.keterangan}</td>
-          <td style="text-align:right;color:${m.jenis === "masuk" ? "#1B5E20" : "#C62828"}">${
+          <td style="text-align:right;color:${m.jenis === "masuk" ? warna.hijauTua : warna.merah}">${
             m.jenis === "masuk" ? "+" : "-"
           }${formatRupiah(m.jumlah)}</td>
           <td style="text-align:right">${
@@ -361,9 +385,9 @@ export function cetakMutasiArusKas(params: {
   const html = `
     <h1>${params.judul}</h1>
     <h2>${params.namaAkun ? `Akun: ${params.namaAkun} · ` : ""}Dicetak: ${new Date().toISOString().slice(0, 10)}</h2>
-    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
-      <div>Total Masuk: <strong style="color:#1B5E20">${formatRupiah(totalMasuk)}</strong></div>
-      <div>Total Keluar: <strong style="color:#C62828">${formatRupiah(totalKeluar)}</strong></div>
+    <div style="margin:12px 0;padding:10px;border:1px solid ${warna.abu_DDDDDD};border-radius:6px">
+      <div>Total Masuk: <strong style="color:${warna.hijauTua}">${formatRupiah(totalMasuk)}</strong></div>
+      <div>Total Keluar: <strong style="color:${warna.merah}">${formatRupiah(totalKeluar)}</strong></div>
       <div>Selisih Bersih: <strong>${formatRupiah(totalMasuk - totalKeluar)}</strong></div>
     </div>
     <table>
@@ -372,10 +396,7 @@ export function cetakMutasiArusKas(params: {
       </thead>
       <tbody>${rows || "<tr><td colspan='6'>Belum ada mutasi.</td></tr>"}</tbody>
     </table>
-    <div class="ttd">
-      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-      <div class="ttd-box">Saksi / Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
-    </div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi / Perwakilan Investor" }])}
   `;
   bukaPrintHtml(params.judul, html);
 }
@@ -398,6 +419,7 @@ export function cetakRekapPeriode(params: {
   };
   bagian: { pihak: string; pembayaran: number; bagian_laba?: number | null }[];
   detail: { tanggal: string; jenis: string; keterangan: string; jumlah: number }[];
+  ttd?: PihakTtd[];
 }) {
   const p = params.periode;
   const kewajiban = Math.max(0, p.omzet - p.biaya - p.kas_tersedia);
@@ -433,10 +455,10 @@ export function cetakRekapPeriode(params: {
     .map(
       (d) =>
         `<tr>
-          <td>${d.tanggal}</td>
+          <td>${tanggalCetak(d.tanggal)}</td>
           <td>${d.jenis}</td>
           <td>${d.keterangan}</td>
-          <td style="text-align:right;color:${d.jumlah >= 0 ? "#1B5E20" : "#C62828"}">${
+          <td style="text-align:right;color:${d.jumlah >= 0 ? warna.hijauTua : warna.merah}">${
             d.jumlah >= 0 ? "+" : ""
           }${formatRupiah(d.jumlah)}</td>
         </tr>`,
@@ -444,14 +466,14 @@ export function cetakRekapPeriode(params: {
     .join("");
 
   const tundaHtml = p.alasan_tunda
-    ? `<p style="color:#C62828"><strong>Periode DITUNDA</strong> — Alasan: ${p.alasan_tunda}${
+    ? `<p style="color:${warna.merah}"><strong>Periode DITUNDA</strong> — Alasan: ${p.alasan_tunda}${
         p.bukti_tunda_ref ? ` · Bukti: ${p.bukti_tunda_ref}` : ""
       }</p>`
     : "";
 
   const html = `
     <h1>REKAP PERIODE #${p.nomor} — BAGI HASIL PETANI CABAI</h1>
-    <h2>Siklus: ${params.siklusNama} · Tanggal: ${p.tanggal} · Status: ${p.status === "dikunci" ? "Dikunci" : "Draft"} · Dicetak: ${new Date().toISOString().slice(0, 10)}</h2>
+    <h2>Siklus: ${params.siklusNama} · Tanggal: ${tanggalCetak(p.tanggal)} · Status: ${p.status === "dikunci" ? "Dikunci" : "Draft"} · Dicetak: ${tanggalCetak(tanggalHariIniWib())}</h2>
     ${tundaHtml}
     <h3 style="text-align:left;font-size:14px">Rincian perhitungan</h3>
     <table>
@@ -468,10 +490,7 @@ export function cetakRekapPeriode(params: {
       <thead><tr><th>Tanggal</th><th>Jenis</th><th>Keterangan</th><th>Jumlah</th></tr></thead>
       <tbody>${detailRows || "<tr><td colspan='4'>Tidak ada data bertanda (periode lama sebelum penanda rekap).</td></tr>"}</tbody>
     </table>
-    <div class="ttd">
-      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-      <div class="ttd-box">Saksi / Perwakilan Investor,<div class="ttd-space"></div>( ............................ )</div>
-    </div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi / Perwakilan Investor" }])}
   `;
   bukaPrintHtml(`Rekap Periode #${p.nomor}`, html);
 }
@@ -489,6 +508,7 @@ export function cetakLaporanPekerja(params: {
     terbayar: number;
     status_bayar: string;
   }[];
+  ttd?: PihakTtd[];
 }) {
   const totalUpah = params.baris.reduce((a, b) => a + b.upah, 0);
   const totalTerbayar = params.baris.reduce((a, b) => a + b.terbayar, 0);
@@ -502,7 +522,7 @@ export function cetakLaporanPekerja(params: {
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td>
+          <td>${tanggalCetak(b.tanggal)}</td>
           <td>${b.kegiatan || "-"}</td>
           <td style="text-align:right">${b.jumlah_hari}</td>
           <td style="text-align:right">${formatRupiah(b.upah)}</td>
@@ -521,22 +541,20 @@ export function cetakLaporanPekerja(params: {
       </thead>
       <tbody>${rows || "<tr><td colspan='6'>Tidak ada catatan pada periode ini.</td></tr>"}</tbody>
     </table>
-    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+    <div style="margin:12px 0;padding:10px;border:1px solid ${warna.abu_DDDDDD};border-radius:6px">
       <div>Total hari kerja: <strong>${totalHari}</strong></div>
       <div>Total upah: <strong>${formatRupiah(totalUpah)}</strong></div>
-      <div>Sudah dibayar: <strong style="color:#1B5E20">${formatRupiah(totalTerbayar)}</strong></div>
-      <div>Sisa upah: <strong style="color:#C62828">${formatRupiah(totalSisa)}</strong></div>
+      <div>Sudah dibayar: <strong style="color:${warna.hijauTua}">${formatRupiah(totalTerbayar)}</strong></div>
+      <div>Sisa upah: <strong style="color:${warna.merah}">${formatRupiah(totalSisa)}</strong></div>
     </div>
-    <div class="ttd">
-      <div class="ttd-box">Pekerja,<div class="ttd-space"></div>( ............................ )</div>
-      <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    </div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pekerja" }, { peran: "Pengelola" }])}
   `;
   bukaPrintHtml(`Laporan Pekerja — ${params.namaPekerja}`, html);
 }
 
 function kepalaLaporan(judul: string, sub: string): string {
-  return `<h1>${judul}</h1><h2>${sub} · Dicetak: ${new Date().toISOString().slice(0, 10)}</h2>`;
+  const denganTanggalLengkap = sub.replace(/\d{4}-\d{2}-\d{2}/g, (tanggal) => formatTanggalNota(tanggal, true));
+  return `<h1>${judul}</h1><h2>${denganTanggalLengkap} · Dicetak: ${formatTanggalNota(tanggalHariIniWib(), true)}</h2>`;
 }
 
 const LABEL_JENIS_APP: Record<string, string> = {
@@ -574,12 +592,13 @@ export function cetakLaporanAktivitas(params: {
     catatan?: string | null;
     operator?: string;
   }[];
+  ttd?: PihakTtd[];
 }) {
   const rows = params.baris
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}${b.waktu ? ` ${b.waktu}` : ""}</td><td>${b.hst != null ? `HST ${b.hst}` : "-"}</td><td>${b.petak}</td>
+          <td>${tanggalCetak(b.tanggal)}${b.waktu ? ` ${b.waktu}` : ""}</td><td>${b.hst != null ? `HST ${b.hst}` : "-"}</td><td>${b.petak}</td>
           <td>${LABEL_JENIS_APP[b.jenis] ?? b.jenis}</td>
           <td>${b.produk}</td>
           <td style="text-align:right">${b.jumlah} ${b.satuan}${b.dosis ? ` (dosis ${b.dosis})` : ""}${b.volumeAir != null ? ` · ${b.volumeAir}L air` : ""}</td>
@@ -594,8 +613,7 @@ export function cetakLaporanAktivitas(params: {
       <thead><tr><th>Tanggal</th><th>HST</th><th>Petak</th><th>Jenis</th><th>Produk</th><th>Jumlah Habis</th><th>Cuaca/Suhu</th><th>Operator</th><th>Catatan</th></tr></thead>
       <tbody>${rows || "<tr><td colspan='9'>Tidak ada aktivitas pada periode ini.</td></tr>"}</tbody>
     </table>
-    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Petugas Lapangan" }, { peran: "Pengelola" }])}
   `;
   bukaPrintHtml("Laporan Aktivitas", html);
 }
@@ -616,12 +634,13 @@ export function cetakLaporanPanen(params: {
     omzet: number;
     pembeli: string;
   }[];
+  ttd?: PihakTtd[];
 }) {
   const rows = params.baris
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.hst != null ? `HST ${b.hst}` : "-"}</td><td>${b.petak}</td><td style="text-align:right">${b.kg}</td>
+          <td>${tanggalCetak(b.tanggal)}</td><td>${b.hst != null ? `HST ${b.hst}` : "-"}</td><td>${b.petak}</td><td style="text-align:right">${b.kg}</td>
           <td>${b.grade || "-"}</td><td style="text-align:right">${formatRupiah(b.harga_per_kg)}</td>
           <td style="text-align:right">${formatRupiah(b.omzet)}</td><td>${b.pembeli || "-"}</td>
         </tr>`,
@@ -654,12 +673,11 @@ export function cetakLaporanPanen(params: {
       <thead><tr><th>Grade</th><th>Total Kg</th><th>Total Omzet</th></tr></thead>
       <tbody>${gradeRows || "<tr><td colspan='3'>-</td></tr>"}</tbody>
     </table>
-    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+    <div style="margin:12px 0;padding:10px;border:1px solid ${warna.abu_DDDDDD};border-radius:6px">
       <div>Total panen: <strong>${totalKg} kg</strong>${params.targetKg ? ` (target ${params.targetKg} kg · ${Math.round((totalKg / params.targetKg) * 100)}%)` : ""}</div>
       <div>Total omzet: <strong>${formatRupiah(totalOmzet)}</strong>${params.targetOmzet ? ` (target ${formatRupiah(params.targetOmzet)} · ${Math.round((totalOmzet / params.targetOmzet) * 100)}%)` : ""}</div>
     </div>
-    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Petugas Lapangan" }, { peran: "Pengelola" }])}
   `;
   bukaPrintHtml("Laporan Panen", html);
 }
@@ -681,12 +699,13 @@ export function cetakLaporanStokPembelian(params: {
     produk: string; satuan: string; masuk: number; keluar: number; sisa: number;
     toko?: string; sumberDana?: string; nilaiSisa?: number; nilaiSisaPasti?: boolean;
   }[];
+  ttd?: PihakTtd[];
 }) {
   const rowsBeli = params.pembelian
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.supplier || "-"}</td><td>${b.produk}</td>
+          <td>${tanggalCetak(b.tanggal)}</td><td>${b.supplier || "-"}</td><td>${b.produk}</td>
           <td style="text-align:right">${b.jumlah} ${b.satuan}</td>
           <td style="text-align:right">${formatRupiah(b.total)}</td><td>${b.sumber_dana}</td>
         </tr>`,
@@ -715,8 +734,7 @@ export function cetakLaporanStokPembelian(params: {
       <thead><tr><th>Produk</th><th>Toko riwayat beli</th><th>Sumber dana</th><th>Masuk</th><th>Terpakai</th><th>Sisa</th><th>Estimasi nilai sisa</th></tr></thead>
       <tbody>${rowsStok || "<tr><td colspan='7'>Belum ada produk.</td></tr>"}</tbody>
     </table>
-    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Petugas Lapangan" }, { peran: "Pengelola" }])}
   `;
   bukaPrintHtml("Laporan Pembelian & Stok", html);
 }
@@ -724,6 +742,7 @@ export function cetakLaporanStokPembelian(params: {
 export function cetakLaporanPembelianRinci(params: {
   siklus: string; dari: string; sampai: string; filter: string;
   rows: BarisCetakPembelian[]; ringkasan: ReturnType<typeof ringkasLaporanPembelian>; jendela?: Window | null;
+  ttd?: PihakTtd[];
 }) {
   const e = (s: unknown) => String(s ?? '-').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const rp = (n: number) => e(formatRupiah(n));
@@ -740,12 +759,12 @@ export function cetakLaporanPembelianRinci(params: {
     ${tabel('Rekap per produk', ['Produk','Merek','Barang','Ongkir','Total tanpa admin'], r.perProduk.map((x) => tr([x.nama, x.merek || 'Belum diisi', formatRupiah(x.totalBarang), formatRupiah(x.ongkir), formatRupiah(x.total)])))}
     ${tabel('Perbandingan harga kemasan per toko', ['Produk','Merek','Toko','Kemasan','Jumlah','Terakhir','Termurah','Rata-rata'], r.perKemasan.map((x) => tr([x.produk, x.merek || '-', x.toko, `${x.jenis} ${x.isi} ${x.satuan}`, x.jumlah, formatRupiah(x.terakhir), formatRupiah(x.termurah), formatRupiah(x.rataRata)])))}
     ${tabel('Rincian pembelian', ['Tanggal / nota','Toko','Produk / merek','Kemasan','Harga kemasan','Biaya dasar','Stok masuk','Barang','Ongkir','Sumber / pembayaran','Bukti'], params.rows.map((x) => tr([
-      `${x.tanggal} / ${x.nomor ?? '-'}`, x.toko, `${x.produk} / ${x.merek || '-'}`,
+      `${tanggalCetak(x.tanggal)} / ${x.nomor ?? '-'}`, x.toko, `${x.produk} / ${x.merek || '-'}`,
       x.kemasan == null ? '-' : `${x.kemasan} ${x.jenisKemasan ?? 'kemasan'} × ${x.isi ?? '?'} ${x.satuanIsi ?? ''}`,
       x.hargaKemasan == null ? '-' : formatRupiah(x.hargaKemasan), x.hargaDasar == null ? '-' : `${formatRupiah(x.hargaDasar)}/${x.satuan}`, `${x.jumlah} ${x.satuan}`,
       formatRupiah(x.subtotal), formatRupiah(x.ongkir), `${x.sumber} · ${x.pembayaran}`, x.bukti || '-',
     ])))}
-    <div class="ttd"><div class="ttd-box">Petugas,<div class="ttd-space"></div>( ............................ )</div><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>`;
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Petugas" }, { peran: "Pengelola" }])}`;
   bukaPrintHtml('Laporan Pembelian Produk', html, params.jendela);
 }
 
@@ -760,12 +779,13 @@ export function cetakLaporanModal(params: {
     jumlah: number;
     cara_bayar: string;
   }[];
+  ttd?: PihakTtd[];
 }) {
   const rows = params.baris
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.investor}</td><td style="text-align:center">Tahap ${b.tahap}</td>
+          <td>${tanggalCetak(b.tanggal)}</td><td>${b.investor}</td><td style="text-align:center">Tahap ${b.tahap}</td>
           <td style="text-align:right">${formatRupiah(b.jumlah)}</td><td>${b.cara_bayar}</td>
         </tr>`,
     )
@@ -792,11 +812,10 @@ export function cetakLaporanModal(params: {
       <thead><tr><th>Investor</th><th>Total Setoran</th></tr></thead>
       <tbody>${invRows || "<tr><td colspan='2'>-</td></tr>"}</tbody>
     </table>
-    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+    <div style="margin:12px 0;padding:10px;border:1px solid ${warna.abu_DDDDDD};border-radius:6px">
       <div>Total setoran periode ini: <strong>${formatRupiah(total)}</strong></div>
     </div>
-    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Saksi Investor,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi Investor" }])}
   `;
   bukaPrintHtml("Laporan Penerimaan Modal", html);
 }
@@ -823,12 +842,13 @@ export function cetakLaporanUtangPiutang(params: {
     status: string;
     riwayat?: { tanggal: string; jumlah: number; metode: string; sumber: string; akun: string; keterangan: string }[];
   }[];
+  ttd?: PihakTtd[];
 }) {
   const rowsPiu = params.piutang
     .map((p) => {
       const sisa = Math.max(0, p.jumlah - p.terbayar);
       const terlambat = p.jatuh_tempo && p.jatuh_tempo < new Date().toISOString().slice(0, 10);
-      const rincian = (p.riwayat ?? []).map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.tanggal)}</td><td>${escapeHtml(r.sumber)}</td><td>${escapeHtml(r.metode || "-")}</td><td>${escapeHtml(r.akun || "-")}</td><td style="text-align:right">${formatRupiah(r.jumlah)}</td><td>${escapeHtml(r.keterangan || "-")}</td></tr>`).join("");
+      const rincian = (p.riwayat ?? []).map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(tanggalCetak(r.tanggal))}</td><td>${escapeHtml(r.sumber)}</td><td>${escapeHtml(r.metode || "-")}</td><td>${escapeHtml(r.akun || "-")}</td><td style="text-align:right">${formatRupiah(r.jumlah)}</td><td>${escapeHtml(r.keterangan || "-")}</td></tr>`).join("");
       return `<tr>
         <td>${p.pembeli}</td>
         <td style="text-align:right">${formatRupiah(p.jumlah)}</td>
@@ -842,9 +862,9 @@ export function cetakLaporanUtangPiutang(params: {
   const rowsUt = params.utang
     .map((u) => {
       const sisa = Math.max(0, u.jumlah - u.terbayar);
-      const rincian = (u.riwayat ?? []).map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(r.tanggal)}</td><td>${escapeHtml(r.sumber)}</td><td>${escapeHtml(r.metode || "-")}</td><td>${escapeHtml(r.akun || "-")}</td><td style="text-align:right">${formatRupiah(r.jumlah)}</td><td>${escapeHtml(r.keterangan || "-")}</td></tr>`).join("");
+      const rincian = (u.riwayat ?? []).map((r, i) => `<tr><td>${i + 1}</td><td>${escapeHtml(tanggalCetak(r.tanggal))}</td><td>${escapeHtml(r.sumber)}</td><td>${escapeHtml(r.metode || "-")}</td><td>${escapeHtml(r.akun || "-")}</td><td style="text-align:right">${formatRupiah(r.jumlah)}</td><td>${escapeHtml(r.keterangan || "-")}</td></tr>`).join("");
       return `<tr>
-        <td>${u.tanggal}</td><td>${u.pihak}</td><td>${u.jenis}</td>
+        <td>${tanggalCetak(u.tanggal)}</td><td>${u.pihak}</td><td>${u.jenis}</td>
         <td>${u.barang_jasa || "-"}</td>
         <td style="text-align:right">${formatRupiah(u.jumlah)}</td>
         <td style="text-align:right">${formatRupiah(u.terbayar)}</td>
@@ -867,8 +887,7 @@ export function cetakLaporanUtangPiutang(params: {
       <thead><tr><th>Tanggal</th><th>Pihak</th><th>Jenis</th><th>Barang/Jasa</th><th>Utang</th><th>Terbayar</th><th>Sisa</th><th>Status</th></tr></thead>
       <tbody>${rowsUt || "<tr><td colspan='8'>Tidak ada utang.</td></tr>"}</tbody>
     </table>
-    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi" }])}
   `;
   bukaPrintHtml("Laporan Utang & Piutang", html);
 }
@@ -886,6 +905,7 @@ export function cetakLaporanBiayaAktivitas(params: {
     total: number;
     sumber_dana: string;
   }[];
+  ttd?: PihakTtd[];
 }) {
   const LABEL_KATEGORI: Record<string, string> = {
     bibit: "Bibit", pupuk_dasar: "Pupuk dasar", pupuk_susulan: "Pupuk susulan",
@@ -904,7 +924,7 @@ export function cetakLaporanBiayaAktivitas(params: {
     .map(
       (k) =>
         `<tr>
-          <td>${k.tanggal}</td><td>${LABEL_KATEGORI[k.kategori] ?? k.kategori}</td><td>${k.barang_jasa}</td>
+          <td>${tanggalCetak(k.tanggal)}</td><td>${LABEL_KATEGORI[k.kategori] ?? k.kategori}</td><td>${k.barang_jasa}</td>
           <td style="text-align:right">${formatRupiah(k.total)}</td><td>${k.sumber_dana}</td>
         </tr>`,
     )
@@ -951,8 +971,7 @@ export function cetakLaporanBiayaAktivitas(params: {
       <thead><tr><th>Kegiatan</th><th>Total</th></tr></thead>
       <tbody>${kegiatanRows}</tbody>
     </table>` : ""}
-    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi" }])}
   `;
   bukaPrintHtml("Laporan Biaya per Aktivitas", html);
 }
@@ -969,6 +988,7 @@ export function cetakLaporanArusKasAkun(params: {
     keluar: number;
     mutasi: { tanggal: string; keterangan: string; jumlah: number; arah: "masuk" | "keluar" }[];
   }[];
+  ttd?: PihakTtd[];
 }) {
   let htmlAkun = "";
   for (const a of params.akun) {
@@ -976,8 +996,8 @@ export function cetakLaporanArusKasAkun(params: {
       .map(
         (m) =>
           `<tr>
-            <td>${m.tanggal}</td><td>${m.keterangan}</td>
-            <td style="text-align:right;color:${m.arah === "masuk" ? "#1B5E20" : "#C62828"}">${m.arah === "masuk" ? "+" : "-"}${formatRupiah(m.jumlah)}</td>
+            <td>${tanggalCetak(m.tanggal)}</td><td>${m.keterangan}</td>
+            <td style="text-align:right;color:${m.arah === "masuk" ? warna.hijauTua : warna.merah}">${m.arah === "masuk" ? "+" : "-"}${formatRupiah(m.jumlah)}</td>
           </tr>`,
       )
       .join("");
@@ -991,8 +1011,7 @@ export function cetakLaporanArusKasAkun(params: {
   const html = `
     ${kepalaLaporan("LAPORAN ARUS KAS PER AKUN", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
     ${htmlAkun || "<p>Belum ada akun dana.</p>"}
-    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi" }])}
   `;
   bukaPrintHtml("Laporan Arus Kas per Akun", html);
 }
@@ -1013,12 +1032,13 @@ export function cetakLaporanKesehatan(params: {
     tindakan: string;
   }[];
   perPetak: { petak: string; totalMati: number; pengamatan: number; jumlahDiperiksa: number; jumlahTerdampak: number; persentaseTerdampakBps: number | null }[];
+  ttd?: PihakTtd[];
 }) {
   const rows = params.baris
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.petak}</td><td>${b.jenis}</td>
+          <td>${tanggalCetak(b.tanggal)}</td><td>${b.petak}</td><td>${b.jenis}</td>
           <td>${b.tingkat || "-"}</td>
           <td style="text-align:right">${b.jumlah_mati != null ? b.jumlah_mati : "-"}</td>
           <td style="text-align:right">${b.jumlah_diperiksa != null && b.jumlah_terdampak != null && b.persentase_terdampak_bps != null ? `${b.jumlah_terdampak}/${b.jumlah_diperiksa} (${(b.persentase_terdampak_bps / 100).toFixed(1)}%)` : "-"}</td>
@@ -1046,8 +1066,7 @@ export function cetakLaporanKesehatan(params: {
       <thead><tr><th>Petak</th><th>Jumlah Pengamatan</th><th>Total Mati</th><th>Sampel terdampak gabungan</th></tr></thead>
       <tbody>${rowsPetak || "<tr><td colspan='4'>-</td></tr>"}</tbody>
     </table>
-    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Petugas Lapangan" }, { peran: "Pengelola" }])}
   `;
   bukaPrintHtml("Laporan Kesehatan Lahan", html);
 }
@@ -1075,10 +1094,11 @@ export function cetakLaporanProyeksi(params: {
   roiPersen: string;
   totalTanaman: number;
   biayaPerTanaman: number;
+  ttd?: PihakTtd[];
 }) {
   const html = `
     ${kepalaLaporan("RINGKASAN PROYEK BERJALAN (ESTIMASI)", `${params.siklusNama} · per ${params.sampai}`)}
-    <p style="font-size:12px;color:#666">Angka di bawah adalah <strong>estimasi berjalan</strong> — posisi final dihitung ulang di rekap periode & penutupan siklus.</p>
+    <p style="font-size:12px;color:${warna.abu_666666}">Angka di bawah adalah <strong>estimasi berjalan</strong> — posisi final dihitung ulang di rekap periode & penutupan siklus.</p>
     <h3 style="text-align:left;font-size:14px">Pendanaan</h3>
     <table>
       <tbody>
@@ -1098,14 +1118,13 @@ export function cetakLaporanProyeksi(params: {
         <tr><td>Utang belum lunas (kewajiban)</td><td style="text-align:right">${formatRupiah(params.utangBelum)}</td></tr>
         <tr><td>Biaya produk terpakai (estimasi)</td><td style="text-align:right">${formatRupiah(params.biayaProdukTerpakai ?? 0)}</td></tr>
         <tr><td><strong>Total biaya berjalan</strong></td><td style="text-align:right"><strong>${formatRupiah(params.biayaTotal)}</strong></td></tr>
-        <tr><td colspan="2" style="font-size:11px;color:#666">Memo produk: total dibeli ${formatRupiah(params.totalBeliProduk ?? 0)} · estimasi nilai stok sisa ${formatRupiah(params.nilaiStokEstimasi ?? 0)}${(params.utangPembelian ?? 0) > 0 ? ` · utang pembelian belum lunas ${formatRupiah(params.utangPembelian ?? 0)}` : ""}</td></tr>
+        <tr><td colspan="2" style="font-size:11px;color:${warna.abu_666666}">Memo produk: total dibeli ${formatRupiah(params.totalBeliProduk ?? 0)} · estimasi nilai stok sisa ${formatRupiah(params.nilaiStokEstimasi ?? 0)}${(params.utangPembelian ?? 0) > 0 ? ` · utang pembelian belum lunas ${formatRupiah(params.utangPembelian ?? 0)}` : ""}</td></tr>
         <tr><td><strong>Estimasi laba kotor</strong> (omzet − biaya)</td><td style="text-align:right"><strong>${formatRupiah(params.labaEstimasi)}</strong></td></tr>
         <tr><td>ROI sementara (laba ÷ modal proyek)</td><td style="text-align:right">${params.roiPersen}</td></tr>
         <tr><td>Biaya per tanaman (${params.totalTanaman || 0} tanaman)</td><td style="text-align:right">${formatRupiah(params.biayaPerTanaman)}</td></tr>
       </tbody>
     </table>
-    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Saksi Investor,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi Investor" }])}
   `;
   bukaPrintHtml("Ringkasan Proyek Berjalan", html);
 }
@@ -1136,6 +1155,7 @@ export function cetakLaporanPemakaian(params: {
     targetSerangan?: string | null;
     operator: string;
   }[];
+  ttd?: PihakTtd[];
 }) {
   const rowsRingkasan = params.ringkasan
     .map(
@@ -1153,7 +1173,7 @@ export function cetakLaporanPemakaian(params: {
     .map(
       (d) =>
         `<tr>
-          <td>${d.tanggal}</td><td>${d.petak}</td><td>${LABEL_JENIS_APP[d.jenis] ?? d.jenis}</td><td>${d.produk}</td>
+          <td>${tanggalCetak(d.tanggal)}</td><td>${d.petak}</td><td>${LABEL_JENIS_APP[d.jenis] ?? d.jenis}</td><td>${d.produk}</td>
           <td style="text-align:right">${d.jumlah} ${d.satuan}</td>
           <td style="text-align:right">${d.dosis != null ? `${d.dosis} ${d.satuanDosis}` : "-"}</td>
           <td style="text-align:right">${d.volumeAir != null ? `${d.volumeAir} L` : "-"}</td>
@@ -1174,8 +1194,7 @@ export function cetakLaporanPemakaian(params: {
       <thead><tr><th>Tanggal</th><th>Petak</th><th>Jenis</th><th>Produk</th><th>Jumlah Habis</th><th>Dosis</th><th>Volume Air</th><th>Target Serangan</th><th>Operator</th></tr></thead>
       <tbody>${rowsDetail || "<tr><td colspan='9'>Tidak ada data.</td></tr>"}</tbody>
     </table>
-    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Petugas Lapangan" }, { peran: "Pengelola" }])}
   `;
   bukaPrintHtml("Laporan Pemakaian Produk", html);
 }
@@ -1200,12 +1219,13 @@ export function cetakLaporanCuaca(params: {
     kemarauTerpanjang: number;
     klasifikasi: string;
   };
+  ttd?: PihakTtd[];
 }) {
   const rows = params.baris
     .map(
       (b) =>
         `<tr>
-          <td>${b.tanggal}</td><td>${b.petak}</td><td>${b.kondisi ? b.kondisi.replace("_", " ") : "-"}</td><td>${b.keterangan || "-"}</td>
+          <td>${tanggalCetak(b.tanggal)}</td><td>${b.petak}</td><td>${b.kondisi ? b.kondisi.replace("_", " ") : "-"}</td><td>${b.keterangan || "-"}</td>
           <td style="text-align:right">${b.curah != null ? `${b.curah} mm` : "-"}</td>
         </tr>`,
     )
@@ -1213,7 +1233,7 @@ export function cetakLaporanCuaca(params: {
   const a = params.analisis;
   const html = `
     ${kepalaLaporan("LAPORAN CUACA", `${params.siklusNama} · ${params.dari} s/d ${params.sampai}`)}
-    <div style="margin:12px 0;padding:10px;border:1px solid #ddd;border-radius:6px">
+    <div style="margin:12px 0;padding:10px;border:1px solid ${warna.abu_DDDDDD};border-radius:6px">
       <div>Total catatan cuaca: <strong>${a.totalCatatan}</strong> (${a.hariHujan} hari tercatat hujan)</div>
       <div>Total curah hujan: <strong>${a.totalHujan} mm</strong></div>
       <div>Rata-rata: <strong>${a.rataPerMinggu} mm/minggu</strong> · ${a.rataPerBulan} mm/bulan</div>
@@ -1224,9 +1244,8 @@ export function cetakLaporanCuaca(params: {
       <thead><tr><th>Tanggal</th><th>Petak</th><th>Kondisi</th><th>Keterangan</th><th>Curah Hujan</th></tr></thead>
       <tbody>${rows || "<tr><td colspan='5'>Belum ada catatan cuaca.</td></tr>"}</tbody>
     </table>
-    <p style="font-size:12px;color:#666">Klasifikasi: Kemarau = tanpa hujan ≥14 hari · Curah rendah &lt;50 mm/minggu · Sedang 50–150 mm/minggu · Tinggi &gt;150 mm/minggu.</p>
-    <div class="ttd"><div class="ttd-box">Petugas Lapangan,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div></div>
+    <p style="font-size:12px;color:${warna.abu_666666}">Klasifikasi: Kemarau = tanpa hujan ≥14 hari · Curah rendah &lt;50 mm/minggu · Sedang 50–150 mm/minggu · Tinggi &gt;150 mm/minggu.</p>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Petugas Lapangan" }, { peran: "Pengelola" }])}
   `;
   bukaPrintHtml("Laporan Cuaca", html);
 }
@@ -1242,6 +1261,7 @@ export function cetakLaporanRiwayatLahan(params: {
     totalMati: number;
     pengamatan: number;
   }[];
+  ttd?: PihakTtd[];
 }) {
   const rows = params.baris
     .map(
@@ -1261,9 +1281,8 @@ export function cetakLaporanRiwayatLahan(params: {
       <thead><tr><th>Siklus</th><th>Petak</th><th>Mulai</th><th>Varietas</th><th>Total Kg</th><th>Total Omzet</th><th>Total Mati</th><th>Pengamatan</th></tr></thead>
       <tbody>${rows || "<tr><td colspan='8'>Belum ada data.</td></tr>"}</tbody>
     </table>
-    <p style="font-size:12px;color:#666">Petak dicocokkan berdasarkan nama lahan yang sama di tiap siklus.</p>
-    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+    <p style="font-size:12px;color:${warna.abu_666666}">Petak dicocokkan berdasarkan nama lahan yang sama di tiap siklus.</p>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi" }])}
   `;
   bukaPrintHtml("Riwayat Lahan", html);
 }
@@ -1289,6 +1308,7 @@ function fmtKg(kg: number): string {
 export function cetakLaporanBiayaBerjalan(params: {
   data: import("./biayaBerjalan").DataBiayaBerjalan;
   hargaReferensi?: number;
+  ttd?: PihakTtd[];
 }) {
   const { data, hargaReferensi } = params;
   const proj = data.proj;
@@ -1337,7 +1357,7 @@ export function cetakLaporanBiayaBerjalan(params: {
   const rowsKonv = konv
     .map(
       (r) =>
-        `<tr><td>${r.label}${r.sub ? `<br><span style="font-size:11px;color:#666">${r.sub}</span>` : ""}</td>
+        `<tr><td>${r.label}${r.sub ? `<br><span style="font-size:11px;color:${warna.abu_666666}">${r.sub}</span>` : ""}</td>
         <td style="text-align:right">${formatRupiah(r.rupiah)}</td>
         <td style="text-align:right">${harga ? fmtKg(kg(r.rupiah)) : "-"}</td></tr>`,
     )
@@ -1355,12 +1375,12 @@ export function cetakLaporanBiayaBerjalan(params: {
         .map((u) => `${u.nama} ${formatRupiah(u.upah)}${hargaEv > 0 ? ` (${fmtKg(u.upah / hargaEv)})` : ""}`)
         .join("<br>");
       return `<tr>
-        <td>${ev.tanggal}${ev.petakNama ? `<br><span style="font-size:11px;color:#666">${ev.petakNama}</span>` : ""}<br><span style="font-size:11px;color:#666">${gradeStr}</span></td>
+        <td>${tanggalCetak(ev.tanggal)}${ev.petakNama ? `<br><span style="font-size:11px;color:${warna.abu_666666}">${ev.petakNama}</span>` : ""}<br><span style="font-size:11px;color:${warna.abu_666666}">${gradeStr}</span></td>
         <td style="text-align:right">${fmtKg(ev.kg)} @ ${formatRupiah(hargaEv)}</td>
-        <td style="text-align:right">${formatRupiah(ev.biayaPanen)}${hargaEv > 0 ? `<br><span style="font-size:11px;color:#666">${fmtKg(ev.biayaPanen / hargaEv)}</span>` : ""}</td>
-        <td>${upahStr || "-"}<br><span style="font-size:11px;color:#666">total ${formatRupiah(ev.upahPetik)}${hargaEv > 0 ? ` (${fmtKg(ev.upahPetik / hargaEv)})` : ""}</span></td>
+        <td style="text-align:right">${formatRupiah(ev.biayaPanen)}${hargaEv > 0 ? `<br><span style="font-size:11px;color:${warna.abu_666666}">${fmtKg(ev.biayaPanen / hargaEv)}</span>` : ""}</td>
+        <td>${upahStr || "-"}<br><span style="font-size:11px;color:${warna.abu_666666}">total ${formatRupiah(ev.upahPetik)}${hargaEv > 0 ? ` (${fmtKg(ev.upahPetik / hargaEv)})` : ""}</span></td>
         <td style="text-align:right">${formatRupiah(ev.totalBiaya)}</td>
-        <td style="text-align:right">${formatRupiah(ev.omzet - ev.totalBiaya)}<br><span style="font-size:11px;color:#666">= ${bersihKg >= 0 ? fmtKg(bersihKg) : "-" + fmtKg(-bersihKg)}</span></td>
+        <td style="text-align:right">${formatRupiah(ev.omzet - ev.totalBiaya)}<br><span style="font-size:11px;color:${warna.abu_666666}">= ${bersihKg >= 0 ? fmtKg(bersihKg) : "-" + fmtKg(-bersihKg)}</span></td>
       </tr>`;
     })
     .join("");
@@ -1371,7 +1391,7 @@ export function cetakLaporanBiayaBerjalan(params: {
         `<tr><td>${u.nama}</td><td style="text-align:right">${formatRupiah(u.totalUpah)}</td>
         <td style="text-align:right">${formatRupiah(u.terbayar)}</td>
         <td style="text-align:right">${formatRupiah(u.sisa)}</td>
-        <td style="text-align:right">${harga ? fmtKg(kg(u.sisa)) : "-"} <span style="font-size:11px;color:#666">(sisa)</span></td></tr>`,
+        <td style="text-align:right">${harga ? fmtKg(kg(u.sisa)) : "-"} <span style="font-size:11px;color:${warna.abu_666666}">(sisa)</span></td></tr>`,
     )
     .join("");
 
@@ -1379,7 +1399,7 @@ export function cetakLaporanBiayaBerjalan(params: {
     .slice(0, 80)
     .map(
       (r) =>
-        `<tr><td>${r.tanggal}</td><td>${LABEL_KATEGORI_BIAYA[r.kategori] ?? r.kategori}</td>
+        `<tr><td>${tanggalCetak(r.tanggal)}</td><td>${LABEL_KATEGORI_BIAYA[r.kategori] ?? r.kategori}</td>
         <td>${r.barang_jasa}${r.kegiatan ? ` — ${r.kegiatan}` : ""}${r.metode ? ` (${r.metode})` : ""}</td>
         <td style="text-align:right">${formatRupiah(Number(r.total))}</td></tr>`,
     )
@@ -1390,7 +1410,7 @@ export function cetakLaporanBiayaBerjalan(params: {
 
   const html = `
     ${kepalaLaporan("BIAYA BERJALAN & KONVERSI KE KG CABAI", data.siklusNama)}
-    <p style="font-size:12px;color:#666">
+    <p style="font-size:12px;color:${warna.abu_666666}">
       Harga referensi konversi: <strong>${harga ? formatRupiah(harga) + "/kg" : "belum ada petikan"}</strong>
       ${data.hargaRata2 ? `(rata-rata tertimbang petikan ${formatRupiah(data.hargaRata2)}/kg)` : ""}.
       Konversi = rupiah biaya ÷ harga jual per kg → kg cabai yang harus dijual untuk menutup biaya tsb.
@@ -1409,14 +1429,14 @@ export function cetakLaporanBiayaBerjalan(params: {
         <tr><td><strong>Bersih estimasi (omzet − biaya berjalan)</strong></td><td style="text-align:right"><strong>${formatRupiah(proj.labaEstimasi)}</strong></td><td style="text-align:right"><strong>${fmtKg(Math.max(0, kgOmzet - kgBiaya))}</strong></td></tr>` : ""}
       </tbody>
     </table>
-    <p style="font-size:11px;color:#666">Catatan: komponen konversi = biaya berjalan (pengeluaran sudah termasuk upah yang dibayar; hanya upah belum yang ditambah). Produk terpakai dinilai FIFO. Utang jenis pembelian diwakili biaya produk terpakai. Utang tidak bertanggal tetap kumulatif.</p>
+    <p style="font-size:11px;color:${warna.abu_666666}">Catatan: komponen konversi = biaya berjalan (pengeluaran sudah termasuk upah yang dibayar; hanya upah belum yang ditambah). Produk terpakai dinilai FIFO. Utang jenis pembelian diwakili biaya produk terpakai. Utang tidak bertanggal tetap kumulatif.</p>
     ${data.perPetikan.length > 0 ? `
     <h3 style="text-align:left;font-size:14px">Per petikan (rincian grade & upah per pekerja)</h3>
     <table>
       <thead><tr><th>Tanggal / Petak / Grade</th><th>Panen</th><th>Biaya Panen (kg)</th><th>Upah per Pekerja (kg)</th><th>Total Biaya</th><th>Bersih petikan</th></tr></thead>
       <tbody>${rowsPetik}</tbody>
     </table>
-    <p style="font-size:11px;color:#666">Konversi per petikan memakai harga/kg petikan hari itu. Biaya panen dialokasikan proporsional kg bila satu hari ada beberapa petikan. Upah per pekerja dari absensi.petikan_id (presisi) atau alokasi proporsional untuk data lama.</p>` : ""}
+    <p style="font-size:11px;color:${warna.abu_666666}">Konversi per petikan memakai harga/kg petikan hari itu. Biaya panen dialokasikan proporsional kg bila satu hari ada beberapa petikan. Upah per pekerja dari absensi.petikan_id (presisi) atau alokasi proporsional untuk data lama.</p>` : ""}
     ${data.upahList.length > 0 ? `
     <h3 style="text-align:left;font-size:14px">Upah per pekerja (akumulasi)</h3>
     <table>
@@ -1428,8 +1448,7 @@ export function cetakLaporanBiayaBerjalan(params: {
       <thead><tr><th>Tanggal</th><th>Kategori</th><th>Barang/Jasa · Kegiatan</th><th style="text-align:right">Total</th></tr></thead>
       <tbody>${rowsKeluar || "<tr><td colspan='4'>Belum ada pengeluaran.</td></tr>"}</tbody>
     </table>
-    <div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div>
-    <div class="ttd-box">Saksi,<div class="ttd-space"></div>( ............................ )</div></div>
+    ${blokTtdHtml(params.ttd ?? [{ peran: "Pengelola" }, { peran: "Saksi" }])}
   `;
   bukaPrintHtml("Biaya Berjalan", html);
 }

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   Alert,
   Modal,
@@ -430,7 +431,7 @@ export function FormAktivitasLahanModal({
                   const p = pekerjaList.find((x) => x.id === pid);
                   return (
                     <View key={pid} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                      <Text style={{ flex: 1, fontSize: 13, color: "#333" }} numberOfLines={1}>
+                      <Text style={{ flex: 1, fontSize: 13, color: warna.abu_333333 }} numberOfLines={1}>
                         {p?.nama ?? "Pekerja"} · default {formatRupiah(Number(p?.upah_default ?? 0))}
                       </Text>
                       <TextInput
@@ -569,7 +570,7 @@ export function FormAktivitasLahanModal({
                           paddingVertical: 4,
                         }}
                       >
-                        <Text style={{ fontSize: 13, color: "#333" }}>
+                        <Text style={{ fontSize: 13, color: warna.abu_333333 }}>
                           {c.nama} — {c.dosis}/{c.satuan} per L
                         </Text>
                         <TouchableOpacity
@@ -577,7 +578,7 @@ export function FormAktivitasLahanModal({
                             setCampuran((prev) => prev.filter((_, idx) => idx !== i))
                           }
                         >
-                          <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 13 }}>
+                          <Text style={{ color: warna.merah, fontWeight: "700", fontSize: 13 }}>
                             Hapus
                           </Text>
                         </TouchableOpacity>
@@ -708,35 +709,35 @@ export function FormAktivitasLahanModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "flex-end",
   },
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: warna.putih,
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
     padding: 16,
     maxHeight: "88%",
   },
-  title: { fontSize: 17, fontWeight: "700", color: "#1B5E20", marginBottom: 8 },
+  title: { fontSize: 17, fontWeight: "700", color: warna.hijauTua, marginBottom: 8 },
   scroll: { flexGrow: 0 },
-  label: { fontWeight: "700", fontSize: 13, color: "#333", marginTop: 10, marginBottom: 6 },
-  muted: { color: "#666", fontSize: 12, marginTop: 4 },
+  label: { fontWeight: "700", fontSize: 13, color: warna.abu_333333, marginTop: 10, marginBottom: 6 },
+  muted: { color: warna.abu_666666, fontSize: 12, marginTop: 4 },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#1B5E20",
-    backgroundColor: "#fff",
+    borderColor: warna.hijauTua,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#1B5E20" },
-  chipText: { color: "#1B5E20", fontWeight: "700", fontSize: 12 },
-  chipTextActive: { color: "#fff" },
+  chipActive: { backgroundColor: warna.hijauTua },
+  chipText: { color: warna.hijauTua, fontWeight: "700", fontSize: 12 },
+  chipTextActive: { color: warna.putih },
   input: {
     borderWidth: 1,
-    borderColor: "#CCC",
+    borderColor: warna.abu_CCCCCC,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -745,18 +746,18 @@ const styles = StyleSheet.create({
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 14 },
   flexBtn: { flex: 1 },
   primaryBtn: {
-    backgroundColor: "#1B5E20",
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: "center",
   },
-  primaryBtnText: { color: "#fff", fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontWeight: "700" },
   cancelBtn: {
     borderWidth: 1,
-    borderColor: "#999",
+    borderColor: warna.abu_999999,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: "center",
   },
-  cancelBtnText: { color: "#555", fontWeight: "700" },
+  cancelBtnText: { color: warna.abu_555555, fontWeight: "700" },
 });

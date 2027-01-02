@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { warna } from "../lib/tema";
 import {
   formatKgEkuivalen,
   hitungSimulasiPanen,
@@ -78,7 +79,7 @@ export default function SimulasiScreen({ onBack }: { onBack: () => void }) {
             {baris.map((b) => (
               <View key={b.label} style={styles.row}>
                 <Text style={styles.rowLabel}>{b.label}</Text>
-                <Text style={[styles.rowValue, b.kuat && { color: "#1B5E20", fontWeight: "800" }]}>
+                <Text style={[styles.rowValue, b.kuat && { color: warna.hijauTua, fontWeight: "800" }]}>
                   {b.nilai}
                 </Text>
               </View>
@@ -141,38 +142,38 @@ function Field({
         onChangeText={onChange}
         keyboardType={desimal ? "decimal-pad" : "number-pad"}
         placeholder={placeholder}
-        placeholderTextColor="#9E9E9E"
+        placeholderTextColor={warna.nonaktif}
       />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  stack: { flex: 1, backgroundColor: "#F5F5F5", padding: 16, gap: 10 },
+  stack: { flex: 1, backgroundColor: warna.abu_F5F5F5, padding: 16, gap: 10 },
   backBtn: { paddingVertical: 8 },
-  backBtnText: { color: "#1565C0", fontWeight: "700" },
-  sectionTitle: { fontSize: 20, fontWeight: "800", color: "#263238" },
+  backBtnText: { color: warna.biru, fontWeight: "700" },
+  sectionTitle: { fontSize: 20, fontWeight: "800", color: warna.biruAbu_263238 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 14,
     gap: 8,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  label: { fontSize: 14, fontWeight: "800", color: "#37474F" },
-  muted: { fontSize: 12, color: "#757575", lineHeight: 17 },
+  label: { fontSize: 14, fontWeight: "800", color: warna.biruAbu_37474F },
+  muted: { fontSize: 12, color: warna.teksPudar2, lineHeight: 17 },
   field: { gap: 4 },
-  fieldLabel: { fontSize: 12, fontWeight: "600", color: "#546E7A" },
+  fieldLabel: { fontSize: 12, fontWeight: "600", color: warna.biruAbu_546E7A },
   input: {
     borderWidth: 1,
-    borderColor: "#CFD8DC",
+    borderColor: warna.biruAbu_CFD8DC,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 15,
-    color: "#263238",
-    backgroundColor: "#FAFAFA",
+    color: warna.biruAbu_263238,
+    backgroundColor: warna.abu_FAFAFA,
   },
   row: {
     flexDirection: "row",
@@ -180,8 +181,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 4,
     borderBottomWidth: 1,
-    borderBottomColor: "#F0F0F0",
+    borderBottomColor: warna.abu_F0F0F0,
   },
-  rowLabel: { fontSize: 13, color: "#546E7A", flex: 1, paddingRight: 8 },
-  rowValue: { fontSize: 13, fontWeight: "700", color: "#263238" },
+  rowLabel: { fontSize: 13, color: warna.biruAbu_546E7A, flex: 1, paddingRight: 8 },
+  rowValue: { fontSize: 13, fontWeight: "700", color: warna.biruAbu_263238 },
 });

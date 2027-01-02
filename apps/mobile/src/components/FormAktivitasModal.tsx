@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   Alert,
   Modal,
@@ -885,13 +886,13 @@ export function FormAktivitasModal({
                         <Text style={styles.label}>Produk tercatat ({mixList.length})</Text>
                         {mixList.map((m, idx) => (
                           <View key={`${m.produkId}-${idx}`} style={styles.mixRow}>
-                            <Text style={{ flex: 1, fontSize: 13, color: "#1F2937" }}>
+                            <Text style={{ flex: 1, fontSize: 13, color: warna.abu_1F2937 }}>
                               {m.nama}: {m.jumlahHabis} {m.satuan} · {m.estimasiBiaya == null ? "Biaya belum tersedia" : formatRupiah(m.estimasiBiaya)}
                             </Text>
                             <TouchableOpacity
                               onPress={() => setMixList((prev) => prev.filter((_, i) => i !== idx))}
                             >
-                              <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>
+                              <Text style={{ color: warna.merah, fontWeight: "700", fontSize: 12 }}>
                                 Hapus
                               </Text>
                             </TouchableOpacity>
@@ -989,14 +990,14 @@ export function FormAktivitasModal({
                   ))}
                 </View>
                 {metodePekerja === "hutang" ? (
-                  <Text style={{ fontSize: 12, color: "#6B7280", marginTop: 4 }}>Upah belum dibayar dan tercatat sebagai kewajiban kepada pekerja yang dipilih. Saldo akun belum dipotong.</Text>
+                  <Text style={{ fontSize: 12, color: warna.abu_6B7280, marginTop: 4 }}>Upah belum dibayar dan tercatat sebagai kewajiban kepada pekerja yang dipilih. Saldo akun belum dipotong.</Text>
                 ) : null}
                 {metodePekerja !== "hutang" && totalUpahPekerja > 0 && (
                   <View>
                     <Text style={styles.label}>{metodePekerja === "cadangan" ? "Akun penyimpan cadangan" : metodePekerja === "tunai" ? "Kas yang membayar" : "Rekening yang membayar"}</Text>
                     <View style={styles.chipRow}>
                     {akunUntukBiaya(metodePekerja).length === 0 ? (
-                      <Text style={{ fontSize: 12, color: "#C62828" }}>
+                      <Text style={{ fontSize: 12, color: warna.merah }}>
                         Belum ada akun yang sesuai di Akun Dana.
                       </Text>
                     ) : (
@@ -1075,7 +1076,7 @@ export function FormAktivitasModal({
                         <Text style={styles.label}>{item.met === "cadangan" ? "Akun penyimpan cadangan" : item.met === "tunai" ? "Kas yang membayar" : "Rekening yang membayar"}</Text>
                         <View style={styles.chipRow}>
                         {akunUntukBiaya(item.met).length === 0 ? (
-                          <Text style={{ fontSize: 12, color: "#C62828" }}>
+                          <Text style={{ fontSize: 12, color: warna.merah }}>
                             Belum ada akun yang sesuai di Akun Dana.
                           </Text>
                         ) : (
@@ -1174,12 +1175,12 @@ export function FormAktivitasModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 12,
   },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 14,
     padding: 14,
     maxHeight: "92%",
@@ -1193,14 +1194,14 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     marginBottom: 8,
   },
-  title: { fontSize: 17, fontWeight: "700", color: "#1B5E20" },
+  title: { fontSize: 17, fontWeight: "700", color: warna.hijauTua },
   hstBadge: {
     marginTop: 4,
     alignSelf: "flex-start",
     fontSize: 12,
     fontWeight: "600",
-    color: "#E65100",
-    backgroundColor: "#FFF3E0",
+    color: warna.oranyeTua,
+    backgroundColor: warna.oranyePucat,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
@@ -1209,43 +1210,43 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: "#F3F4F6",
+    backgroundColor: warna.abu_F3F4F6,
   },
-  closeBtnText: { fontSize: 13, fontWeight: "700", color: "#374151" },
+  closeBtnText: { fontSize: 13, fontWeight: "700", color: warna.abu_374151 },
   scroll: { maxHeight: 520 },
   accHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
     borderWidth: 1,
-    borderColor: "#A5D6A7",
+    borderColor: warna.hijauTerang,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     marginTop: 8,
   },
-  accTitle: { fontSize: 14, fontWeight: "700", color: "#1B5E20" },
-  accSub: { fontSize: 12, color: "#2E7D32", marginTop: 2 },
-  accArrow: { fontSize: 12, fontWeight: "700", color: "#1B5E20" },
+  accTitle: { fontSize: 14, fontWeight: "700", color: warna.hijauTua },
+  accSub: { fontSize: 12, color: warna.hijau, marginTop: 2 },
+  accArrow: { fontSize: 12, fontWeight: "700", color: warna.hijauTua },
   sectionBody: {
     padding: 10,
     borderWidth: 1,
     borderTopWidth: 0,
-    borderColor: "#D1D5DB",
+    borderColor: warna.abu_D1D5DB,
     borderBottomLeftRadius: 8,
     borderBottomRightRadius: 8,
     gap: 6,
   },
-  label: { fontSize: 12, fontWeight: "600", color: "#374151", marginTop: 4 },
+  label: { fontSize: 12, fontWeight: "600", color: warna.abu_374151, marginTop: 4 },
   input: {
     borderWidth: 1,
-    borderColor: "#D1D5DB",
+    borderColor: warna.abu_D1D5DB,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 14,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
   },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: {
@@ -1253,23 +1254,23 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#D1D5DB",
-    backgroundColor: "#F9FAFB",
+    borderColor: warna.abu_D1D5DB,
+    backgroundColor: warna.abu_F9FAFB,
   },
-  chipActive: { backgroundColor: "#1B5E20", borderColor: "#1B5E20" },
-  chipText: { fontSize: 12, color: "#374151" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "600" },
+  chipActive: { backgroundColor: warna.hijauTua, borderColor: warna.hijauTua },
+  chipText: { fontSize: 12, color: warna.abu_374151 },
+  chipTextActive: { color: warna.putih, fontWeight: "600" },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  volumeLabel: { fontSize: 13, fontWeight: "700", color: "#1B5E20" },
+  volumeLabel: { fontSize: 13, fontWeight: "700", color: warna.hijauTua },
   addBtn: {
-    backgroundColor: "#1565C0",
+    backgroundColor: warna.biru,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 8,
   },
-  addBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 13 },
+  addBtnText: { color: warna.putih, fontWeight: "700", fontSize: 13 },
   mixBox: {
-    backgroundColor: "#F9FAFB",
+    backgroundColor: warna.abu_F9FAFB,
     borderRadius: 8,
     padding: 8,
     gap: 4,
@@ -1277,31 +1278,31 @@ const styles = StyleSheet.create({
   },
   mixRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   warnBox: {
-    backgroundColor: "#FFF3E0",
-    borderColor: "#FFB74D",
+    backgroundColor: warna.oranyePucat,
+    borderColor: warna.oranye_FFB74D,
     borderWidth: 1,
     borderRadius: 8,
     padding: 10,
   },
-  warnText: { fontSize: 13, color: "#E65100", fontWeight: "600" },
+  warnText: { fontSize: 13, color: warna.oranyeTua, fontWeight: "600" },
   outlineBtn: {
     borderWidth: 1,
-    borderColor: "#1565C0",
+    borderColor: warna.biru,
     borderRadius: 8,
     paddingVertical: 8,
     alignItems: "center",
   },
-  outlineBtnText: { color: "#1565C0", fontWeight: "700", fontSize: 13 },
+  outlineBtnText: { color: warna.biru, fontWeight: "700", fontSize: 13 },
   summaryBox: {
     marginTop: 10,
     padding: 10,
     borderRadius: 8,
-    backgroundColor: "#F0FDF4",
+    backgroundColor: warna.hijau_F0FDF4,
     borderWidth: 1,
-    borderColor: "#86EFAC",
+    borderColor: warna.hijau_86EFAC,
     gap: 4,
   },
-  summaryLine: { fontSize: 13, color: "#14532D" },
+  summaryLine: { fontSize: 13, color: warna.hijau_14532D },
   bold: { fontWeight: "700" },
   footerRow: { flexDirection: "row", gap: 10, marginTop: 12 },
   footerBtn: {
@@ -1311,9 +1312,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  cancelBtn: { backgroundColor: "#EEEEEE" },
-  cancelText: { color: "#424242", fontWeight: "600" },
-  saveBtn: { backgroundColor: "#1B5E20" },
-  saveText: { color: "#FFFFFF", fontWeight: "700" },
-  confirmItem: { fontSize: 13, color: "#374151", marginBottom: 4 },
+  cancelBtn: { backgroundColor: warna.abuMuda },
+  cancelText: { color: warna.teksLembut, fontWeight: "600" },
+  saveBtn: { backgroundColor: warna.hijauTua },
+  saveText: { color: warna.putih, fontWeight: "700" },
+  confirmItem: { fontSize: 13, color: warna.abu_374151, marginBottom: 4 },
 });

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -208,7 +209,7 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#1B5E20" />
+          <ActivityIndicator size="large" color={warna.primary} />
           <Text style={styles.muted}>Memuat petak/lahan...</Text>
         </View>
       ) : !siklusId ? (
@@ -277,7 +278,7 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                       )
                     }
                   >
-                    <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 13 }}>Hapus</Text>
+                    <Text style={{ color: warna.merah, fontWeight: "700", fontSize: 13 }}>Hapus</Text>
                   </TouchableOpacity>
                 </View>
                 <Text style={styles.muted}>
@@ -304,12 +305,12 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
                       void Linking.openURL(url);
                     }}
                   >
-                    <Text style={[styles.muted, { color: "#1565C0", textDecorationLine: "underline" }]}>
+                    <Text style={[styles.muted, { color: warna.biru, textDecorationLine: "underline" }]}>
                       Buka Maps: {p.lokasi_maps}
                     </Text>
                   </TouchableOpacity>
                 ) : null}
-                <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
+                <Text style={[styles.muted, { color: warna.hijauTua, fontWeight: "600", marginTop: 6 }]}>
                   Ketuk untuk edit →
                 </Text>
               </TouchableOpacity>
@@ -357,7 +358,7 @@ export default function PetakScreen({ onBack, siklusId: siklusIdProp }: { onBack
             />
             {!editing && nama.trim() ? (
               <TouchableOpacity onPress={sarankanTarget} style={{ marginTop: 4 }}>
-                <Text style={{ color: "#1565C0", fontSize: 13, fontWeight: "600" }}>
+                <Text style={{ color: warna.biru, fontSize: 13, fontWeight: "600" }}>
                   💡 Sarankan dari siklus sebelumnya
                 </Text>
               </TouchableOpacity>
@@ -400,48 +401,48 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4, marginTop: 6 },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 12 },
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   cancelBtn: {
     minHeight: 48,
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  cancelBtnText: { color: warna.teksLembut, fontSize: 16, fontWeight: "600" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 20,
     gap: 4,
@@ -449,10 +450,10 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
 });

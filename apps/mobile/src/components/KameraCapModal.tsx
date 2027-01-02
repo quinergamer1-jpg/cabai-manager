@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   Alert,
   Image,
@@ -67,10 +68,10 @@ async function buatGambarDenganCap(
       const padding = Math.round(fontSize * 0.9);
       const boxHeight = barisInfo.length * lineHeight + padding * 2;
 
-      ctx.fillStyle = "rgba(0, 0, 0, 0.68)";
+      ctx.fillStyle = warna.latarKamera;
       ctx.fillRect(0, h - boxHeight, w, boxHeight);
 
-      ctx.fillStyle = "#FFFFFF";
+      ctx.fillStyle = warna.putih;
       ctx.font = `bold ${fontSize}px sans-serif`;
       ctx.textBaseline = "top";
 
@@ -315,12 +316,12 @@ export function KameraCapModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     maxHeight: "90%",
@@ -328,36 +329,36 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 17,
     fontWeight: "700",
-    color: "#1B4332",
+    color: warna.hijauGelap,
     marginBottom: 6,
   },
   infoText: {
     fontSize: 12,
-    color: "#4B5563",
+    color: warna.abu_4B5563,
     marginBottom: 2,
   },
   cameraBtn: {
-    backgroundColor: "#2D6A4F",
+    backgroundColor: warna.hijau_2D6A4F,
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: "center",
     marginVertical: 10,
   },
   cameraBtnText: {
-    color: "#fff",
+    color: warna.putih,
     fontWeight: "600",
   },
   preview: {
     width: "100%",
     height: 220,
     borderRadius: 8,
-    backgroundColor: "#111827",
+    backgroundColor: warna.abu_111827,
     marginBottom: 10,
   },
   label: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#374151",
+    color: warna.abu_374151,
     marginTop: 8,
     marginBottom: 4,
   },
@@ -372,29 +373,29 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#D1D5DB",
-    backgroundColor: "#F9FAFB",
+    borderColor: warna.abu_D1D5DB,
+    backgroundColor: warna.abu_F9FAFB,
   },
   chipActive: {
-    backgroundColor: "#1B4332",
-    borderColor: "#1B4332",
+    backgroundColor: warna.hijauGelap,
+    borderColor: warna.hijauGelap,
   },
   chipText: {
     fontSize: 12,
-    color: "#374151",
+    color: warna.abu_374151,
   },
   chipTextActive: {
-    color: "#fff",
+    color: warna.putih,
     fontWeight: "600",
   },
   input: {
     borderWidth: 1,
-    borderColor: "#D1D5DB",
+    borderColor: warna.abu_D1D5DB,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 14,
-    backgroundColor: "#fff",
+    backgroundColor: warna.putih,
   },
   rowBtns: {
     flexDirection: "row",
@@ -406,26 +407,26 @@ const styles = StyleSheet.create({
   },
   cancelBtn: {
     borderWidth: 1,
-    borderColor: "#D1D5DB",
+    borderColor: warna.abu_D1D5DB,
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: "center",
   },
   cancelBtnText: {
-    color: "#374151",
+    color: warna.abu_374151,
     fontWeight: "600",
   },
   primaryBtn: {
-    backgroundColor: "#1B4332",
+    backgroundColor: warna.hijauGelap,
     paddingVertical: 10,
     borderRadius: 8,
     alignItems: "center",
   },
   primaryBtnText: {
-    color: "#fff",
+    color: warna.putih,
     fontWeight: "600",
   },
   disabledBtn: {
-    opacity: 0.5,
+    backgroundColor: warna.nonaktif,
   },
 });

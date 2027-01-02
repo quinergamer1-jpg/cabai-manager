@@ -29,6 +29,7 @@ import SimulasiScreen from "./src/screens/SimulasiScreen";
 import BiayaBerjalanScreen from "./src/screens/BiayaBerjalanScreen";
 import { PengingatBell } from "./src/components/PengingatBell";
 import { pasangDialogWeb } from "./src/lib/webAlertOverlay";
+import { warna } from "./src/lib/tema";
 
 pasangDialogWeb();
 
@@ -379,31 +380,31 @@ export default function App() {
           <View style={styles.stack}>
             {/* Menu prioritas (keuangan & investor) — warna solid agar menonjol */}
             <TouchableOpacity
-              style={[styles.menuCardSolid, { backgroundColor: "#1B5E20" }]}
+              style={[styles.menuCardSolid, { backgroundColor: warna.hijauTua }]}
               onPress={() => setSubLainnya("kinerja")}
             >
               <Text style={styles.menuCardTextSolid}>★ Kinerja & Bagi Hasil</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCardSolid, { backgroundColor: "#1565C0" }]}
+              style={[styles.menuCardSolid, { backgroundColor: warna.biru }]}
               onPress={() => setSubLainnya("status_dana")}
             >
               <Text style={styles.menuCardTextSolid}>Status Dana (MoU 4)</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCardSolid, { backgroundColor: "#00695C" }]}
+              style={[styles.menuCardSolid, { backgroundColor: warna.teal_00695C }]}
               onPress={() => setSubLainnya("akun_dana")}
             >
               <Text style={styles.menuCardTextSolid}>Akun Dana & Saldo Kas</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCardSolid, { backgroundColor: "#E65100" }]}
+              style={[styles.menuCardSolid, { backgroundColor: warna.oranyeTua }]}
               onPress={() => setSubLainnya("utang_piutang")}
             >
               <Text style={styles.menuCardTextSolid}>Utang & Piutang</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCardSolid, { backgroundColor: "#6A1B9A" }]}
+              style={[styles.menuCardSolid, { backgroundColor: warna.ungu }]}
               onPress={() => setSubLainnya("penutupan_bayar")}
             >
               <Text style={styles.menuCardTextSolid}>Pembayaran Penutupan Investor</Text>
@@ -411,70 +412,70 @@ export default function App() {
 
             {/* Menu operasional */}
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#283593", backgroundColor: "#E8EAF6" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.nila_283593, backgroundColor: warna.nila_E8EAF6 }]}
               onPress={() => setSubLainnya("grafik")}
             >
-              <Text style={[styles.menuCardText, { color: "#1A237E" }]}>Grafik Harga Jual</Text>
+              <Text style={[styles.menuCardText, { color: warna.nila_1A237E }]}>Grafik Harga Jual</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#37474F", backgroundColor: "#ECEFF1" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.biruAbu_37474F, backgroundColor: warna.biruAbu_ECEFF1 }]}
               onPress={() => setSubLainnya("laporan")}
             >
-              <Text style={[styles.menuCardText, { color: "#263238" }]}>Laporan (PDF & Telegram)</Text>
+              <Text style={[styles.menuCardText, { color: warna.biruAbu_263238 }]}>Laporan (PDF & Telegram)</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.hijau, backgroundColor: warna.hijauPucat }]}
               onPress={() => setSubLainnya("biaya_berjalan")}
             >
-              <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Biaya Berjalan & Konversi kg</Text>
+              <Text style={[styles.menuCardText, { color: warna.hijauTua }]}>Biaya Berjalan & Konversi kg</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.ungu, backgroundColor: warna.ungu_F3E5F5 }]}
               onPress={() => setSubLainnya("simulasi")}
             >
-              <Text style={[styles.menuCardText, { color: "#4A148C" }]}>Simulasi Panen</Text>
+              <Text style={[styles.menuCardText, { color: warna.ungu_4A148C }]}>Simulasi Panen</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.hijau, backgroundColor: warna.hijauPucat }]}
               onPress={() => setSubLainnya("petak")}
             >
-              <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Petak / Lahan</Text>
+              <Text style={[styles.menuCardText, { color: warna.hijauTua }]}>Petak / Lahan</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#00838F", backgroundColor: "#E0F7FA" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.sian_00838F, backgroundColor: warna.sian_E0F7FA }]}
               onPress={() => setSubLainnya("pekerja")}
             >
-              <Text style={[styles.menuCardText, { color: "#006064" }]}>Pekerja & Absensi</Text>
+              <Text style={[styles.menuCardText, { color: warna.sian_006064 }]}>Pekerja & Absensi</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#AD1457", backgroundColor: "#FCE4EC" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.pink_AD1457, backgroundColor: warna.pink_FCE4EC }]}
               onPress={() => setSubLainnya("tutup_siklus")}
             >
-              <Text style={[styles.menuCardText, { color: "#880E4F" }]}>Tutup Siklus</Text>
+              <Text style={[styles.menuCardText, { color: warna.pink_880E4F }]}>Tutup Siklus</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#EF6C00", backgroundColor: "#FFF8E1" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.oranye_EF6C00, backgroundColor: warna.kuning_FFF8E1 }]}
               onPress={() => setSubLainnya("khusus")}
             >
-              <Text style={[styles.menuCardText, { color: "#E65100" }]}>Talangan & Kondisi Khusus</Text>
+              <Text style={[styles.menuCardText, { color: warna.oranyeTua }]}>Talangan & Kondisi Khusus</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#455A64", backgroundColor: "#ECEFF1" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.biruAbu_455A64, backgroundColor: warna.biruAbu_ECEFF1 }]}
               onPress={() => setSubLainnya("pengaturan")}
             >
-              <Text style={[styles.menuCardText, { color: "#263238" }]}>Pengaturan</Text>
+              <Text style={[styles.menuCardText, { color: warna.biruAbu_263238 }]}>Pengaturan</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#4E342E", backgroundColor: "#EFEBE9" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.cokelat_4E342E, backgroundColor: warna.cokelat_EFEBE9 }]}
               onPress={() => setSubLainnya("log")}
             >
-              <Text style={[styles.menuCardText, { color: "#3E2723" }]}>Log Audit & Ekspor CSV</Text>
+              <Text style={[styles.menuCardText, { color: warna.cokelat_3E2723 }]}>Log Audit & Ekspor CSV</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#C62828", backgroundColor: "#FFEBEE" }]}
+              style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.merah, backgroundColor: warna.merahMuda }]}
               onPress={() => supabase.auth.signOut()}
             >
-              <Text style={[styles.menuCardText, { color: "#B71C1C" }]}>Keluar</Text>
+              <Text style={[styles.menuCardText, { color: warna.merah_B71C1C }]}>Keluar</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -518,33 +519,33 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F5F7F5" },
+  root: { flex: 1, backgroundColor: warna.latar },
   header: {
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 12,
-    backgroundColor: "#1B5E20",
+    backgroundColor: warna.hijauTua,
     borderRadius: 12,
     marginBottom: 12,
   },
-  headerTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "700" },
-  headerSub: { color: "#C8E6C9", fontSize: 14, marginTop: 2 },
+  headerTitle: { color: warna.putih, fontSize: 20, fontWeight: "700" },
+  headerSub: { color: warna.hijauMuda, fontSize: 14, marginTop: 2 },
   pickerOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
   },
   pickerPanel: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     width: "100%",
     maxWidth: 420,
   },
-  pickerTitle: { fontSize: 16, fontWeight: "700", color: "#1B5E20" },
-  pickerHint: { fontSize: 13, color: "#757575", marginTop: 4, marginBottom: 8 },
+  pickerTitle: { fontSize: 16, fontWeight: "700", color: warna.hijauTua },
+  pickerHint: { fontSize: 13, color: warna.teksPudar2, marginTop: 4, marginBottom: 8 },
   pickerItem: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -553,78 +554,78 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 8,
     borderBottomWidth: 1,
-    borderBottomColor: "#F0F0F0",
+    borderBottomColor: warna.abu_F0F0F0,
   },
-  pickerItemActive: { backgroundColor: "#E8F5E9" },
-  pickerItemText: { fontSize: 15, fontWeight: "600", color: "#212121" },
-  pickerItemTextActive: { color: "#1B5E20" },
-  pickerCheck: { fontSize: 16, fontWeight: "700", color: "#1B5E20" },
+  pickerItemActive: { backgroundColor: warna.hijauPucat },
+  pickerItemText: { fontSize: 15, fontWeight: "600", color: warna.teks },
+  pickerItemTextActive: { color: warna.hijauTua },
+  pickerCheck: { fontSize: 16, fontWeight: "700", color: warna.hijauTua },
   siklusBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: warna.hijau_2D6A4F,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.6)",
+    borderColor: warna.hijau_86EFAC,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
     marginLeft: 8,
     maxWidth: 220,
   },
-  siklusBadgeLabel: { color: "#C8E6C9", fontSize: 12, fontWeight: "600" },
-  siklusBadgeText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700", flexShrink: 1 },
-  siklusBadgeArrow: { color: "#FFFFFF", fontSize: 12, fontWeight: "700", marginLeft: 4 },
+  siklusBadgeLabel: { color: warna.hijauMuda, fontSize: 12, fontWeight: "600" },
+  siklusBadgeText: { color: warna.putih, fontSize: 13, fontWeight: "700", flexShrink: 1 },
+  siklusBadgeArrow: { color: warna.putih, fontSize: 12, fontWeight: "700", marginLeft: 4 },
   body: { flex: 1 },
   bodyContent: { padding: 16, width: "100%", maxWidth: 640, alignSelf: "center" },
   stack: { gap: 12 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  readonlyCard: { backgroundColor: "#EEEEEE" },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4 },
-  valueBig: { fontSize: 24, fontWeight: "700", color: "#212121" },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  readonlyCard: { backgroundColor: warna.abuMuda },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4 },
+  valueBig: { fontSize: 24, fontWeight: "700", color: warna.teks },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
   primaryBtn: {
     minHeight: 52,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 16,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   menuCard: {
     minHeight: 52,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  menuCardText: { fontSize: 16, fontWeight: "600", color: "#212121" },
+  menuCardText: { fontSize: 16, fontWeight: "600", color: warna.teks },
   menuCardSolid: {
     minHeight: 56,
     borderRadius: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     elevation: 2,
-    shadowColor: "#000",
+    shadowColor: warna.hitam,
     shadowOpacity: 0.15,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
   },
-  menuCardTextSolid: { fontSize: 17, fontWeight: "800", color: "#FFFFFF" },
+  menuCardTextSolid: { fontSize: 17, fontWeight: "800", color: warna.putih },
   tabBar: {
     flexDirection: "row",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderTopWidth: 1,
-    borderTopColor: "#E0E0E0",
+    borderTopColor: warna.garis,
     paddingVertical: 6,
   },
   tabItem: {
@@ -633,7 +634,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  tabItemActive: { borderTopWidth: 3, borderTopColor: "#1B5E20" },
+  tabItemActive: { borderTopWidth: 3, borderTopColor: warna.hijauTua },
   tabBadge: {
     position: "absolute",
     top: -4,
@@ -641,12 +642,12 @@ const styles = StyleSheet.create({
     minWidth: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: "#C62828",
+    backgroundColor: warna.merah,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
   },
-  tabBadgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
-  tabText: { fontSize: 13, color: "#616161", fontWeight: "500" },
-  tabTextActive: { color: "#1B5E20", fontWeight: "700" },
+  tabBadgeText: { color: warna.putih, fontSize: 11, fontWeight: "700" },
+  tabText: { fontSize: 13, color: warna.teksPudar, fontWeight: "500" },
+  tabTextActive: { color: warna.hijauTua, fontWeight: "700" },
 });

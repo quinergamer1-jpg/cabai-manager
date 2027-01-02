@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -12,9 +13,11 @@ import {
   View,
 } from "react-native";
 import { formatInputRibuan, formatRupiah } from "../lib/format";
+import { formatTanggalNota } from "../lib/tanggalNota";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
-import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
+import { getErrMsg, getPenggunaId, getPenggunaNama, makeUuid, todayIso, waLink } from "../lib/utils";
+import { useModalTtd, type PihakTtd } from "../components/TtdMultiModal";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { cetakLaporanPekerja } from "../lib/cetak";
 import { hitungSemuaSaldoAkun, validasiSaldoAkun, type SaldoAkun } from "../lib/akun";
@@ -52,6 +55,26 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
   const [saving, setSaving] = useState(false);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [siklusNama, setSiklusNama] = useState("");
+
+  // Blok TTD bersama untuk dokumen cetak
+  const { mintaTtd, modalTtd } = useModalTtd();
+  const [pengelolaNama, setPengelolaNama] = useState("");
+  useEffect(() => {
+    void getPenggunaNama().then((n) => {
+      if (n) setPengelolaNama(n);
+    });
+  }, []);
+  const pihakPekerjaPengelola: PihakTtd[] = [
+    { peran: "Pekerja" },
+    { peran: "Pengelola", nama: pengelolaNama || undefined },
+  ];
+  const cetakTtd = (judul: string, pihak: PihakTtd[], params: object, cetak: (p: any) => void) =>
+    mintaTtd({
+      judul,
+      ringkasan: [`Siklus: ${siklusNama || "-"}`],
+      pihak,
+      jalankan: (ttd) => cetak({ ...params, ttd }),
+    });
 
   // Modal laporan pekerja (PDF)
   const [showLaporanModal, setShowLaporanModal] = useState(false);
@@ -383,7 +406,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
     }
     konfirmasiSimpan(
       "Balik dan Ganti Catatan Upah",
-      `Catatan lama tetap tersimpan sebagai jejak koreksi, lalu dibuat catatan pengganti.\n\nLama: ${editAbsTarget.tanggal} · ${formatRupiah(editAbsTarget.upah)}\nPengganti: ${editAbsTglStr} · ${formatRupiah(upah)} · ${hari} hari · ${editAbsKegiatan.trim() || "-"}\nAlasan: ${editAbsAlasan.trim() || "Belum diisi"}`,
+      `Catatan lama tetap tersimpan sebagai jejak koreksi, lalu dibuat catatan pengganti.\n\nLama: ${formatTanggalNota(editAbsTarget.tanggal, true)} · ${formatRupiah(editAbsTarget.upah)}\nPengganti: ${formatTanggalNota(editAbsTglStr, true)} · ${formatRupiah(upah)} · ${hari} hari · ${editAbsKegiatan.trim() || "-"}\nAlasan: ${editAbsAlasan.trim() || "Belum diisi"}`,
       async () => {
         try {
           const { error } = await supabase.rpc("koreksi_absensi_terpadu", {
@@ -604,7 +627,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         .eq("siklus_id", siklusId)
         .order("tanggal", { ascending: true })
         .limit(500);
-      cetakLaporanPekerja({
+      cetakTtd("Laporan Upah Pekerja", pihakPekerjaPengelola, {
         namaPekerja: detailPekerjaTarget.nama ?? "Pekerja",
         siklusNama: siklusNama || "Semua Siklus",
         dari: "2000-01-01",
@@ -617,7 +640,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
           terbayar: Number(a.terbayar ?? 0),
           status_bayar: a.status_bayar,
         })),
-      });
+      }, cetakLaporanPekerja);
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal membuat PDF."));
     }
@@ -698,13 +721,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
         lapPekerjaId === "semua"
           ? `SEMUA PEKERJA (${pekerjaList.length})`
           : pekerjaList.find((p) => p.id === lapPekerjaId)?.nama ?? "Pekerja";
-      cetakLaporanPekerja({
+      cetakTtd("Laporan Upah Pekerja", pihakPekerjaPengelola, {
         namaPekerja: nama,
         siklusNama: siklusNama || siklusId,
         dari,
         sampai,
         baris,
-      });
+      }, cetakLaporanPekerja);
       setShowLaporanModal(false);
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal membuat laporan pekerja."));
@@ -764,7 +787,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#1B5E20" />
+          <ActivityIndicator size="large" color={warna.primary} />
           <Text style={styles.muted}>Memuat data pekerja...</Text>
         </View>
       ) : !siklusId ? (
@@ -832,12 +855,12 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                           setEditHp(p.no_hp ?? "");
                         }}
                       >
-                        <Text style={{ color: "#1B5E20", fontWeight: "700" }}>Edit</Text>
+                        <Text style={{ color: warna.hijauTua, fontWeight: "700" }}>Edit</Text>
                       </TouchableOpacity>
                       <TouchableOpacity
                         onPress={() => setDetailPekerjaTarget(p)}
                       >
-                        <Text style={{ color: "#1976D2", fontWeight: "700" }}>Detail</Text>
+                        <Text style={{ color: warna.biru_1976D2, fontWeight: "700" }}>Detail</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -846,7 +869,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                     {formatRupiah(Number(p.upah_default))}
                   </Text>
                   {utang > 0 && (
-                    <Text style={[styles.muted, { color: "#C62828", fontWeight: "600" }]}>
+                    <Text style={[styles.muted, { color: warna.merah, fontWeight: "600" }]}>
                       Utang upah belum dibayar: {formatRupiah(utang)}
                     </Text>
                   )}
@@ -882,7 +905,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 style={[
                   styles.secondaryBtn,
                   { paddingVertical: 5, paddingHorizontal: 10 },
-                  filterRiwayat === f.key && { backgroundColor: "#1B5E20", borderColor: "#1B5E20" },
+                  filterRiwayat === f.key && { backgroundColor: warna.hijauTua, borderColor: warna.hijauTua },
                 ]}
                 onPress={() => setFilterRiwayat(f.key)}
               >
@@ -890,7 +913,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                   style={[
                     styles.secondaryBtnText,
                     { fontSize: 12 },
-                    filterRiwayat === f.key && { color: "#FFFFFF" },
+                    filterRiwayat === f.key && { color: warna.putih },
                   ]}
                 >
                   {f.label}
@@ -936,7 +959,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 </View>
                 <View style={{ marginTop: 8, gap: 4 }}>
                   <Text style={styles.muted}>
-                    📅 {a.tanggal} · ⏱ {a.jumlah_hari} hari
+                    📅 {formatTanggalNota(a.tanggal, true)} · ⏱ {a.jumlah_hari} hari
                   </Text>
                   <Text style={styles.muted}>
                     🛠 {a.kegiatan ?? "-"} · 💰{" "}
@@ -1091,7 +1114,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                   const p = pekerjaList.find((x) => x.id === pid);
                   return (
                     <View key={pid} style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                      <Text style={{ flex: 1, fontSize: 13, color: "#333" }} numberOfLines={1}>
+                      <Text style={{ flex: 1, fontSize: 13, color: warna.abu_333333 }} numberOfLines={1}>
                         {p?.nama ?? "Pekerja"} · {formatRupiah(Number(p?.upah_default ?? 0))}
                       </Text>
                       <TextInput
@@ -1163,7 +1186,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 <Text style={styles.cancelBtnText}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.primaryBtn, styles.flexBtn, absSaving && { opacity: 0.6 }]}
+                style={[styles.primaryBtn, styles.flexBtn, absSaving && { backgroundColor: warna.nonaktif }]}
                 onPress={simpanAbsensiMingguan}
                 disabled={absSaving}
               >
@@ -1262,11 +1285,11 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                   style={[
                     styles.secondaryBtn,
                     { flex: 1 },
-                    editStatus === st && { backgroundColor: "#1B5E20", borderColor: "#1B5E20" },
+                    editStatus === st && { backgroundColor: warna.hijauTua, borderColor: warna.hijauTua },
                   ]}
                   onPress={() => setEditStatus(st)}
                 >
-                  <Text style={[styles.secondaryBtnText, editStatus === st && { color: "#FFFFFF" }]}>
+                  <Text style={[styles.secondaryBtnText, editStatus === st && { color: warna.putih }]}>
                     {st === "harian" ? "Harian" : "Borongan"}
                   </Text>
                 </TouchableOpacity>
@@ -1374,7 +1397,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
             <Text style={styles.sectionTitle}>Balik dan Ganti Catatan Upah</Text>
             <Text style={styles.muted}>Data lama tetap menjadi jejak. Sistem membalik catatan lama dan membuat catatan pengganti tanpa mengubah baris ledger asal.</Text>
             <Text style={styles.muted}>
-              {editAbsTarget?.tanggal} · {editAbsTarget?.kegiatan ?? "-"}
+              {editAbsTarget?.tanggal ? formatTanggalNota(editAbsTarget.tanggal, true) : "-"} · {editAbsTarget?.kegiatan ?? "-"}
             </Text>
             <Text style={styles.label}>Tanggal (YYYY-MM-DD)</Text>
             <TextInput
@@ -1438,7 +1461,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
               Persiapan pembayaran — upah dengan status belum, dikelompokkan per pekerja.
             </Text>
             {rekapLoading ? (
-              <ActivityIndicator style={{ marginVertical: 20 }} color="#2E7D32" />
+              <ActivityIndicator style={{ marginVertical: 20 }} color={warna.sukses} />
             ) : rekapRows.length === 0 ? (
               <Text style={styles.muted}>Tidak ada upah yang belum dibayar.</Text>
             ) : (
@@ -1447,7 +1470,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                   <View key={g.pekerjaId} style={styles.card}>
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                       <Text style={styles.value}>{g.nama}</Text>
-                      <Text style={{ fontWeight: "700", color: "#C62828" }}>
+                      <Text style={{ fontWeight: "700", color: warna.merah }}>
                         {formatRupiah(g.totalSisa)}
                       </Text>
                     </View>
@@ -1457,13 +1480,13 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                     </Text>
                     {g.items.map((it) => (
                       <Text key={it.id} style={[styles.muted, { marginTop: 2 }]}>
-                        • {it.tanggal} · {it.jumlah_hari} hari · {it.kegiatan ?? "-"} —{" "}
+                        • {formatTanggalNota(it.tanggal, true)} · {it.jumlah_hari} hari · {it.kegiatan ?? "-"} —{" "}
                         {formatRupiah(it.sisa)}
                       </Text>
                     ))}
                   </View>
                 ))}
-                <View style={[styles.card, { backgroundColor: "#E8F5E9" }]}>
+                <View style={[styles.card, { backgroundColor: warna.hijauPucat }]}>
                   <Text style={styles.value}>
                     TOTAL: {formatRupiah(rekapRows.reduce((a, g) => a + g.totalSisa, 0))}
                   </Text>
@@ -1505,7 +1528,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 <View style={[styles.card, { marginTop: 8 }]}>
                   <Text style={styles.muted}>Rekap ({detailPekerjaAbsensi.length} catatan):</Text>
                   <Text style={styles.muted}>Total hari: {totHari} · Total upah: {formatRupiah(totUpah)}</Text>
-                  <Text style={styles.muted}>Terbayar: {formatRupiah(totTerbayar)} · Sisa: <Text style={{ color: "#C62828", fontWeight: "700" }}>{formatRupiah(totSisa)}</Text></Text>
+                  <Text style={styles.muted}>Terbayar: {formatRupiah(totTerbayar)} · Sisa: <Text style={{ color: warna.merah, fontWeight: "700" }}>{formatRupiah(totSisa)}</Text></Text>
                 </View>
               );
             })()}
@@ -1541,16 +1564,16 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
                 <View key={a.id} style={styles.card}>
                   <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                     <Text style={styles.muted}>
-                      {a.tanggal} · {a.jumlah_hari} hari ·{" "}
+                      {formatTanggalNota(a.tanggal, true)} · {a.jumlah_hari} hari ·{" "}
                       {Number(a.terbayar ?? 0) > 0 && a.status_bayar === "belum"
                         ? `Sisa ${formatRupiah(Math.max(0, Number(a.upah) - Number(a.terbayar)))}`
                         : formatRupiah(Number(a.upah))}
                     </Text>
                     {a.terkunci ? (
-                      <Text style={{ color: "#9E9E9E", fontWeight: "700", fontSize: 12 }}>Terkunci</Text>
+                      <Text style={{ color: warna.nonaktif, fontWeight: "700", fontSize: 12 }}>Terkunci</Text>
                     ) : (
                       <TouchableOpacity onPress={() => bukaKoreksiAbsensi(a)}>
-                        <Text style={{ color: "#1565C0", fontWeight: "700", fontSize: 12 }}>Koreksi</Text>
+                        <Text style={{ color: warna.biru, fontWeight: "700", fontSize: 12 }}>Koreksi</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -1563,6 +1586,7 @@ export default function PekerjaScreen({ onBack, siklusId: siklusIdProp }: { onBa
           </View>
         </View>
       </Modal>
+      {modalTtd}
     </View>
   );
 }
@@ -1575,59 +1599,59 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4, marginTop: 6 },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 12, flexWrap: "wrap" },
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   secondaryBtn: {
     minHeight: 48,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#2E7D32",
+    borderColor: warna.hijau,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  secondaryBtnText: { color: warna.hijau, fontSize: 16, fontWeight: "700" },
   cancelBtn: {
     minHeight: 48,
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  cancelBtnText: { color: warna.teksLembut, fontSize: 16, fontWeight: "600" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 20,
     gap: 4,
@@ -1635,11 +1659,11 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 4 },
   chip: {
@@ -1647,12 +1671,12 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
-  chipText: { fontSize: 13, color: "#424242" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  chipActive: { backgroundColor: warna.hijau, borderColor: warna.hijau },
+  chipText: { fontSize: 13, color: warna.teksLembut },
+  chipTextActive: { color: warna.putih, fontWeight: "700" },
   statusBadge: {
     paddingHorizontal: 12,
     paddingVertical: 4,
@@ -1660,9 +1684,9 @@ const styles = StyleSheet.create({
     minWidth: 60,
     alignItems: "center",
   },
-  statusLunas: { backgroundColor: "#E8F5E9" },
-  statusBelum: { backgroundColor: "#FFEBEE" },
+  statusLunas: { backgroundColor: warna.hijauPucat },
+  statusBelum: { backgroundColor: warna.merahMuda },
   statusText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
-  statusTextLunas: { color: "#2E7D32" },
-  statusTextBelum: { color: "#C62828" },
+  statusTextLunas: { color: warna.hijau },
+  statusTextBelum: { color: warna.merah },
 });

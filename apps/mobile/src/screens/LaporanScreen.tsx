@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -14,7 +15,8 @@ import { cekStatusDana, hitungKebutuhanTunai, hitungPersentaseTerdampak, ringkas
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { formatPersenBps, formatRupiah } from "../lib/format";
-import { getErrMsg, hitungHst, todayIso } from "../lib/utils";
+import { getErrMsg, getPenggunaNama, hitungHst, todayIso } from "../lib/utils";
+import { useModalTtd, type PihakTtd } from "../components/TtdMultiModal";
 import { hitungProyeksiBerjalan } from "../lib/proyeksi";
 import { muatDataBiayaBerjalan } from "../lib/biayaBerjalan";
 import { muatLaporanPembelian } from "../lib/laporanPembelian";
@@ -96,6 +98,15 @@ export default function LaporanScreen({
   const [generating, setGenerating] = useState(false);
   const [filterBeli, setFilterBeli] = useState({ toko: "", produk: "", merek: "", sumber: "", dari: "", sampai: "" });
 
+  // Blok TTD bersama untuk semua laporan cetak
+  const { mintaTtd, modalTtd } = useModalTtd();
+  const [pengelolaNama, setPengelolaNama] = useState("");
+  useEffect(() => {
+    void getPenggunaNama().then((n) => {
+      if (n) setPengelolaNama(n);
+    });
+  }, []);
+
   const muat = useCallback(async () => {
     setLoading(true);
     try {
@@ -170,12 +181,27 @@ export default function LaporanScreen({
         if (!jendela) { tampilkanError("Cetak belum terbuka", "Izinkan jendela cetak pada peramban."); return; }
       }
     }
+    // Pembungkus TTD: tiap cabang laporan mengisi `pihak` yang sesuai kolom TTD dokumennya.
+    const pengelola = { peran: "Pengelola", nama: pengelolaNama || undefined };
+    const saksi = { peran: "Saksi" };
+    const saksiInvestor = { peran: "Saksi Investor" };
+    const pihakPetugas = [{ peran: "Petugas Lapangan" }, pengelola];
+    const pihakPetugasPanel = [{ peran: "Petugas" }, pengelola];
+    const pihakSaksi = [pengelola, saksi];
+    const pihakSaksiInvestor = [pengelola, saksiInvestor];
+    const cetakTtd = (judul: string, pihak: PihakTtd[], params: object, cetak: (p: any) => void) =>
+      mintaTtd({
+        judul,
+        ringkasan: [`Siklus: ${siklus.nama}`, `Periode: ${dari} s/d ${sampai}`],
+        pihak,
+        jalankan: (ttd) => cetak({ ...params, ttd }),
+      });
     setGenerating(true);
     try {
       if (jenis === "pembelian_rinci") {
         const { rows, ringkasan } = await muatLaporanPembelian(siklus.id, dari, sampai, filterBeli);
-        cetakLaporanPembelianRinci({ siklus: siklus.nama, dari, sampai, rows, ringkasan, jendela,
-          filter: [filterBeli.toko && `Toko ${filterBeli.toko}`, filterBeli.produk && `Produk ${filterBeli.produk}`, filterBeli.merek && `Merek ${filterBeli.merek}`, filterBeli.sumber && `Sumber ${filterBeli.sumber}`].filter(Boolean).join(' · ') });
+        cetakTtd("Laporan Pembelian Produk", pihakPetugasPanel, { siklus: siklus.nama, dari, sampai, rows, ringkasan, jendela,
+          filter: [filterBeli.toko && `Toko ${filterBeli.toko}`, filterBeli.produk && `Produk ${filterBeli.produk}`, filterBeli.merek && `Merek ${filterBeli.merek}`, filterBeli.sumber && `Sumber ${filterBeli.sumber}`].filter(Boolean).join(' · ') }, cetakLaporanPembelianRinci);
       } else if (jenis === "aktivitas") {
         const [{ data: app }, petakMap, produkMap, { data: ops }, { data: pk }] = await Promise.all([
           supabase
@@ -192,7 +218,7 @@ export default function LaporanScreen({
         ]);
         const opMap = new Map((ops ?? []).map((o: any) => [o.id, o.nama]));
         const pkMap = new Map((pk ?? []).map((p: any) => [p.id, p.nama]));
-        cetakLaporanAktivitas({
+        cetakTtd("Laporan Aktivitas Lapangan", pihakPetugas, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -217,7 +243,7 @@ export default function LaporanScreen({
                   ? opMap.get(a.operator_id)
                   : undefined,
           })),
-        });
+        }, cetakLaporanAktivitas);
       } else if (jenis === "panen") {
         const [petakMap] = await Promise.all([namaPetakMap()]);
         const { data: petik } = await supabase
@@ -227,7 +253,7 @@ export default function LaporanScreen({
           .gte("tanggal", dari)
           .lte("tanggal", sampai)
           .order("tanggal", { ascending: true });
-        cetakLaporanPanen({
+        cetakTtd("Laporan Panen", pihakPetugas, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -243,7 +269,7 @@ export default function LaporanScreen({
             omzet: Number(p.omzet),
             pembeli: p.pembeli ?? "",
           })),
-        });
+        }, cetakLaporanPanen);
       } else if (jenis === "stok") {
         const [produkMap, { data: beli }, { data: appSemua }, { data: beliSemua }] =
           await Promise.all([
@@ -291,7 +317,7 @@ export default function LaporanScreen({
             nilaiSisaPasti: stok.nilaiSisaPasti,
           };
         });
-        cetakLaporanStokPembelian({
+        cetakTtd("Laporan Pembelian & Stok", pihakPetugas, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -305,7 +331,7 @@ export default function LaporanScreen({
             sumber_dana: b.sumber_dana,
           })),
           stok: stokRows,
-        });
+        }, cetakLaporanStokPembelian);
       } else if (jenis === "utang") {
         const [{ data: piu }, { data: piuPel }, { data: ut }, { data: utPel }, { data: piuKas }, { data: utKas }, { data: akunDana }] =
           await Promise.all([
@@ -357,7 +383,7 @@ export default function LaporanScreen({
           arr.push({ tanggal: p.tanggal, jumlah: Number(p.jumlah), metode: p.metode ?? "", sumber: p.akun_id ? "Kas / rekening" : "Cadangan", akun: akunId ? akunNama.get(akunId) ?? "Akun tidak dikenal" : "", keterangan: p.keterangan ?? "" });
           riwayatUtang.set(p.utang_id, arr);
         }
-        cetakLaporanUtangPiutang({
+        cetakTtd("Laporan Utang & Piutang", pihakSaksi, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -381,7 +407,7 @@ export default function LaporanScreen({
             status: u.status,
             riwayat: (riwayatUtang.get(u.id) ?? []).sort((a, b) => a.tanggal.localeCompare(b.tanggal)),
           })),
-        });
+        }, cetakLaporanUtangPiutang);
       } else if (jenis === "biaya") {
         const { data: abs } = await supabase
           .from("v_absensi_aktif")
@@ -404,7 +430,7 @@ export default function LaporanScreen({
           cur.hari += Number(a.jumlah_hari);
           perKeg.set(k, cur);
         }
-        cetakLaporanBiayaAktivitas({
+        cetakTtd("Laporan Biaya per Aktivitas", pihakSaksi, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -419,14 +445,14 @@ export default function LaporanScreen({
             total: Number(k.total),
             sumber_dana: k.sumber_dana ?? "kas",
           })),
-        });
+        }, cetakLaporanBiayaAktivitas);
       } else if (jenis === "biaya_berjalan") {
         const data = await muatDataBiayaBerjalan(siklus.id, sampai);
         if (!data) {
           Alert.alert("Kosong", "Tidak ada data siklus.");
           return;
         }
-        cetakLaporanBiayaBerjalan({ data });
+        cetakTtd("Biaya Berjalan", pihakSaksi, { data }, cetakLaporanBiayaBerjalan);
       } else if (jenis === "kas") {
         const { data: akun } = await supabase
           .from("akun_dana")
@@ -478,7 +504,7 @@ export default function LaporanScreen({
         for (const p of pby.data ?? []) push(p.akun_id, p.tanggal, "Pelunasan pembelian", Number(p.jumlah), "keluar");
         for (const a of alokasi.data ?? []) push(a.akun_id, String(a.created_at).slice(0, 10), `Alokasi siklus · ${a.keterangan}`, Math.abs(Number(a.jumlah)), Number(a.jumlah) < 0 ? "keluar" : "masuk");
         const saldoSekarang = new Map((saldoSiklus.data ?? []).map((r: any) => [r.akun_id, Number(r.saldo)]));
-        cetakLaporanArusKasAkun({
+        cetakTtd("Laporan Arus Kas per Akun", pihakSaksi, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -495,7 +521,7 @@ export default function LaporanScreen({
               mutasi,
             };
           }),
-        });
+        }, cetakLaporanArusKasAkun);
       } else if (jenis === "kesehatan") {
         const [petakMap, obsResult] = await Promise.all([
           namaPetakMap(),
@@ -531,7 +557,7 @@ export default function LaporanScreen({
           cur.jumlahTerdampak += Number(o.jumlah_terdampak ?? 0);
           perPetak.set(nama, cur);
         }
-        cetakLaporanKesehatan({
+        cetakTtd("Laporan Kesehatan & Mortalitas Lahan", pihakPetugas, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -554,7 +580,7 @@ export default function LaporanScreen({
                 ? hitungPersentaseTerdampak(v.jumlahTerdampak, v.jumlahDiperiksa) : null,
             }))
             .sort((a, b) => b.totalMati - a.totalMati),
-        });
+        }, cetakLaporanKesehatan);
       } else if (jenis === "pemakaian") {
         const [{ data: app }, petakMap, produkMap, { data: ops }] = await Promise.all([
           supabase
@@ -603,7 +629,7 @@ export default function LaporanScreen({
             operator: a.operator_id ? opMap.get(a.operator_id) ?? "-" : "-",
           };
         });
-        cetakLaporanPemakaian({
+        cetakTtd("Laporan Pemakaian Produk", pihakPetugas, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -621,7 +647,7 @@ export default function LaporanScreen({
             }))
             .sort((a, b) => b.totalPakai - a.totalPakai),
           detail: detailRows,
-        });
+        }, cetakLaporanPemakaian);
       } else if (jenis === "cuaca") {
         const [petakMap, { data: obs }] = await Promise.all([
           namaPetakMap(),
@@ -678,7 +704,7 @@ export default function LaporanScreen({
               : rataPerMinggu <= 150
                 ? "Curah hujan sedang"
                 : "Curah hujan tinggi";
-        cetakLaporanCuaca({
+        cetakTtd("Laporan Cuaca", pihakPetugas, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -692,7 +718,7 @@ export default function LaporanScreen({
             kemarauTerpanjang: kemarauMax,
             klasifikasi,
           },
-        });
+        }, cetakLaporanCuaca);
       } else if (jenis === "proyeksi") {
         const invIds = await (async () => {
           const { data: invs } = await supabase
@@ -720,7 +746,7 @@ export default function LaporanScreen({
           (a, p: any) => a + (p.jumlah_tanaman != null ? Number(p.jumlah_tanaman) : 0),
           0,
         );
-        cetakLaporanProyeksi({
+        cetakTtd("Ringkasan Proyek Berjalan", pihakSaksiInvestor, {
           siklusNama: siklus.nama,
           sampai,
           modalProyek: siklus.kebutuhan_modal,
@@ -743,7 +769,7 @@ export default function LaporanScreen({
           roiPersen: siklus.kebutuhan_modal > 0 ? `${((proj.labaEstimasi / siklus.kebutuhan_modal) * 100).toFixed(1)}%` : "-",
           totalTanaman,
           biayaPerTanaman: totalTanaman > 0 ? Math.round(proj.biayaTotal / totalTanaman) : 0,
-        });
+        }, cetakLaporanProyeksi);
       } else if (jenis === "lahan") {
         // Lintas siklus: cocokkan petak berdasarkan nama lahan
         const [{ data: semuaSiklus }, { data: semuaPetak }, { data: semuaPetik }, { data: semuaObs }] =
@@ -802,7 +828,7 @@ export default function LaporanScreen({
             r.pengamatan += 1;
           }
         }
-        cetakLaporanRiwayatLahan({ baris: [...perKunci.values()] });
+        cetakTtd("Riwayat Lahan", pihakSaksi, { baris: [...perKunci.values()] }, cetakLaporanRiwayatLahan);
       } else {
         // modal: setoran tidak punya siklus_id — lewat investor
         const { data: invs } = await supabase
@@ -823,7 +849,7 @@ export default function LaporanScreen({
             .order("tanggal", { ascending: true });
           setoran = data ?? [];
         }
-        cetakLaporanModal({
+        cetakTtd("Laporan Penerimaan Modal", pihakSaksiInvestor, {
           siklusNama: siklus.nama,
           dari,
           sampai,
@@ -834,7 +860,7 @@ export default function LaporanScreen({
             jumlah: Number(s.jumlah),
             cara_bayar: s.cara_bayar,
           })),
-        });
+        }, cetakLaporanModal);
       }
     } catch (e) {
       jendela?.close();
@@ -867,10 +893,10 @@ export default function LaporanScreen({
       <Text style={styles.sectionTitle}>Laporan</Text>
       {onBukaBiayaBerjalan ? (
         <TouchableOpacity
-          style={[styles.card, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
+          style={[styles.card, { borderLeftWidth: 5, borderLeftColor: warna.hijau, backgroundColor: warna.hijauPucat }]}
           onPress={onBukaBiayaBerjalan}
         >
-          <Text style={[styles.label, { color: "#1B5E20" }]}>📊 Biaya Berjalan & Konversi ke kg →</Text>
+          <Text style={[styles.label, { color: warna.hijauTua }]}>📊 Biaya Berjalan & Konversi ke kg →</Text>
           <Text style={styles.muted}>
             Rincian biaya siklus berjalan, konversi rupiah ke kg cabai, dan riwayat pengeluaran.
           </Text>
@@ -878,7 +904,7 @@ export default function LaporanScreen({
       ) : null}
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#1B5E20" />
+          <ActivityIndicator size="large" color={warna.primary} />
         </View>
       ) : !siklus ? (
         <View style={styles.card}>
@@ -972,6 +998,7 @@ export default function LaporanScreen({
           </View>
         </>
       )}
+      {modalTtd}
     </View>
   );
 }
@@ -979,46 +1006,46 @@ export default function LaporanScreen({
 const styles = StyleSheet.create({
   stack: { gap: 12 },
   backBtn: { paddingVertical: 6 },
-  backBtnText: { color: "#1B5E20", fontWeight: "700" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
+  backBtnText: { color: warna.hijauTua, fontWeight: "700" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 14,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
   center: { padding: 40, alignItems: "center" },
-  muted: { color: "#666", fontSize: 13 },
-  input: { borderWidth: 1, borderColor: "#CBD5D0", borderRadius: 8, padding: 10, marginTop: 6, backgroundColor: "#fff" },
-  label: { fontWeight: "700", fontSize: 13, color: "#333", marginBottom: 6 },
+  muted: { color: warna.abu_666666, fontSize: 13 },
+  input: { borderWidth: 1, borderColor: warna.sage_CBD5D0, borderRadius: 8, padding: 10, marginTop: 6, backgroundColor: warna.putih },
+  label: { fontWeight: "700", fontSize: 13, color: warna.abu_333333, marginBottom: 6 },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#1B5E20",
-    backgroundColor: "#fff",
+    borderColor: warna.hijauTua,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#1B5E20" },
-  chipText: { color: "#1B5E20", fontWeight: "700", fontSize: 12 },
-  chipTextActive: { color: "#fff" },
+  chipActive: { backgroundColor: warna.hijauTua },
+  chipText: { color: warna.hijauTua, fontWeight: "700", fontSize: 12 },
+  chipTextActive: { color: warna.putih },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 10 },
   flexBtn: { flex: 1 },
   primaryBtn: {
-    backgroundColor: "#1B5E20",
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: "center",
   },
-  primaryBtnText: { color: "#fff", fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontWeight: "700" },
   secondaryBtn: {
     borderWidth: 1,
-    borderColor: "#1B5E20",
+    borderColor: warna.hijauTua,
     borderRadius: 10,
     paddingVertical: 12,
     alignItems: "center",
   },
-  secondaryBtnText: { color: "#1B5E20", fontWeight: "700" },
+  secondaryBtnText: { color: warna.hijauTua, fontWeight: "700" },
 });

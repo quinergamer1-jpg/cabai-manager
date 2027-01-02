@@ -33,6 +33,8 @@ Daftar lengkap ada di `docs/keputusan.md`. Ringkasnya:
 - Hapus = soft delete (`deleted_at`).
 - Setiap fitur wajib punya tes. Tes dari `tests/fixtures/contoh-uji.json` harus lulus sebelum fitur dianggap selesai.
 - Teks antarmuka dalam Bahasa Indonesia. Tidak ada teks Inggris di layar pengguna.
+- Semua warna UI wajib lewat `warna.*` dari `apps/mobile/src/lib/tema.ts`. Dilarang literal `#rrggbb`/`rgb()`/`rgba()` di file lain; pengecualian hanya backdrop modal/dialog dan bayangan (token `latarModal`, `latarKamera`, `latarDialogWeb`, `bayangan`).
+- Blok tanda tangan dokumen cetak wajib lewat `blokTtdHtml()` di `apps/mobile/src/lib/cetak.ts`; setiap fungsi `cetak*` menerima param opsional `ttd?: PihakTtd[]`. UI TTD memakai `useModalTtd()` dari `src/components/TtdMultiModal.tsx`.
 
 ## 4. Larangan
 - Dilarang menyimpan NIK, nomor rekening, atau data pribadi investor selain nama.

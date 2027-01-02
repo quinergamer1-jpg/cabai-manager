@@ -4,6 +4,7 @@ import { formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { getErrMsg } from "../lib/utils";
+import { warna } from "../lib/tema";
 
 interface PetikanRow {
   id: string;
@@ -111,7 +112,7 @@ export default function GrafikScreen({
       ) : null}
 
       {loading ? (
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
       ) : data.length === 0 ? (
         <View style={styles.card}>
           <Text style={styles.muted}>Belum ada data petikan untuk digambar.</Text>
@@ -200,20 +201,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  label: { fontSize: 14, color: "#616161", fontWeight: "600" },
-  value: { fontSize: 16, fontWeight: "600", color: "#212121", marginTop: 4 },
-  muted: { fontSize: 14, color: "#757575" },
+  label: { fontSize: 14, color: warna.teksPudar, fontWeight: "600" },
+  value: { fontSize: 16, fontWeight: "600", color: warna.teks, marginTop: 4 },
+  muted: { fontSize: 14, color: warna.teksPudar2 },
   statGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -223,19 +224,19 @@ const styles = StyleSheet.create({
   statItem: {
     flexGrow: 1,
     flexBasis: "30%",
-    backgroundColor: "#F5F7F5",
+    backgroundColor: warna.latar,
     borderRadius: 8,
     padding: 10,
   },
-  statLabel: { fontSize: 12, color: "#757575" },
-  statValue: { fontSize: 15, fontWeight: "700", color: "#212121", marginTop: 2 },
-  barLabel: { fontSize: 13, color: "#424242", fontWeight: "500" },
+  statLabel: { fontSize: 12, color: warna.teksPudar2 },
+  statValue: { fontSize: 15, fontWeight: "700", color: warna.teks, marginTop: 2 },
+  barLabel: { fontSize: 13, color: warna.teksLembut, fontWeight: "500" },
   barTrack: {
     height: 12,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
     borderRadius: 6,
     overflow: "hidden",
   },
-  barFill: { height: 12, backgroundColor: "#2E7D32", borderRadius: 6 },
-  barFillOmzet: { height: 12, backgroundColor: "#1565C0", borderRadius: 6 },
+  barFill: { height: 12, backgroundColor: warna.hijau, borderRadius: 6 },
+  barFillOmzet: { height: 12, backgroundColor: warna.biru, borderRadius: 6 },
 });

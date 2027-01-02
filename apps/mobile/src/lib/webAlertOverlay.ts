@@ -1,4 +1,5 @@
 import { Alert, Platform, type AlertButton } from "react-native";
+import { warna } from "./tema";
 
 let dipasang = false;
 
@@ -24,7 +25,7 @@ export function pasangDialogWeb(): void {
       alignItems: "center",
       justifyContent: "center",
       padding: "20px",
-      background: "rgba(12, 24, 16, 0.58)",
+      background: warna.latarDialogWeb,
       boxSizing: "border-box",
     });
 
@@ -38,9 +39,9 @@ export function pasangDialogWeb(): void {
       overflowY: "auto",
       padding: "22px",
       borderRadius: "16px",
-      background: "#ffffff",
-      color: "#17351f",
-      boxShadow: "0 18px 60px rgba(0,0,0,.28)",
+      background: warna.putih,
+      color: warna.hijau_17351F,
+      boxShadow: `0 18px 60px ${warna.bayangan}`,
       fontFamily: "system-ui, sans-serif",
     });
 
@@ -67,10 +68,10 @@ export function pasangDialogWeb(): void {
       Object.assign(button.style, {
         minHeight: "42px",
         padding: "8px 16px",
-        border: action.style === "cancel" ? "1px solid #b8c5ba" : "1px solid #1b5e20",
+        border: action.style === "cancel" ? `1px solid ${warna.sage_B8C5BA}` : `1px solid ${warna.hijauTua}`,
         borderRadius: "9px",
-        background: action.style === "cancel" ? "#f2f5f2" : "#1b5e20",
-        color: action.style === "cancel" ? "#17351f" : "#ffffff",
+        background: action.style === "cancel" ? warna.sage_F2F5F2 : warna.hijauTua,
+        color: action.style === "cancel" ? warna.hijau_17351F : warna.putih,
         fontSize: "15px",
         fontWeight: "700",
         cursor: "pointer",

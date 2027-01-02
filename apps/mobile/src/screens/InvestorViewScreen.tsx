@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Linking,
@@ -21,7 +22,10 @@ import {
   type ItemPangsa,
 } from "@cabai/core";
 import { formatHst, formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format";
+import { formatTanggalNota } from "../lib/tanggalNota";
 import { hitungHst } from "../lib/utils";
+import { blokTtdHtml, type PihakTtd } from "../lib/cetak";
+import { useModalTtd } from "../components/TtdMultiModal";
 
 interface InvestorData {
   investor: { nama: string; status: string };
@@ -284,7 +288,7 @@ function BlokPangsa({
   );
 }
 
-const WARNA_SEGMEN = ["#2E7D32", "#1565C0", "#F9A825", "#C62828", "#6A1B9A", "#00838F", "#EF6C00", "#546E7A"];
+const WARNA_SEGMEN = [warna.hijau, warna.biru, warna.kuning_F9A825, warna.merah, warna.ungu, warna.sian_00838F, warna.oranye_EF6C00, warna.biruAbu_546E7A];
 
 function StackedBar({ items }: { items: ItemPangsa[] }) {
   return (
@@ -363,19 +367,20 @@ function Bagian({
 function cetakLaporanInvestor(
   data: InvestorData,
   penutupan: NonNullable<InvestorData["penutupan"]>,
+  ttd?: PihakTtd[],
 ) {
   if (Platform.OS !== "web" || typeof window === "undefined") return;
   const baris = (t: string, v: string) =>
-    `<tr><td style="padding:6px 10px;border-bottom:1px solid #ddd">${t}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:right"><b>${v}</b></td></tr>`;
+    `<tr><td style="padding:6px 10px;border-bottom:1px solid ${warna.abu_DDDDDD}">${t}</td><td style="padding:6px 10px;border-bottom:1px solid ${warna.abu_DDDDDD};text-align:right"><b>${v}</b></td></tr>`;
   const setoranRows = data.setoran_sendiri
     .map(
       (s) =>
-        `<tr><td style="padding:6px 10px;border-bottom:1px solid #ddd">Tahap ${s.tahap} · ${s.tanggal}</td><td style="padding:6px 10px;border-bottom:1px solid #ddd;text-align:right">${formatRupiah(Number(s.jumlah))} (${s.metode_label ?? s.cara_bayar})</td></tr>`,
+        `<tr><td style="padding:6px 10px;border-bottom:1px solid ${warna.abu_DDDDDD}">Tahap ${s.tahap} · ${formatTanggalNota(s.tanggal, true)}</td><td style="padding:6px 10px;border-bottom:1px solid ${warna.abu_DDDDDD};text-align:right">${formatRupiah(Number(s.jumlah))} (${s.metode_label ?? s.cara_bayar})</td></tr>`,
     )
     .join("");
   const ditutup = penutupan.status_siklus === "ditutup";
   const html = `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Laporan Akhir - ${data.siklus.nama}</title>
-<style>body{font-family:Arial,sans-serif;padding:32px;color:#111;line-height:1.5}h1{font-size:18px;text-align:center}h2{font-size:14px;text-align:center;color:#444;font-weight:normal}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid #333;padding:8px;font-size:13px;text-align:left}.ttd{display:flex;justify-content:space-between;margin-top:48px}.ttd-box{width:42%;text-align:center}.ttd-space{height:64px}.note{font-size:12px;color:#555;margin-top:24px}</style></head><body>
+<style>body{font-family:Arial,sans-serif;padding:32px;color:${warna.abu_111111};line-height:1.5}h1{font-size:18px;text-align:center}h2{font-size:14px;text-align:center;color:${warna.abu_444444};font-weight:normal}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border:1px solid ${warna.abu_333333};padding:8px;font-size:13px;text-align:left}.ttd{display:flex;justify-content:space-between;margin-top:48px}.ttd-box{width:42%;text-align:center}.ttd-space{height:64px;display:flex;align-items:center;justify-content:center}.ttd-img{max-height:64px;max-width:180px}.note{font-size:12px;color:${warna.abu_555555};margin-top:24px}</style></head><body>
 <h1>LAPORAN AKHIR SIKLUS</h1>
 <h2>Siklus: <b>${data.siklus.nama}</b> · Investor: <b>${data.investor.nama}</b> · Status: <b>${ditutup ? "DITUTUP" : "BERJALAN (proyeksi)"}</b></h2>
 <h2>Ringkasan Keuangan</h2>
@@ -407,9 +412,9 @@ ${baris("Bagian laba yang sudah dibagikan ke investor ini", formatRupiah(penutup
 <h2>Setoran Modal Investor Ini</h2>
 <table><thead><tr><th>Tahap / Tanggal</th><th>Jumlah</th></tr></thead><tbody>${setoranRows || "<tr><td colspan='2'>Belum ada setoran</td></tr>"}</tbody></table>
 <h2>Aset Kontribusi atas Nama Investor Ini</h2>
-<table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Nilai</th><th>Bukti</th></tr></thead><tbody>${(data.posisi.kontribusi_non_tunai_sendiri ?? []).map((a) => `<tr><td>${a.tanggal}</td><td>${a.kategori} · ${a.uraian}</td><td style="text-align:right">${formatRupiah(a.nilai)}</td><td>${a.bukti_ref ?? "-"}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada aset non-tunai</td></tr>"}</tbody></table>
+<table><thead><tr><th>Tanggal</th><th>Uraian</th><th>Nilai</th><th>Bukti</th></tr></thead><tbody>${(data.posisi.kontribusi_non_tunai_sendiri ?? []).map((a) => `<tr><td>${formatTanggalNota(a.tanggal, true)}</td><td>${a.kategori} · ${a.uraian}</td><td style="text-align:right">${formatRupiah(a.nilai)}</td><td>${a.bukti_ref ?? "-"}</td></tr>`).join("") || "<tr><td colspan='4'>Tidak ada aset non-tunai</td></tr>"}</tbody></table>
 <p class="note">Dokumen ini digenerate otomatis dari data siklus. ${ditutup ? "Angka bersifat final sesuai siklus yang sudah ditutup." : "Status siklus masih berjalan — angka adalah proyeksi dan dapat berubah."}</p>
-<div class="ttd"><div class="ttd-box">Pengelola,<div class="ttd-space"></div>( ............................ )</div><div class="ttd-box">Investor,<div class="ttd-space"></div>( ${data.investor.nama} )</div></div>
+${blokTtdHtml(ttd ?? [{ peran: "Pengelola" }, { peran: "Investor", nama: data.investor.nama }])}
 </body></html>`;
   const win = window.open("", "_blank");
   if (!win) return;
@@ -427,6 +432,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
   const [pekerjaTerbuka, setPekerjaTerbuka] = useState<number | null>(null);
   const [ttdBusy, setTtdBusy] = useState<string | null>(null);
   const [ttdError, setTtdError] = useState<string | null>(null);
+  const { mintaTtd, modalTtd } = useModalTtd();
 
   const urlFungsi = () =>
     `${process.env.EXPO_PUBLIC_SUPABASE_URL ?? ""}/functions/v1/investor-view`;
@@ -484,7 +490,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat laporan investor...</Text>
       </View>
     );
@@ -532,7 +538,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
         {(data.posisi.aset_kontribusi_sendiri ?? 0) > 0 ? <Text style={styles.muted}>
           🧱 Aset kontribusi atas nama Anda: {formatRupiah(data.posisi.aset_kontribusi_sendiri ?? 0)} · modal diakui {formatRupiah(data.posisi.modal_diakui_sendiri ?? data.posisi.setoran_sendiri)}
         </Text> : null}
-        {(data.posisi.kontribusi_non_tunai_sendiri ?? []).map((a, i) => <Text key={`${a.tanggal}-${i}`} style={[styles.muted, { marginLeft: 10 }]}>• {a.tanggal} · {a.uraian}: {formatRupiah(a.nilai)}</Text>)}
+        {(data.posisi.kontribusi_non_tunai_sendiri ?? []).map((a, i) => <Text key={`${a.tanggal}-${i}`} style={[styles.muted, { marginLeft: 10 }]}>• {formatTanggalNota(a.tanggal, true)} · {a.uraian}: {formatRupiah(a.nilai)}</Text>)}
       </View>
 
       <View style={styles.card}>
@@ -555,16 +561,16 @@ export default function InvestorViewScreen({ token }: { token: string }) {
         <Text style={styles.muted}>💎 Sisa modal: {formatRupiah(data.posisi.sisa_modal)}</Text>
         {(data.posisi.modal_kembali_anda ?? 0) > 0 || (data.posisi.bagian_laba_anda ?? 0) > 0 ? (
           <>
-            <Text style={[styles.label, { marginTop: 6, color: "#1B5E20" }]}>
+            <Text style={[styles.label, { marginTop: 6, color: warna.hijauTua }]}>
               ✅ Sudah Anda terima (realisasi)
             </Text>
             {(data.posisi.modal_kembali_anda ?? 0) > 0 ? (
-              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+              <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
                 ↩️ Pengembalian modal yang sudah Anda terima: {formatRupiah(data.posisi.modal_kembali_anda ?? 0)}
               </Text>
             ) : null}
             {(data.posisi.bagian_laba_anda ?? 0) > 0 ? (
-              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+              <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
                 💰 Bagian laba yang sudah dibagikan: {formatRupiah(data.posisi.bagian_laba_anda ?? 0)}
               </Text>
             ) : null}
@@ -576,7 +582,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             <Text style={styles.muted}>
               📈 Laba akumulasi (sementara): {formatRupiah(data.posisi.laba_akumulasi)}
             </Text>
-            <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+            <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
               Estimasi bagian laba Anda (40% pemilik modal × porsi {formatPersenBps(data.posisi.porsi_bps)}):{" "}
               {formatRupiah(data.posisi.estimasi_laba_anda ?? 0)}
             </Text>
@@ -595,7 +601,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
         <Text style={[styles.muted, { marginBottom: 8 }]}>{TUJUAN_BUDIDAYA}</Text>
         {RENCANA_KERJA_SIKLUS.map((t) => (
           <View key={t.judul} style={{ marginBottom: 8 }}>
-            <Text style={[styles.label, { color: "#1B5E20", fontWeight: "700" }]}>{t.judul}</Text>
+            <Text style={[styles.label, { color: warna.hijauTua, fontWeight: "700" }]}>{t.judul}</Text>
             <Text style={[styles.muted, { fontSize: 12 }]}>{t.deskripsi}</Text>
             {varianUntukLahanBaru(t.varian, data.lahan_baru).map((v) => (
               <View key={v.label} style={{ marginTop: 4 }}>
@@ -627,7 +633,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               : `Proyeksi · laba ${formatRupiah(data.penutupan.laba_bersih)}`
           }
         >
-          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+          <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
             {data.penutupan.status_siklus === "ditutup"
               ? "✅ Siklus sudah ditutup — angka final."
               : "⏳ Siklus masih berjalan — angka di bawah adalah proyeksi."}
@@ -668,20 +674,20 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             → Kelompok pemilik modal 40%: {formatRupiah(data.penutupan.hak_investor_total)} · Pengelola 60%:{" "}
             {formatRupiah(data.penutupan.hak_pengelola_total)}
           </Text>
-          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+          <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
             Porsi Anda {formatPersenBps(data.penutupan.porsi_bps)}:{" "}
             {formatRupiah(data.penutupan.estimasi_hak_anda)}
             {data.penutupan.status_siklus === "ditutup" ? " (final)" : " (estimasi)"}
           </Text>
           {data.penutupan.sisa_kewajiban_anda != null &&
           data.penutupan.sisa_kewajiban_anda > 0 ? (
-            <Text style={[styles.muted, { fontWeight: "700", color: "#C62828" }]}>
+            <Text style={[styles.muted, { fontWeight: "700", color: warna.merah }]}>
               💸 Sisa kewajiban yang akan dibayarkan ke Anda:{" "}
               {formatRupiah(data.penutupan.sisa_kewajiban_anda)}
             </Text>
           ) : null}
           {data.penutupan.sisa_kewajiban_anda === 0 ? (
-            <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+            <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
               ✅ Kewajiban penutupan Anda sudah lunas.
             </Text>
           ) : null}
@@ -692,7 +698,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           </Text>
           {data.proyeksi_berjalan ? (
             <>
-              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20", marginTop: 8 }]}>
+              <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua, marginTop: 8 }]}>
                 Proyeksi berjalan (estimasi)
               </Text>
               <Text style={styles.muted}>
@@ -737,7 +743,17 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           {Platform.OS === "web" ? (
             <TouchableOpacity
               style={[styles.statusBadge, { alignSelf: "flex-start", marginTop: 8 }]}
-              onPress={() => cetakLaporanInvestor(data, data.penutupan!)}
+              onPress={() =>
+                mintaTtd({
+                  judul: "Laporan Akhir Siklus",
+                  ringkasan: [`Siklus: ${data.siklus.nama}`, `Investor: ${data.investor.nama}`],
+                  pihak: [
+                    { peran: "Pengelola" },
+                    { peran: "Investor", nama: data.investor.nama },
+                  ],
+                  jalankan: (ttd) => cetakLaporanInvestor(data, data.penutupan!, ttd),
+                })
+              }
             >
               <Text style={styles.statusBadgeText}>🖨 Simpan / Cetak PDF Laporan Ini</Text>
             </TouchableOpacity>
@@ -748,7 +764,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
       {data.posisi_kas ? (
         <View style={styles.card}>
           <Text style={styles.label}>💵 Posisi Kas & Saldo Digital</Text>
-          <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+          <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
             Total kas & bank: {formatRupiah(data.posisi_kas.total)}
           </Text>
           {data.posisi_kas.akun.length === 0 ? (
@@ -759,7 +775,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                 <Text style={styles.muted}>
                   {a.nama} · {a.jenis === "bank" ? "Bank" : a.jenis === "ewallet" ? "E-Wallet" : "Kas Tunai"}
                 </Text>
-                <Text style={[styles.muted, { fontWeight: "700", color: a.saldo < 0 ? "#C62828" : "#212121" }]}>
+                <Text style={[styles.muted, { fontWeight: "700", color: a.saldo < 0 ? warna.merah : warna.teks }]}>
                   {formatRupiah(a.saldo)}
                 </Text>
               </View>
@@ -788,7 +804,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             {formatRupiah(data.budidaya.piutang_lunas)}
           </Text>
           {(data.budidaya.total_tanaman_mati ?? 0) > 0 ? (
-            <Text style={[styles.muted, { fontWeight: "700", color: "#C62828" }]}>
+            <Text style={[styles.muted, { fontWeight: "700", color: warna.merah }]}>
               🪦 Total tanaman mati tercatat: {data.budidaya.total_tanaman_mati}
             </Text>
           ) : null}
@@ -843,12 +859,12 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             <Text
               style={[
                 styles.muted,
-                { fontWeight: "700", color: ringkasan.marginPerKg >= 0 ? "#1B5E20" : "#C62828" },
+                { fontWeight: "700", color: ringkasan.marginPerKg >= 0 ? warna.hijauTua : warna.merah },
               ]}
             >
               Margin per kg: {formatRupiah(ringkasan.marginPerKg)}
             </Text>
-            <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20", marginTop: 4 }]}>
+            <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua, marginTop: 4 }]}>
               Omzet akumulasi menutup ±{pctModalTertutup}% dari modal {formatRupiah(data.siklus.kebutuhan_modal)}
             </Text>
             {sisaModal > 0 ? (
@@ -880,7 +896,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                 ) : null}
               </View>
             ) : (
-              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+              <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
                 ✅ Sisa modal sudah Rp0 — modal investasi telah kembali penuh.
               </Text>
             )}
@@ -889,13 +905,13 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                 <Text style={[styles.label, { marginBottom: 4 }]}>Grafik panen per petikan</Text>
                 {panenList.map((p, i) => (
                   <View key={i} style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
-                    <Text style={[styles.muted, { width: 78, fontSize: 11 }]}>{p.tanggal}</Text>
-                    <View style={{ flex: 1, height: 12, backgroundColor: "#E8F5E9", borderRadius: 3, overflow: "hidden" }}>
+                    <Text style={[styles.muted, { width: 135, fontSize: 11 }]}>{formatTanggalNota(p.tanggal, true)}</Text>
+                    <View style={{ flex: 1, height: 12, backgroundColor: warna.hijauPucat, borderRadius: 3, overflow: "hidden" }}>
                       <View
                         style={{
                           width: `${Math.max(2, (p.kg / maxKg) * 100)}%`,
                           height: "100%",
-                          backgroundColor: "#2E7D32",
+                          backgroundColor: warna.hijau,
                         }}
                       />
                     </View>
@@ -1020,14 +1036,14 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                   <View key={k.bulan} style={{ marginTop: 6 }}>
                     <Text style={[styles.muted, { fontSize: 11 }]}>{k.bulan}</Text>
                     <View style={{ flexDirection: "row", alignItems: "center", height: 10, marginTop: 2 }}>
-                      <View style={{ width: `${(k.masuk / maxKas) * 100}%`, height: "100%", backgroundColor: "#2E7D32", borderRadius: 2 }} />
+                      <View style={{ width: `${(k.masuk / maxKas) * 100}%`, height: "100%", backgroundColor: warna.hijau, borderRadius: 2 }} />
                     </View>
                     <View style={{ flexDirection: "row", alignItems: "center", height: 10, marginTop: 2 }}>
-                      <View style={{ width: `${(k.keluar / maxKas) * 100}%`, height: "100%", backgroundColor: "#C62828", borderRadius: 2 }} />
+                      <View style={{ width: `${(k.keluar / maxKas) * 100}%`, height: "100%", backgroundColor: warna.merah, borderRadius: 2 }} />
                     </View>
                     <Text style={[styles.muted, { fontSize: 11 }]}>
-                      <Text style={{ color: "#2E7D32" }}>■ Masuk</Text> {formatRupiah(k.masuk)} ·{" "}
-                      <Text style={{ color: "#C62828" }}>■ Keluar</Text> {formatRupiah(k.keluar)}
+                      <Text style={{ color: warna.hijau }}>■ Masuk</Text> {formatRupiah(k.masuk)} ·{" "}
+                      <Text style={{ color: warna.merah }}>■ Keluar</Text> {formatRupiah(k.keluar)}
                     </Text>
                   </View>
                 ))}
@@ -1045,12 +1061,12 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           {data.transparansi.periode.length > 0 ? (
             <Bagian
               judul={`📋 Riwayat Periode (${data.transparansi.periode.length})`}
-              ringkasan={data.transparansi.periode[0]?.tanggal ?? ""}
+              ringkasan={data.transparansi.periode[0]?.tanggal ? formatTanggalNota(data.transparansi.periode[0].tanggal, true) : ""}
             >
               {data.transparansi.periode.map((p) => (
                 <View key={p.nomor} style={styles.rowItem}>
                   <Text style={styles.muted}>
-                    Periode #{p.nomor} · {p.tanggal} · {p.status === "dikunci" ? "Terkunci" : "Draft"}
+                    Periode #{p.nomor} · {formatTanggalNota(p.tanggal, true)} · {p.status === "dikunci" ? "Terkunci" : "Draft"}
                   </Text>
                   <Text style={styles.muted}>
                     Kas {formatRupiah(p.kas_tersedia)} · Cadangan +{formatRupiah(p.cadangan_masuk)} · Modal
@@ -1065,12 +1081,12 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           {data.transparansi.aktivitas.length > 0 ? (
             <Bagian
               judul={`🧑‍🌾 Aktivitas Lapangan (${data.transparansi.aktivitas.length} terakhir)`}
-              ringkasan={data.transparansi.aktivitas[0]?.tanggal ?? ""}
+              ringkasan={data.transparansi.aktivitas[0]?.tanggal ? formatTanggalNota(data.transparansi.aktivitas[0].tanggal, true) : ""}
             >
               {data.transparansi.aktivitas.map((a, i) => (
                 <View key={i} style={styles.rowItem}>
                   <Text style={styles.muted}>
-                    {a.tanggal} · {LABEL_JENIS[a.jenis] ?? a.jenis} · {a.produk} {a.jumlah_habis}
+                    {formatTanggalNota(a.tanggal, true)} · {LABEL_JENIS[a.jenis] ?? a.jenis} · {a.produk} {a.jumlah_habis}
                     {a.satuan_dosis ? ` ${a.satuan_dosis}` : ""}
                     {a.dosis != null ? ` (dosis ${a.dosis})` : ""}
                     {a.volume_air_liter != null ? ` · ${a.volume_air_liter}L air` : ""}
@@ -1089,12 +1105,12 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           {data.transparansi.pengamatan.length > 0 ? (
             <Bagian
               judul={`🔍 Pengamatan Lapangan (${data.transparansi.pengamatan.length})`}
-              ringkasan={data.transparansi.pengamatan[0]?.tanggal ?? ""}
+              ringkasan={data.transparansi.pengamatan[0]?.tanggal ? formatTanggalNota(data.transparansi.pengamatan[0].tanggal, true) : ""}
             >
               {data.transparansi.pengamatan.map((o, i) => (
                 <View key={i} style={styles.rowItem}>
                   <Text style={styles.muted}>
-                    {o.tanggal} · {o.jenis}
+                    {formatTanggalNota(o.tanggal, true)} · {o.jenis}
                     {o.cuaca ? ` (${o.cuaca.replace("_", " ")})` : ""}
                     {o.curah_hujan_mm != null ? ` · ${o.curah_hujan_mm} mm` : ""}
                     {o.tingkat ? ` (${o.tingkat})` : ""}
@@ -1112,12 +1128,12 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                           if (typeof window !== "undefined") window.open(o.bukti_ref!, "_blank");
                         }}
                       >
-                        <Text style={[styles.muted, { fontSize: 12, color: "#1565C0", textDecorationLine: "underline" }]}>
+                        <Text style={[styles.muted, { fontSize: 12, color: warna.biru, textDecorationLine: "underline" }]}>
                           📎 Lihat Foto / Bukti Telegram
                         </Text>
                       </TouchableOpacity>
                     ) : (
-                      <Text style={[styles.muted, { fontSize: 12, color: "#1565C0" }]}>
+                      <Text style={[styles.muted, { fontSize: 12, color: warna.biru }]}>
                         📎 ID Bukti Telegram: {o.bukti_ref}
                       </Text>
                     )
@@ -1135,7 +1151,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               {data.transparansi.pengeluaran.map((e, i) => (
                 <View key={i} style={styles.rowItem}>
                   <Text style={styles.muted}>
-                    {e.tanggal} · {LABEL_KATEGORI[e.kategori] ?? e.kategori} · {e.keterangan}
+                    {formatTanggalNota(e.tanggal, true)} · {LABEL_KATEGORI[e.kategori] ?? e.kategori} · {e.keterangan}
                   </Text>
                   <Text style={styles.muted}>
                     {formatRupiah(e.total)} · {LABEL_SUMBER[e.sumber_dana] ?? e.sumber_dana}
@@ -1154,7 +1170,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               {data.transparansi.pembelian.map((b, i) => (
                 <View key={i} style={styles.rowItem}>
                   <Text style={styles.muted}>
-                    {b.tanggal} · {b.produk} · {b.supplier}
+                    {formatTanggalNota(b.tanggal, true)} · {b.produk} · {b.supplier}
                   </Text>
                   <Text style={styles.muted}>
                     {formatRupiah(b.total)} · {LABEL_SUMBER[b.sumber_dana] ?? b.sumber_dana}
@@ -1171,7 +1187,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
             >
               {(data.transparansi.stok_per_produk ?? []).map((s, i) => (
                 <View key={`${s.produk}-${i}`} style={styles.rowItem}>
-                  <Text style={[styles.label, { color: "#1B5E20" }]}>{s.produk}</Text>
+                  <Text style={[styles.label, { color: warna.hijauTua }]}>{s.produk}</Text>
                   <Text style={styles.muted}>Masuk {s.jumlah_masuk} · dipakai {s.jumlah_terpakai} · sisa <Text style={{ fontWeight: "700" }}>{s.jumlah_sisa} {s.satuan}</Text></Text>
                   <Text style={styles.muted}>Riwayat toko: {s.toko_sumber.join(", ") || "-"}</Text>
                   <Text style={styles.muted}>Sumber dana: {s.sumber_dana.map((x) => LABEL_SUMBER[x] ?? x).join(", ") || "-"}</Text>
@@ -1205,7 +1221,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                             if (typeof window !== "undefined") window.open(url, "_blank");
                           }}
                         >
-                          <Text style={[styles.muted, { fontSize: 12, color: "#1565C0", textDecorationLine: "underline" }]}>
+                          <Text style={[styles.muted, { fontSize: 12, color: warna.biru, textDecorationLine: "underline" }]}>
                             📍 Buka Lokasi Google Maps
                           </Text>
                         </TouchableOpacity>
@@ -1233,7 +1249,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
                           w.riwayat.map((r, j) => (
                             <View key={j} style={{ marginTop: 4 }}>
                               <Text style={styles.muted}>
-                                {r.tanggal} · {r.kegiatan}
+                                {formatTanggalNota(r.tanggal, true)} · {r.kegiatan}
                                 {r.kg_pekerja ? ` · ${r.kg_pekerja} kg` : ""}
                                 {r.jumlah_hari ? ` · ${r.jumlah_hari} hari` : ""}
                               </Text>
@@ -1263,7 +1279,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               {data.transparansi.talangan.map((t, i) => (
                 <View key={i} style={styles.rowItem}>
                   <Text style={styles.muted}>
-                    {t.tanggal} · {t.pemberi} · {t.tujuan}
+                    {formatTanggalNota(t.tanggal, true)} · {t.pemberi} · {t.tujuan}
                   </Text>
                   <Text style={[styles.muted, { fontWeight: "700" }]}>
                     {formatRupiah(t.jumlah)} · {t.status === "lunas" ? "Lunas" : "Belum lunas"}
@@ -1281,7 +1297,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               {(data.transparansi.cadangan_mutasi ?? []).map((m, i) => (
                 <View key={i} style={styles.rowItem}>
                   <Text style={styles.muted}>
-                    {m.tanggal} · {m.jenis === "masuk" ? "➕ Masuk" : "➖ Keluar"} · {m.keterangan || "-"}
+                    {formatTanggalNota(m.tanggal, true)} · {m.jenis === "masuk" ? "➕ Masuk" : "➖ Keluar"} · {m.keterangan || "-"}
                   </Text>
                   <Text style={styles.muted}>
                     {formatRupiah(m.jumlah)} · sisa {formatRupiah(m.saldo_sesudah)}
@@ -1303,7 +1319,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           data.setoran_sendiri.map((s, i) => (
             <View key={i} style={styles.rowItem}>
               <Text style={styles.muted}>
-                Tahap {s.tahap} · {s.tanggal}
+                Tahap {s.tahap} · {formatTanggalNota(s.tanggal, true)}
               </Text>
               <Text style={styles.muted}>
                 {formatRupiah(Number(s.jumlah))} ({s.metode_label ?? s.cara_bayar})
@@ -1323,7 +1339,7 @@ export default function InvestorViewScreen({ token }: { token: string }) {
           data.petikan_terakhir.map((p, i) => (
             <View key={i} style={styles.rowItem}>
               <Text style={styles.muted}>
-                📅 {p.tanggal}
+                📅 {formatTanggalNota(p.tanggal, true)}
               </Text>
               <Text style={styles.muted}>
                 ⚖ {p.kg} kg · 💰 {formatRupiah(Number(p.omzet))}
@@ -1352,29 +1368,28 @@ export default function InvestorViewScreen({ token }: { token: string }) {
               </Text>
               <Text style={styles.muted}>💵 {formatRupiah(k.jumlah)}</Text>
               {k.ttd_at ? (
-                <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600" }]}>
+                <Text style={[styles.muted, { color: warna.hijauTua, fontWeight: "600" }]}>
                   ✅ Diterima & ditandatangani oleh {k.ttd_oleh} ({String(k.ttd_at).slice(0, 10)})
                 </Text>
               ) : null}
               {k.ttd_pengelola_at ? (
-                <Text style={[styles.muted, { color: "#37474F", fontSize: 12 }]}>
+                <Text style={[styles.muted, { color: warna.biruAbu_37474F, fontSize: 12 }]}>
                   ✍️ Diserahkan & ditandatangani pengelola: {k.ttd_pengelola_oleh} ({String(k.ttd_pengelola_at).slice(0, 10)})
                 </Text>
               ) : null}
               {!k.ttd_at ? (
                 <TouchableOpacity
                   style={{
-                    backgroundColor: "#1B5E20",
+                    backgroundColor: ttdBusy === k.id ? warna.nonaktif : warna.hijauTua,
                     borderRadius: 8,
                     paddingVertical: 8,
                     alignItems: "center",
                     marginTop: 4,
-                    opacity: ttdBusy === k.id ? 0.6 : 1,
                   }}
                   disabled={ttdBusy !== null}
                   onPress={() => tandaTerimaKuitansi(k.id)}
                 >
-                  <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13 }}>
+                  <Text style={{ color: warna.putih, fontWeight: "700", fontSize: 13 }}>
                     {ttdBusy === k.id ? "Mengirim..." : "✍️ Tanda Terima Kuitansi"}
                   </Text>
                 </TouchableOpacity>
@@ -1403,44 +1418,45 @@ export default function InvestorViewScreen({ token }: { token: string }) {
         </Text>
         <View style={{ flexDirection: "row", gap: 8 }}>
           <TouchableOpacity
-            style={{ flex: 1, backgroundColor: "#1B5E20", borderRadius: 8, paddingVertical: 10, alignItems: "center" }}
+            style={{ flex: 1, backgroundColor: warna.hijauTua, borderRadius: 8, paddingVertical: 10, alignItems: "center" }}
             onPress={() => bukaEkspor("csv")}
           >
-            <Text style={{ color: "#fff", fontWeight: "700" }}>⬇️ Unduh CSV</Text>
+            <Text style={{ color: warna.putih, fontWeight: "700" }}>⬇️ Unduh CSV</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={{ flex: 1, backgroundColor: "#37474F", borderRadius: 8, paddingVertical: 10, alignItems: "center" }}
+            style={{ flex: 1, backgroundColor: warna.biruAbu_37474F, borderRadius: 8, paddingVertical: 10, alignItems: "center" }}
             onPress={() => bukaEkspor("json")}
           >
-            <Text style={{ color: "#fff", fontWeight: "700" }}>⬇️ Unduh JSON</Text>
+            <Text style={{ color: warna.putih, fontWeight: "700" }}>⬇️ Unduh JSON</Text>
           </TouchableOpacity>
         </View>
         {ttdError ? <Text style={styles.error}>{ttdError}</Text> : null}
       </Bagian>
+      {modalTtd}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#F5F7F5" },
+  root: { flex: 1, backgroundColor: warna.latar },
   content: { padding: 16, gap: 12 },
   center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, gap: 8 },
-  header: { backgroundColor: "#1B5E20", borderRadius: 12, padding: 16 },
-  headerTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "700" },
-  headerSub: { color: "#C8E6C9", fontSize: 14, marginTop: 2 },
+  header: { backgroundColor: warna.hijauTua, borderRadius: 12, padding: 16 },
+  headerTitle: { color: warna.putih, fontSize: 18, fontWeight: "700" },
+  headerSub: { color: warna.hijauMuda, fontSize: 14, marginTop: 2 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
     gap: 4,
   },
-  label: { fontSize: 14, color: "#616161", fontWeight: "600" },
-  valueBig: { fontSize: 22, fontWeight: "700", color: "#212121" },
-  muted: { fontSize: 14, color: "#424242" },
+  label: { fontSize: 14, color: warna.teksPudar, fontWeight: "600" },
+  valueBig: { fontSize: 22, fontWeight: "700", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksLembut },
   statusBadge: {
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
@@ -1450,17 +1466,17 @@ const styles = StyleSheet.create({
   statusBadgeText: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#1B5E20",
+    color: warna.hijauTua,
   },
   rowItem: {
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: "#E0E0E0",
+    borderTopColor: warna.garis,
     gap: 4,
   },
   subBox: {
-    backgroundColor: "#F5F7F5",
+    backgroundColor: warna.latar,
     borderRadius: 8,
     padding: 10,
     marginTop: 6,
@@ -1468,12 +1484,12 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 15,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
   },
-  error: { fontSize: 16, color: "#C62828", textAlign: "center" },
+  error: { fontSize: 16, color: warna.merah, textAlign: "center" },
 });

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -12,6 +13,7 @@ import {
 import { TtdCanvas } from "../components/TtdCanvas";
 import { cetakNotaSlip, type RincianSlipItem } from "../lib/cetak";
 import { formatRupiah } from "../lib/format";
+import { formatTanggalNota } from "../lib/tanggalNota";
 import { supabase } from "../lib/supabase";
 import { getErrMsg } from "../lib/utils";
 
@@ -69,15 +71,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
 
   function formatTanggal(iso: string | null | undefined): string {
     if (!iso) return "-";
-    try {
-      return new Date(iso).toLocaleDateString("id-ID", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      });
-    } catch {
-      return iso.slice(0, 10);
-    }
+    return formatTanggalNota(iso, true);
   }
 
   async function simpanTtd() {
@@ -111,7 +105,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
         setStatusKirim("Mengirim bukti ke Telegram...");
         try {
           const rincianLines = (slip.rincian ?? [])
-            .map((it) => `• ${it.tanggal} ${it.kegiatan ?? ""} (${it.jumlah_hari}h) ${formatRupiah(Number(it.upah))}`)
+            .map((it) => `• ${formatTanggalNota(it.tanggal, true)} ${it.kegiatan ?? ""} (${it.jumlah_hari}h) ${formatRupiah(Number(it.upah))}`)
             .join("\n");
           const link = typeof window !== "undefined" ? window.location.href : "";
           const caption = [
@@ -164,7 +158,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
       </View>
     );
   }
@@ -196,7 +190,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
         {(slip.rincian ?? []).map((it, i) => (
           <View key={i} style={styles.itemRow}>
             <Text style={styles.itemText}>
-              • {it.tanggal} · {it.kegiatan ?? "-"} ({it.jumlah_hari} hari)
+              • {formatTanggalNota(it.tanggal, true)} · {it.kegiatan ?? "-"} ({it.jumlah_hari} hari)
               {it.dibayar != null && it.dibayar < it.upah ? ` — upah ${formatRupiah(it.upah)}` : ""}
             </Text>
             <Text style={styles.itemUpah}>
@@ -209,8 +203,8 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
         ))}
 
         {sudahTtd ? (
-          <View style={[styles.card, { marginTop: 12, borderColor: "#2E7D32" }]}>
-            <Text style={[styles.muted, { color: "#2E7D32", fontWeight: "700" }]}>
+          <View style={[styles.card, { marginTop: 12, borderColor: warna.hijau }]}>
+            <Text style={[styles.muted, { color: warna.hijau, fontWeight: "700" }]}>
               ✓ Sudah ditandatangani{slip.ttd_pekerja ? ` oleh ${slip.ttd_pekerja}` : ""}
               {slip.ttd_pada ? ` · ${formatTanggal(slip.ttd_pada)}` : ""}
             </Text>
@@ -229,7 +223,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
             <TtdCanvas onChangeSignature={setTtdData} />
 
             <TouchableOpacity
-              style={[styles.btn, saving && { opacity: 0.6 }]}
+              style={[styles.btn, saving && { backgroundColor: warna.nonaktif }]}
               onPress={simpanTtd}
               disabled={saving}
             >
@@ -240,7 +234,7 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
           </>
         )}
 
-        <TouchableOpacity style={[styles.btn, { backgroundColor: "#455A64", marginTop: 8 }]} onPress={cetak}>
+        <TouchableOpacity style={[styles.btn, { backgroundColor: warna.biruAbu_455A64, marginTop: 8 }]} onPress={cetak}>
           <Text style={styles.btnText}>Simpan / Cetak Nota (PDF)</Text>
         </TouchableOpacity>
       </View>
@@ -251,35 +245,35 @@ export default function TtdPekerjaLinkScreen({ token }: TtdPekerjaLinkScreenProp
 const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 32 },
   container: { padding: 20, maxWidth: 480, alignSelf: "center", width: "100%" },
-  title: { fontSize: 20, fontWeight: "700", color: "#1B4332", marginBottom: 4, textAlign: "center" },
-  subtitle: { fontSize: 13, color: "#616161", marginBottom: 12, textAlign: "center" },
+  title: { fontSize: 20, fontWeight: "700", color: warna.hijauGelap, marginBottom: 4, textAlign: "center" },
+  subtitle: { fontSize: 13, color: warna.teksPudar, marginBottom: 12, textAlign: "center" },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  total: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginBottom: 8 },
-  muted: { fontSize: 13, color: "#616161", marginBottom: 6 },
+  total: { fontSize: 18, fontWeight: "700", color: warna.hijauTua, marginBottom: 8 },
+  muted: { fontSize: 13, color: warna.teksPudar, marginBottom: 6 },
   itemRow: { flexDirection: "row", justifyContent: "space-between", gap: 8, marginBottom: 4 },
-  itemText: { fontSize: 13, color: "#212121", flex: 1 },
-  itemUpah: { fontSize: 13, fontWeight: "600", color: "#212121" },
-  label: { fontSize: 13, fontWeight: "600", color: "#374151", marginTop: 12, marginBottom: 4 },
+  itemText: { fontSize: 13, color: warna.teks, flex: 1 },
+  itemUpah: { fontSize: 13, fontWeight: "600", color: warna.teks },
+  label: { fontSize: 13, fontWeight: "600", color: warna.abu_374151, marginTop: 12, marginBottom: 4 },
   input: {
     borderWidth: 1,
-    borderColor: "#D1D5DB",
+    borderColor: warna.abu_D1D5DB,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 14,
   },
   btn: {
-    backgroundColor: "#1B5E20",
+    backgroundColor: warna.hijauTua,
     paddingVertical: 12,
     borderRadius: 8,
     alignItems: "center",
     marginTop: 14,
   },
-  btnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
+  btnText: { color: warna.putih, fontWeight: "700", fontSize: 15 },
 });

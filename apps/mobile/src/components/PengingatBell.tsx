@@ -4,6 +4,7 @@ import { formatRupiah } from "../lib/format";
 import { hitungHst, todayIso } from "../lib/utils";
 import { hitungPengingatCerdas, type PengingatItem } from "../lib/pengingat";
 import { supabase } from "../lib/supabase";
+import { warna } from "../lib/tema";
 
 interface DanaInfo {
   status: "cukup" | "kurang" | "telat";
@@ -150,7 +151,7 @@ export function PengingatBell({
           <View style={styles.panel}>
             <Text style={styles.title}>Pengingat</Text>
             {loading ? (
-              <ActivityIndicator color="#1B5E20" style={{ marginVertical: 16 }} />
+              <ActivityIndicator color={warna.primary} style={{ marginVertical: 16 }} />
             ) : (
               <>
                 {dana && dana.status !== "cukup" && (
@@ -197,7 +198,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: warna.hijau_2D6A4F,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 8,
@@ -210,39 +211,39 @@ const styles = StyleSheet.create({
     minWidth: 18,
     height: 18,
     borderRadius: 9,
-    backgroundColor: "#C62828",
+    backgroundColor: warna.merah,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
   },
-  badgeText: { color: "#FFFFFF", fontSize: 11, fontWeight: "700" },
+  badgeText: { color: warna.putih, fontSize: 11, fontWeight: "700" },
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: warna.latarModal,
     justifyContent: "flex-start",
     alignItems: "flex-end",
     paddingTop: 64,
     paddingRight: 16,
   },
   panel: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     width: "88%",
     maxWidth: 420,
     maxHeight: "70%",
   },
-  title: { fontSize: 16, fontWeight: "700", color: "#1B5E20", marginBottom: 8 },
+  title: { fontSize: 16, fontWeight: "700", color: warna.hijauTua, marginBottom: 8 },
   item: {
     borderTopWidth: 1,
-    borderTopColor: "#E0E0E0",
+    borderTopColor: warna.garis,
     paddingVertical: 10,
   },
-  itemWarning: { backgroundColor: "#FFF3E0", borderRadius: 8, paddingHorizontal: 8 },
-  itemError: { backgroundColor: "#FFEBEE", borderRadius: 8, paddingHorizontal: 8 },
-  itemTitle: { fontSize: 14, fontWeight: "600", color: "#212121" },
-  itemBody: { fontSize: 13, color: "#616161", marginTop: 2 },
-  itemDetail: { fontSize: 12, color: "#8D6E63", marginTop: 3 },
-  itemSaran: { fontSize: 12, color: "#1B5E20", marginTop: 3, fontStyle: "italic" },
-  empty: { fontSize: 14, color: "#757575", paddingVertical: 12 },
+  itemWarning: { backgroundColor: warna.oranyePucat, borderRadius: 8, paddingHorizontal: 8 },
+  itemError: { backgroundColor: warna.merahMuda, borderRadius: 8, paddingHorizontal: 8 },
+  itemTitle: { fontSize: 14, fontWeight: "600", color: warna.teks },
+  itemBody: { fontSize: 13, color: warna.teksPudar, marginTop: 2 },
+  itemDetail: { fontSize: 12, color: warna.cokelat, marginTop: 3 },
+  itemSaran: { fontSize: 12, color: warna.hijauTua, marginTop: 3, fontStyle: "italic" },
+  empty: { fontSize: 14, color: warna.teksPudar2, paddingVertical: 12 },
 });

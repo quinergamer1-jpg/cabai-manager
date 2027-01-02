@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -23,6 +24,7 @@ import {
   normalisasiNamaProduk,
   statusRiwayatProduk,
   ringkasHargaKemasan,
+  lacakPemakaianProdukFifo,
   validasiPemakaianStok,
   hitungPersentaseTerdampak,
   type BeliRow,
@@ -30,10 +32,12 @@ import {
 } from "@cabai/core";
 import { hitungSemuaSaldoAkun, validasiSaldoAkun, type AkunDana, type SaldoAkun } from "../lib/akun";
 import { formatHst, formatInputRibuan, formatRupiah } from "../lib/format";
+import { formatTanggalNota } from "../lib/tanggalNota";
 import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
-import { getErrMsg, getPenggunaId, hitungHst, makeUuid, todayIso } from "../lib/utils";
+import { getErrMsg, getPenggunaId, getPenggunaNama, hitungHst, makeUuid, todayIso } from "../lib/utils";
+import { useModalTtd } from "../components/TtdMultiModal";
 import { KameraCapModal } from "../components/KameraCapModal";
 import { FormAktivitasModal } from "../components/FormAktivitasModal";
 import {
@@ -156,6 +160,14 @@ export default function CatatScreen({
 }) {
   const [loading, setLoading] = useState(true);
   const [masalahMuat, setMasalahMuat] = useState<string[]>([]);
+  // Blok TTD bersama untuk dokumen cetak
+  const { mintaTtd, modalTtd } = useModalTtd();
+  const [pengelolaNama, setPengelolaNama] = useState("");
+  useEffect(() => {
+    void getPenggunaNama().then((n) => {
+      if (n) setPengelolaNama(n);
+    });
+  }, []);
   const [siklusId, setSiklusId] = useState<string | null>(null);
   const [siklusNama, setSiklusNama] = useState("");
   const [tanggalTanam, setTanggalTanam] = useState<string | null>(null);
@@ -218,6 +230,10 @@ export default function CatatScreen({
   const [prodRiwayat, setProdRiwayat] = useState<
     Array<{ id: string; tanggal: string; tokoNama: string; siklusNama: string; nomor: number | null; jumlah: number; satuan: string; kemasan: number | null; jenisKemasan: string | null; isi: number | null; satuanIsi: string | null; hargaKemasan: number | null; harga_satuan: number; ongkir: number; total: number; bukti: string | null; koreksi: boolean; dibatalkan: boolean; catatanHarga: number | null; catatanToko: string | null }>
   >([]);
+  const [prodPemakaian, setProdPemakaian] = useState<Array<{
+    id: string; tanggal: string; siklusNama: string; jenis: string; petak: string; jumlah: number; biaya: number;
+    jumlahTanpaHarga: number; sumber: Array<{ toko: string; tanggal: string; nomorNota: number | null; jumlah: number; biaya: number }>;
+  }>>([]);
   const [hargaStokId, setHargaStokId] = useState("");
   const [hargaStokInput, setHargaStokInput] = useState("");
   const [hargaStokToko, setHargaStokToko] = useState("");
@@ -2066,19 +2082,48 @@ export default function CatatScreen({
 
   async function muatProdRiwayat(produkId: string) {
     setProdRiwayat([]);
+    setProdPemakaian([]);
     if (!produkId) return;
     setProdRiwayatStatus("memuat");
     try {
-      const { data, error } = await supabase
+      const muatSemuaBaris = async <T,>(buatQuery: (dari: number, sampai: number) => any) => {
+        const semua: T[] = [];
+        for (let dari = 0; ; dari += 500) {
+          const { data: bagian, error } = await buatQuery(dari, dari + 499);
+          if (error) throw error;
+          const baris = (bagian ?? []) as T[];
+          semua.push(...baris);
+          if (baris.length < 500) return semua;
+        }
+      };
+      const data = await muatSemuaBaris<any>((dari, sampai) => supabase
         .from("pembelian")
-        .select("id, tanggal, jumlah, satuan, harga_satuan, jumlah_kemasan, jenis_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, ongkir, total, nomor_nota, bukti_ref, toko_id, supplier, kelompok_id, void_untuk_kelompok_id, toko:toko_id(nama), siklus:siklus_id(nama)")
+        .select("id, siklus_id, tanggal, jumlah, satuan, harga_satuan, jumlah_kemasan, jenis_kemasan, isi_per_kemasan, satuan_isi, harga_per_kemasan, ongkir, total, nomor_nota, bukti_ref, toko_id, supplier, kelompok_id, void_untuk_kelompok_id, toko:toko_id(nama), siklus:siklus_id(nama)")
         .eq("produk_id", produkId)
         .order("tanggal", { ascending: false })
         .order("created_at", { ascending: false })
-        .limit(100);
-      if (error) throw error;
-      const dibatalkan = new Set((data ?? []).map((r) => r.void_untuk_kelompok_id).filter(Boolean));
-      const dataMasuk = (data ?? []).filter((r) => Number(r.jumlah) > 0);
+        .range(dari, sampai));
+      const aplikasiProduk = await muatSemuaBaris<any>((dari, sampai) => supabase
+        .from("aplikasi")
+        .select("id, siklus_id, tanggal, produk_id, jumlah_habis, created_at, jenis, petak:petak_id(nama), siklus:siklus_id(nama)")
+        .eq("produk_id", produkId).order("tanggal").range(dari, sampai));
+      const dibatalkan = new Set(data.map((r) => r.void_untuk_kelompok_id).filter(Boolean));
+      const lotAktif = data.filter((r) => Number(r.jumlah) > 0 && !String(r.supplier ?? "").startsWith("Koreksi stok:") && !dibatalkan.has(r.kelompok_id ?? r.id));
+      const pemakaianAktif = aplikasiProduk;
+      const terlacak = lacakPemakaianProdukFifo(
+        lotAktif.map((r) => ({ id: r.id, siklus_id: r.siklus_id, produk_id: produkId, tanggal: r.tanggal,
+          jumlah: Number(r.jumlah), total: Number(r.total ?? 0), toko: r.toko?.[0]?.nama ?? r.supplier ?? "Toko tidak tercatat",
+          nomorNota: r.nomor_nota == null ? null : Number(r.nomor_nota) })),
+        pemakaianAktif.map((r) => ({ id: r.id, siklus_id: r.siklus_id, produk_id: produkId, tanggal: r.tanggal,
+          jumlah_habis: Number(r.jumlah_habis), created_at: r.created_at, jenis: r.jenis,
+          petak: r.petak?.[0]?.nama ?? "Umum" })),
+      );
+      setProdPemakaian(terlacak.map((r) => ({ id: r.pemakaian.id, tanggal: r.pemakaian.tanggal,
+        siklusNama: pemakaianAktif.find((x) => x.id === r.pemakaian.id)?.siklus?.[0]?.nama ?? "Siklus",
+        jenis: r.pemakaian.jenis ?? "Aktivitas", petak: r.pemakaian.petak ?? "Umum", jumlah: r.jumlah,
+        biaya: r.biaya, jumlahTanpaHarga: r.jumlahTanpaHarga,
+        sumber: r.sumber.map((s) => ({ toko: s.toko, tanggal: s.tanggal, nomorNota: s.nomorNota, jumlah: s.jumlah, biaya: s.biaya })) })));
+      const dataMasuk = data.filter((r) => Number(r.jumlah) > 0);
       const koreksiIds = dataMasuk.filter((r) => String(r.supplier ?? "").startsWith("Koreksi stok:")).map((r) => r.id);
       const catatan = new Map<string, { harga: number; toko: string | null }>();
       if (koreksiIds.length) {
@@ -2533,7 +2578,7 @@ export default function CatatScreen({
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat data operasional...</Text>
       </View>
     );
@@ -2591,7 +2636,7 @@ export default function CatatScreen({
   return (
     <View style={styles.stack}>
       {masalahMuat.length > 0 ? (
-        <View style={[styles.card, { borderColor: "#E65100", backgroundColor: "#FFF3E0" }]}>
+        <View style={[styles.card, { borderColor: warna.oranyeTua, backgroundColor: warna.oranyePucat }]}>
           <Text style={styles.value}>Sebagian data gagal dimuat</Text>
           {masalahMuat.map((pesan, i) => <Text key={i} style={styles.muted}>{pesan}</Text>)}
           <TouchableOpacity style={styles.primaryBtn} onPress={() => void muatData()}>
@@ -2631,8 +2676,8 @@ export default function CatatScreen({
       </View>
 
       {petakList.length === 0 && !masalahMuat.some((p) => p.startsWith("Petak/lahan:") || p.startsWith("Data operasional:")) ? (
-        <View style={[styles.card, { borderColor: "#E65100", backgroundColor: "#FFF3E0" }]}>
-          <Text style={[styles.muted, { color: "#E65100", fontWeight: "700", marginTop: 0 }]}>
+        <View style={[styles.card, { borderColor: warna.oranyeTua, backgroundColor: warna.oranyePucat }]}>
+          <Text style={[styles.muted, { color: warna.oranyeTua, fontWeight: "700", marginTop: 0 }]}>
             Belum ada petak/lahan. Hanya Beli Produk yang aktif.
           </Text>
           {onBukaPetak ? (
@@ -2653,27 +2698,27 @@ export default function CatatScreen({
       </Text>
       <View style={styles.grid}>
         {([
-          { label: "Catat Semprot", jenis: "semprot", warna: "#2E7D32" },
-          { label: "Catat Kocor / Fertigasi", jenis: "kocor", warna: "#00695C" },
-          { label: "Catat Tabur", jenis: "penaburan", warna: "#795548" },
+          { label: "Catat Semprot", jenis: "semprot", warna: warna.hijau },
+          { label: "Catat Kocor / Fertigasi", jenis: "kocor", warna: warna.teal_00695C },
+          { label: "Catat Tabur", jenis: "penaburan", warna: warna.cokelat_795548 },
         ] as const).map((a) => (
           <TouchableOpacity
             key={a.jenis}
-            style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: a.warna, backgroundColor: "#E8F5E9" }]}
+            style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: a.warna, backgroundColor: warna.hijauPucat }]}
             onPress={() => bukaDenganCekPetak(() => { setJenisAplikasi(a.jenis); setMode("aplikasi"); })}
           >
             <Text style={[styles.menuCardText, { color: a.warna }]}>{a.label}</Text>
           </TouchableOpacity>
         ))}
         <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#2E7D32", backgroundColor: "#E8F5E9" }]}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.hijau, backgroundColor: warna.hijauPucat }]}
           onPress={() =>
             bukaDenganCekPetak(() => {
               setMode("pilih_aplikasi");
             })
           }
         >
-          <Text style={[styles.menuCardText, { color: "#1B5E20" }]}>Catat Pemupukan</Text>
+          <Text style={[styles.menuCardText, { color: warna.hijauTua }]}>Catat Pemupukan</Text>
           <Text style={[styles.muted, { fontSize: 11, marginTop: 2 }]}>
             Dasar · Susulan · Daun · Tabur · Kocor · Semprot
           </Text>
@@ -2686,19 +2731,19 @@ export default function CatatScreen({
           )
             .filter(([, v]) => (v ?? 0) > 0)
             .map(([label, v]) => (
-              <Text key={label} style={{ color: "#C62828", fontSize: 11, fontWeight: "700", marginTop: 2 }}>
+              <Text key={label} style={{ color: warna.merah, fontSize: 11, fontWeight: "700", marginTop: 2 }}>
                 ⚠ {label} lewat {v} hari
               </Text>
             ))}
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#1565C0", backgroundColor: "#E3F2FD" }]}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.biru, backgroundColor: warna.biruMuda }]}
           onPress={() => {
             if (produkList[0]) setBeliProdukId(produkList[0].id);
             setMode("beli");
           }}
         >
-          <Text style={[styles.menuCardText, { color: "#0D47A1" }]}>Beli Produk</Text>
+          <Text style={[styles.menuCardText, { color: warna.biru_0D47A1 }]}>Beli Produk</Text>
           {badgeMenu.beli ? (
             <View style={styles.badgeKetinggalan}>
               <Text style={styles.badgeKetinggalanText}>{badgeMenu.beli}</Text>
@@ -2706,19 +2751,19 @@ export default function CatatScreen({
           ) : null}
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#455A64", backgroundColor: "#ECEFF1" }]}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.biruAbu_455A64, backgroundColor: warna.biruAbu_ECEFF1 }]}
           onPress={bukaRiwayatBeli}
         >
-          <Text style={[styles.menuCardText, { color: "#37474F" }]}>Riwayat Beli</Text>
+          <Text style={[styles.menuCardText, { color: warna.biruAbu_37474F }]}>Riwayat Beli</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6D4C41", backgroundColor: "#EFEBE9" }]}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.cokelat_6D4C41, backgroundColor: warna.cokelat_EFEBE9 }]}
           onPress={() => setMode("kelola_toko")}
         >
-          <Text style={[styles.menuCardText, { color: "#4E342E" }]}>Toko</Text>
+          <Text style={[styles.menuCardText, { color: warna.cokelat_4E342E }]}>Toko</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#E65100", backgroundColor: "#FFF3E0" }]}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.oranyeTua, backgroundColor: warna.oranyePucat }]}
           onPress={() =>
             bukaDenganCekPetak(() => {
               setPetikNomor(String(petikanList.length + 1));
@@ -2726,7 +2771,7 @@ export default function CatatScreen({
             })
           }
         >
-          <Text style={[styles.menuCardText, { color: "#BF360C" }]}>Petik / Panen</Text>
+          <Text style={[styles.menuCardText, { color: warna.oranye_BF360C }]}>Petik / Panen</Text>
           {badgeMenu.petik ? (
             <View style={styles.badgeKetinggalan}>
               <Text style={styles.badgeKetinggalanText}>{badgeMenu.petik}</Text>
@@ -2734,30 +2779,30 @@ export default function CatatScreen({
           ) : null}
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.ungu, backgroundColor: warna.ungu_F3E5F5 }]}
           onPress={() => bukaDenganCekPetak(() => setMode("pengamatan"))}
         >
-          <Text style={[styles.menuCardText, { color: "#4A148C" }]}>Pengamatan</Text>
+          <Text style={[styles.menuCardText, { color: warna.ungu_4A148C }]}>Pengamatan</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: "#B71C1C", backgroundColor: "#FFEBEE" }]}
+          style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: warna.merah_B71C1C, backgroundColor: warna.merahMuda }]}
           onPress={() => bukaDenganCekPetak(() => setMode("pengeluaran"))}
         >
-          <Text style={[styles.menuCardText, { color: "#B71C1C" }]}>Pengeluaran Ops</Text>
+          <Text style={[styles.menuCardText, { color: warna.merah_B71C1C }]}>Pengeluaran Ops</Text>
         </TouchableOpacity>
         {(
           [
-            { key: "penyiraman", label: "Penyiraman", desc: "Irama air & volume", warna: "#0277BD" },
-            { key: "pemangkasan", label: "Pemangkasan", desc: "Pangkas / jarang", warna: "#6A1B9A" },
-            { key: "penyiangan", label: "Penyiangan", desc: "Cabut rumput", warna: "#558B2F" },
-            { key: "penanaman", label: "Penanaman", desc: "Bibit & varietas", warna: "#8D6E63" },
-            { key: "pembersihan", label: "Pembersihan", desc: "Herbisida pra-tanam", warna: "#5D4037" },
-            { key: "pascapanen", label: "Pascapanen", desc: "Sortir & packing", warna: "#00695C" },
+            { key: "penyiraman", label: "Penyiraman", desc: "Irama air & volume", warna: warna.langit_0277BD },
+            { key: "pemangkasan", label: "Pemangkasan", desc: "Pangkas / jarang", warna: warna.ungu },
+            { key: "penyiangan", label: "Penyiangan", desc: "Cabut rumput", warna: warna.lime_558B2F },
+            { key: "penanaman", label: "Penanaman", desc: "Bibit & varietas", warna: warna.cokelat },
+            { key: "pembersihan", label: "Pembersihan", desc: "Herbisida pra-tanam", warna: warna.cokelat_5D4037 },
+            { key: "pascapanen", label: "Pascapanen", desc: "Sortir & packing", warna: warna.teal_00695C },
           ] as const
         ).map((a) => (
           <TouchableOpacity
             key={a.key}
-            style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: a.warna, backgroundColor: "#FAFAFA" }]}
+            style={[styles.menuCard, { borderLeftWidth: 5, borderLeftColor: a.warna, backgroundColor: warna.abu_FAFAFA }]}
             onPress={() =>
               bukaDenganCekPetak(() => {
                 setJenisAktivitasLahan(a.key);
@@ -2836,11 +2881,11 @@ export default function CatatScreen({
               {p.stok_min != null ? ` · Batas min: ${p.stok_min}` : ""}
             </Text>
             {p.stok_min != null && (stokMap[p.id] ?? 0) <= Number(p.stok_min) ? (
-              <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12, marginTop: 4 }}>
+              <Text style={{ color: warna.merah, fontWeight: "700", fontSize: 12, marginTop: 4 }}>
                 ⚠️ Stok Menipis (segera beli ulang)
               </Text>
             ) : null}
-            <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "600", marginTop: 6 }]}>
+            <Text style={[styles.muted, { color: warna.hijauTua, fontWeight: "600", marginTop: 6 }]}>
               Buka riwayat pembelian, detail produk & koreksi stok →
             </Text>
           </TouchableOpacity>
@@ -2862,8 +2907,8 @@ export default function CatatScreen({
                 <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                   <Text style={styles.value}>{piu.pembeli}</Text>
                   {terlambat ? (
-                    <View style={{ backgroundColor: "#FFEBEE", paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
-                      <Text style={{ color: "#C62828", fontSize: 11, fontWeight: "700" }}>TERLAMBAT</Text>
+                    <View style={{ backgroundColor: warna.merahMuda, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 }}>
+                      <Text style={{ color: warna.merah, fontSize: 11, fontWeight: "700" }}>TERLAMBAT</Text>
                     </View>
                   ) : null}
                 </View>
@@ -2872,7 +2917,7 @@ export default function CatatScreen({
                   {piu.terbayar > 0 ? ` · Terbayar ${formatRupiah(piu.terbayar)}` : ""} · Sisa {formatRupiah(sisa)}
                 </Text>
                 {piu.jatuh_tempo ? (
-                  <Text style={[styles.muted, terlambat && { color: "#C62828", fontWeight: "600" }]}>
+                  <Text style={[styles.muted, terlambat && { color: warna.merah, fontWeight: "600" }]}>
                     Jatuh tempo: {piu.jatuh_tempo}
                   </Text>
                 ) : null}
@@ -2900,7 +2945,7 @@ export default function CatatScreen({
               Petikan #{petikanList.length - idx} · {pt.kg} kg
             </Text>
             <Text style={styles.muted}>
-              {pt.tanggal} · Omzet {formatRupiah(Number(pt.omzet))}
+              {formatTanggalNota(pt.tanggal, true)} · Omzet {formatRupiah(Number(pt.omzet))}
               {pt.pembeli ? ` · ${pt.pembeli}` : ""}
             </Text>
             <Text style={styles.muted}>Biaya langsung tercatat {formatRupiah(biayaPerPetikan[pt.id] ?? 0)} · produk pemeliharaan dihitung saat dipakai (FIFO)</Text>
@@ -2909,7 +2954,7 @@ export default function CatatScreen({
                 fontSize: 11,
                 fontWeight: "700",
                 marginTop: 2,
-                color: pt.periode_id ? "#1B5E20" : "#E65100",
+                color: pt.periode_id ? warna.hijauTua : warna.oranyeTua,
               }}
             >
               {pt.periode_id ? "✓ Sudah direkap" : "◷ Belum direkap"}
@@ -2965,7 +3010,7 @@ export default function CatatScreen({
                 {prod?.satuan_default ?? ""})
               </Text>
               <Text style={styles.muted}>
-                {ap.tanggal} · Cuaca: {ap.cuaca ?? "-"}
+                {formatTanggalNota(ap.tanggal, true)} · Cuaca: {ap.cuaca ?? "-"}
               </Text>
               {ap.catatan ? <Text style={styles.muted}>{ap.catatan}</Text> : null}
             </View>
@@ -3124,7 +3169,7 @@ export default function CatatScreen({
                             setNotaItems((prev) => prev.filter((_, i) => i !== idx))
                           }
                         >
-                          <Text style={{ color: "#C62828", fontWeight: "700", marginLeft: 8 }}>
+                          <Text style={{ color: warna.merah, fontWeight: "700", marginLeft: 8 }}>
                             Hapus
                           </Text>
                         </TouchableOpacity>
@@ -3153,7 +3198,7 @@ export default function CatatScreen({
                       <TouchableOpacity
                         onPress={() => setBeliParts((prev) => prev.filter((_, i) => i !== idx))}
                       >
-                        <Text style={{ color: "#C62828", fontWeight: "700" }}>Hapus</Text>
+                        <Text style={{ color: warna.merah, fontWeight: "700" }}>Hapus</Text>
                       </TouchableOpacity>
                     ) : null}
                   </View>
@@ -3424,12 +3469,12 @@ export default function CatatScreen({
             <ScrollView style={{ flexGrow: 0 }} nestedScrollEnabled>
             {(
               [
-                { key: "pupuk_dasar", label: "Pupuk Dasar", desc: "Pupuk dasar saat tanam (NPK, ZA, kandang)", warna: "#33691E" },
-                { key: "pupuk_susulan", label: "Pupuk Susulan", desc: "Pupuk susulan berkala (NPK, KNO3, urea)", warna: "#558B2F" },
-                { key: "pupuk_daun", label: "Pupuk Daun", desc: "Pupuk foliar disemprot ke daun", warna: "#7CB342" },
-                { key: "penaburan", label: "Penaburan / Tabur", desc: "Tabur ke tanah: dolomit, kapur, ZA", warna: "#A1887F" },
-                { key: "kocor", label: "Kocor / Fertigasi", desc: "Kocor larut ke akar / fertigasi (pupuk atau obat)", warna: "#00695C" },
-                { key: "semprot", label: "Semprot", desc: "Semprot pestisida / fungisida / nutrisi ke tajuk", warna: "#2E7D32" },
+                { key: "pupuk_dasar", label: "Pupuk Dasar", desc: "Pupuk dasar saat tanam (NPK, ZA, kandang)", warna: warna.lime_33691E },
+                { key: "pupuk_susulan", label: "Pupuk Susulan", desc: "Pupuk susulan berkala (NPK, KNO3, urea)", warna: warna.lime_558B2F },
+                { key: "pupuk_daun", label: "Pupuk Daun", desc: "Pupuk foliar disemprot ke daun", warna: warna.lime_7CB342 },
+                { key: "penaburan", label: "Penaburan / Tabur", desc: "Tabur ke tanah: dolomit, kapur, ZA", warna: warna.cokelat_A1887F },
+                { key: "kocor", label: "Kocor / Fertigasi", desc: "Kocor larut ke akar / fertigasi (pupuk atau obat)", warna: warna.teal_00695C },
+                { key: "semprot", label: "Semprot", desc: "Semprot pestisida / fungisida / nutrisi ke tajuk", warna: warna.hijau },
               ] as const
             ).map((o) => (
               <TouchableOpacity
@@ -3470,29 +3515,29 @@ export default function CatatScreen({
                 paddingVertical: 10,
                 paddingHorizontal: 12,
                 borderRadius: 8,
-                backgroundColor: "#E8F5E9",
+                backgroundColor: warna.hijauPucat,
                 borderWidth: 1,
-                borderColor: "#A5D6A7",
+                borderColor: warna.hijauTerang,
                 marginBottom: 8,
               }}
             >
-              <Text style={{ fontWeight: "700", color: "#1B5E20", fontSize: 14 }}>
+              <Text style={{ fontWeight: "700", color: warna.hijauTua, fontSize: 14 }}>
                 1. Lapangan, Petak & Produk
               </Text>
-              <Text style={{ fontWeight: "700", color: "#1B5E20" }}>
+              <Text style={{ fontWeight: "700", color: warna.hijauTua }}>
                 {appBagianProduk ? "▲ Tutup" : "▼ Buka"}
               </Text>
             </TouchableOpacity>
             {produkList.length === 0 ? (
-              <View style={{ padding: 10, borderRadius: 8, backgroundColor: "#FFF3E0", borderWidth: 1, borderColor: "#FFB74D", marginBottom: 8 }}>
-                <Text style={{ fontSize: 13, color: "#E65100", fontWeight: "600" }}>
+              <View style={{ padding: 10, borderRadius: 8, backgroundColor: warna.oranyePucat, borderWidth: 1, borderColor: warna.oranye_FFB74D, marginBottom: 8 }}>
+                <Text style={{ fontSize: 13, color: warna.oranyeTua, fontWeight: "600" }}>
                   Belum ada produk. Tambahkan produk dan catat pembeliannya terlebih dahulu.
                 </Text>
                 <TouchableOpacity
-                  style={[styles.secondaryBtn, { marginTop: 6, minHeight: 36, borderColor: "#1565C0" }]}
+                  style={[styles.secondaryBtn, { marginTop: 6, minHeight: 36, borderColor: warna.biru }]}
                   onPress={() => setMode("beli")}
                 >
-                  <Text style={[styles.secondaryBtnText, { color: "#1565C0", fontSize: 13 }]}>
+                  <Text style={[styles.secondaryBtnText, { color: warna.biru, fontSize: 13 }]}>
                     + Tambah Produk / Pembelian
                   </Text>
                 </TouchableOpacity>
@@ -3931,6 +3976,7 @@ export default function CatatScreen({
               onChangeText={setPetikTanggal}
               placeholder="YYYY-MM-DD"
             />
+            <Text style={styles.muted}>{formatTanggalNota(petikTanggal, true)}</Text>
             <Text style={styles.label}>Petak / Lahan (wajib)</Text>
             <View style={styles.chipRow}>
               {petakList.map((pt) => (
@@ -3968,7 +4014,7 @@ export default function CatatScreen({
                 </TouchableOpacity>
               </View>
               {petikGrades.map((row, idx) => (
-                <View key={`${row.grade}-${idx}`} style={[styles.subBox, { backgroundColor: "#FFFFFF" }]}>
+                <View key={`${row.grade}-${idx}`} style={[styles.subBox, { backgroundColor: warna.putih }]}>
                   <View style={styles.chipRow}>
                     {daftarGrade.map((g) => (
                       <TouchableOpacity
@@ -4016,7 +4062,7 @@ export default function CatatScreen({
                   </View>
                   {petikGrades.length > 1 ? (
                     <TouchableOpacity onPress={() => setPetikGrades((prev) => prev.filter((_, i) => i !== idx))}>
-                      <Text style={{ color: "#C62828", fontWeight: "700", marginTop: 6 }}>Hapus grade</Text>
+                      <Text style={{ color: warna.merah, fontWeight: "700", marginTop: 6 }}>Hapus grade</Text>
                     </TouchableOpacity>
                   ) : null}
                 </View>
@@ -4035,7 +4081,7 @@ export default function CatatScreen({
                   0,
                 );
                 return (
-                  <Text style={[styles.muted, { color: "#1B5E20", fontWeight: "700" }]}>
+                  <Text style={[styles.muted, { color: warna.hijauTua, fontWeight: "700" }]}>
                     Kalkulator: {Number(totalKg.toFixed(3))} kg · Grand Total {formatRupiah(totalRp)}
                   </Text>
                 );
@@ -4305,13 +4351,25 @@ export default function CatatScreen({
                     Alert.alert("Belum bisa cetak", "Isi berat dan harga untuk minimal satu grade.");
                     return;
                   }
-                  cetakNotaPenjualanPembeli({
+                  const params = {
                     namaPenerima: petikPembeli.trim() || "Pembeli",
                     nomorPetikan: petikNomor.trim() || String(petikanList.length + 1),
                     siklusNama,
                     tanggal: todayIso(),
                     petakNama: petakList.find((p) => p.id === petikPetakId)?.nama ?? "-",
                     rincian,
+                  };
+                  mintaTtd({
+                    judul: "Nota Penjualan — Pembeli",
+                    ringkasan: [
+                      `Penerima: ${params.namaPenerima}`,
+                      `Petikan ke-${params.nomorPetikan} · ${params.petakNama}`,
+                    ],
+                    pihak: [
+                      { peran: "Pembeli", nama: petikPembeli.trim() || undefined },
+                      { peran: "Pengelola", nama: pengelolaNama || undefined },
+                    ],
+                    jalankan: (ttd) => cetakNotaPenjualanPembeli({ ...params, ttd }),
                   });
                 }}
               >
@@ -4336,13 +4394,25 @@ export default function CatatScreen({
                     Alert.alert("Belum bisa cetak", "Isi berat dan harga untuk minimal satu grade.");
                     return;
                   }
-                  cetakNotaPenjualanInvestor({
+                  const params = {
                     namaPenerima: "Investor",
                     nomorPetikan: petikNomor.trim() || String(petikanList.length + 1),
                     siklusNama,
                     tanggal: todayIso(),
                     petakNama: petakList.find((p) => p.id === petikPetakId)?.nama ?? "-",
                     rincian,
+                  };
+                  mintaTtd({
+                    judul: "Nota Penjualan — Investor",
+                    ringkasan: [
+                      `Penerima: ${params.namaPenerima}`,
+                      `Petikan ke-${params.nomorPetikan} · ${params.petakNama}`,
+                    ],
+                    pihak: [
+                      { peran: "Investor" },
+                      { peran: "Pengelola", nama: pengelolaNama || undefined },
+                    ],
+                    jalankan: (ttd) => cetakNotaPenjualanInvestor({ ...params, ttd }),
                   });
                 }}
               >
@@ -4370,7 +4440,7 @@ export default function CatatScreen({
                   setDoubleCheck({
                     judul: "Konfirmasi Catat Petikan",
                     baris: [
-                      `Tanggal: ${petikTanggal}`,
+                      `Tanggal: ${formatTanggalNota(petikTanggal, true)}`,
                       hstPetik !== null ? `HST: ${formatHst(hstPetik)}` : "HST: -",
                       `Nomor Petikan: ${petikNomor.trim() || String(petikanList.length + 1)}`,
                       `Petak: ${petakList.find((p) => p.id === petikPetakId)?.nama ?? "-"}`,
@@ -4644,10 +4714,10 @@ export default function CatatScreen({
                 ada_harga: "Harga pembelian tersedia di riwayat.",
               })[statusRiwayatProduk(prodRiwayat.map((r) => ({ harga: r.hargaKemasan ?? r.harga_satuan, koreksi: r.koreksi })))]}{prodRiwayat.some((r) => r.catatanHarga != null) ? " Harga historis stok tersedia pada catatan stok." : ""}</Text> : null}
               {prodRiwayatStatus === "memuat" ? <Text style={styles.muted}>Memuat riwayat...</Text>
-                : prodRiwayatStatus === "gagal" ? <TouchableOpacity onPress={() => void muatProdRiwayat(selectedProduk.id)}><Text style={{ color: "#B91C1C", fontWeight: "700" }}>Gagal memuat · Coba lagi</Text></TouchableOpacity>
+                : prodRiwayatStatus === "gagal" ? <TouchableOpacity onPress={() => void muatProdRiwayat(selectedProduk.id)}><Text style={{ color: warna.merahTua, fontWeight: "700" }}>Gagal memuat · Coba lagi</Text></TouchableOpacity>
                 : prodRiwayat.length === 0 ? <Text style={styles.muted}>Belum ada pembelian tercatat untuk produk ini.</Text>
                 : prodRiwayat.map((r) => <View key={r.id} style={styles.card}>
-                  <Text style={styles.value}>{r.koreksi ? "Koreksi stok" : r.tokoNama} · {r.tanggal}{r.dibatalkan ? " · Dibatalkan" : ""}</Text>
+                  <Text style={styles.value}>{r.koreksi ? "Koreksi stok" : r.tokoNama} · {formatTanggalNota(r.tanggal, true)}{r.dibatalkan ? " · Dibatalkan" : ""}</Text>
                   <Text style={styles.muted}>{r.siklusNama} · {r.nomor == null ? "Nota lama" : `Nota #${r.nomor}`}</Text>
                   <Text style={styles.muted}>{r.kemasan == null ? `${r.jumlah} ${r.satuan}` : `${r.kemasan} ${r.jenisKemasan ?? "kemasan"} × ${r.isi ?? "?"} ${r.satuanIsi ?? r.satuan}`}</Text>
                   {r.koreksi ? <>
@@ -4658,7 +4728,7 @@ export default function CatatScreen({
                       <TextInput style={styles.input} keyboardType="numeric" value={hargaStokInput} onChangeText={setHargaStokInput} placeholder="Harga barang (Rp)" />
                       <TextInput style={styles.input} value={hargaStokToko} onChangeText={setHargaStokToko} placeholder="Toko asal (opsional)" />
                       <Text style={styles.muted}>Hanya keterangan historis. Stok dan saldo tidak berubah.</Text>
-                      {!!hargaStokError && <Text style={{ color: "#B91C1C" }}>{hargaStokError}</Text>}
+                      {!!hargaStokError && <Text style={{ color: warna.merahTua }}>{hargaStokError}</Text>}
                       <TouchableOpacity style={styles.secondaryBtn} onPress={() => void simpanHargaStok()} disabled={saving}><Text style={styles.secondaryBtnText}>Simpan harga historis</Text></TouchableOpacity>
                       <TouchableOpacity onPress={() => setHargaStokId("")}><Text style={styles.muted}>Batal</Text></TouchableOpacity>
                     </View> : <TouchableOpacity style={styles.secondaryBtn} onPress={() => { setHargaStokId(r.id); setHargaStokInput(""); setHargaStokToko(""); setHargaStokError(""); }}><Text style={styles.secondaryBtnText}>Lengkapi harga historis</Text></TouchableOpacity>)}
@@ -4668,6 +4738,14 @@ export default function CatatScreen({
                   </>}
                   {r.bukti ? <Text style={styles.muted}>Bukti Telegram · {r.bukti}</Text> : null}
                 </View>)}
+              <Text style={[styles.label, { marginTop: 10 }]}>Pemakaian terlacak ke sumber pembelian (FIFO)</Text>
+              <Text style={styles.muted}>Sistem menautkan stok yang dipakai ke nota pembelian paling lama dalam siklus yang sama. Biaya ini estimasi dari total barang dan ongkir nota.</Text>
+              {prodPemakaian.length === 0 ? <Text style={styles.muted}>Belum ada pemakaian produk tercatat.</Text> : prodPemakaian.map((p) => <View key={p.id} style={styles.subBox}>
+                <Text style={styles.value}>{formatTanggalNota(p.tanggal, true)} · {p.jenis} · {p.petak}</Text>
+                <Text style={styles.muted}>{p.siklusNama} · terpakai {p.jumlah} · estimasi biaya {formatRupiah(p.biaya)}</Text>
+                {p.sumber.map((s, i) => <Text key={`${s.tanggal}-${i}`} style={styles.muted}>↳ {s.toko} · nota {s.nomorNota ?? "lama"} · {formatTanggalNota(s.tanggal, true)} · {s.jumlah} · {formatRupiah(s.biaya)}</Text>)}
+                {p.jumlahTanpaHarga > 0 ? <Text style={{ color: warna.cokelat_8A4200, fontSize: 12 }}>Belum terlacak karena stok/harga tidak tercatat: {p.jumlahTanpaHarga}</Text> : null}
+              </View>)}
             </View> : null}
             <Text style={styles.label}>Edit Nama & Satuan Produk</Text>
             <TextInput
@@ -4766,7 +4844,7 @@ export default function CatatScreen({
                   Terpakai (aplikasi/koreksi −): {stokDetail[selectedProduk.id]?.keluar ?? 0}{" "}
                   {selectedProduk.satuan_default}
                 </Text>
-                <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+                <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
                   Sisa: {stokMap[selectedProduk.id] ?? 0} {selectedProduk.satuan_default}
                 </Text>
               </View>
@@ -4793,11 +4871,11 @@ export default function CatatScreen({
               placeholder="Alasan koreksi (wajib)"
             />
             {koreksiError ? (
-              <Text style={{ color: "#C62828", fontSize: 14, marginTop: 4 }}>{koreksiError}</Text>
+              <Text style={{ color: warna.merah, fontSize: 14, marginTop: 4 }}>{koreksiError}</Text>
             ) : null}
 
             <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 14 }]} onPress={arsipkanProduk} disabled={saving}>
-              <Text style={[styles.secondaryBtnText, { color: "#B91C1C" }]}>Bersihkan produk uji</Text>
+              <Text style={[styles.secondaryBtnText, { color: warna.merahTua }]}>Bersihkan produk uji</Text>
             </TouchableOpacity>
             <Text style={styles.muted}>Produk tanpa transaksi dapat dihapus permanen. Produk bersejarah diarsipkan setelah stok semua siklus nol.</Text>
 
@@ -4853,7 +4931,7 @@ export default function CatatScreen({
                     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                       <Text style={styles.value}>{t.nama}</Text>
                       <TouchableOpacity onPress={() => nonaktifkanToko(t.id, t.nama)}>
-                        <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 12 }}>Nonaktifkan</Text>
+                        <Text style={{ color: warna.merah, fontWeight: "700", fontSize: 12 }}>Nonaktifkan</Text>
                       </TouchableOpacity>
                     </View>
                     <TouchableOpacity style={styles.chip} onPress={() => { void bukaRiwayatBeli(); setRiwayatTokoId(t.id); }}>
@@ -4888,7 +4966,7 @@ export default function CatatScreen({
               <Text style={styles.secondaryBtnText}>Filter riwayat {filterRiwayatTerbuka ? "−" : "+"}</Text>
             </TouchableOpacity>
             <ScrollView style={{ flexShrink: 1, minHeight: 0 }} keyboardShouldPersistTaps="handled">
-            {filterRiwayatTerbuka ? <View style={{ backgroundColor: "#F1F5F4", borderRadius: 12, padding: 12, gap: 6 }}>
+            {filterRiwayatTerbuka ? <View style={{ backgroundColor: warna.sage_F1F5F4, borderRadius: 12, padding: 12, gap: 6 }}>
             <Text style={styles.label}>Cakupan siklus</Text>
             <View style={styles.chipRow}>
               <TouchableOpacity style={[styles.chip, !riwayatSemuaSiklus && styles.chipActive]} onPress={() => ubahCakupanRiwayat(false)}>
@@ -4959,7 +5037,7 @@ export default function CatatScreen({
             </View> : null}
             <Text style={[styles.muted, { marginVertical: 8 }]}>{riwayatSemuaSiklus ? "Semua siklus" : `Siklus aktif · ${siklusNama || "-"}`} · Maks. 300 baris terbaru</Text>
             {riwayatGagal ? <View style={styles.card}>
-              <Text style={{ color: "#B91C1C" }}>{riwayatGagal}</Text>
+              <Text style={{ color: warna.merahTua }}>{riwayatGagal}</Text>
               <TouchableOpacity style={styles.secondaryBtn} onPress={() => void muatRiwayatBeli(riwayatSemuaSiklus)}><Text style={styles.secondaryBtnText}>Coba lagi</Text></TouchableOpacity>
             </View> : riwayatLoading ? (
               <Text style={styles.muted}>Memuat...</Text>
@@ -5048,7 +5126,7 @@ export default function CatatScreen({
                     : 0;
                   return (
                     <>
-                      {produkTerlihat.size === 1 && hargaDasar.length > 0 ? <View style={[styles.card, { backgroundColor: "#F1F8E9" }]}>
+                      {produkTerlihat.size === 1 && hargaDasar.length > 0 ? <View style={[styles.card, { backgroundColor: warna.lime_F1F8E9 }]}>
                         <Text style={styles.value}>Ringkasan harga dasar</Text>
                         <Text style={styles.muted}>
                           Terakhir {formatRupiah(hargaTerakhir)} · Termurah {formatRupiah(hargaTermurah)} · Rata-rata {formatRupiah(hargaRata)} per satuan
@@ -5062,10 +5140,10 @@ export default function CatatScreen({
                         })}
                       </View> : null}
                       {daftar.map((g) => (
-                    <View key={g.key} style={[styles.card, { marginBottom: 10, padding: 14, borderWidth: 1, borderColor: "#D6E3DC" }]}>
+                    <View key={g.key} style={[styles.card, { marginBottom: 10, padding: 14, borderWidth: 1, borderColor: warna.sage_D6E3DC }]}>
                       <TouchableOpacity onPress={() => setNotaRiwayatTerbuka((prev) => prev.includes(g.key) ? prev.filter((k) => k !== g.key) : [...prev, g.key])}>
-                        <Text style={[styles.muted, { fontSize: 12 }]}>{g.tanggal} · {g.nomorNota ? `Nota #${g.nomorNota}` : "Nota"}{g.sudahVoid ? " · Dibatalkan" : ""}</Text>
-                        <Text style={[styles.value, { color: "#174D2B", marginTop: 4 }]}>{g.rows[0].toko?.nama ?? g.rows[0].supplier ?? "Tanpa toko"}</Text>
+                        <Text style={[styles.muted, { fontSize: 12 }]}>{formatTanggalNota(g.tanggal, true)} · {g.nomorNota ? `Nota #${g.nomorNota}` : "Nota"}{g.sudahVoid ? " · Dibatalkan" : ""}</Text>
+                        <Text style={[styles.value, { color: warna.hijau_174D2B, marginTop: 4 }]}>{g.rows[0].toko?.nama ?? g.rows[0].supplier ?? "Tanpa toko"}</Text>
                         <Text style={styles.muted}>{g.rows.map((r) => r.produk?.nama ?? "Produk").join(", ")}</Text>
                         <Text style={[styles.value, { marginTop: 8 }]}>{formatRupiah(g.total + (riwayatAdmin[g.key] ?? 0))}</Text>
                         <Text style={styles.linkText}>{notaRiwayatTerbuka.includes(g.key) ? "Tutup detail ▴" : "Lihat detail ▾"} · {g.rows.length} barang</Text>
@@ -5073,7 +5151,7 @@ export default function CatatScreen({
                       {notaRiwayatTerbuka.includes(g.key) ? <>
                       <Text style={styles.muted}>{g.rows[0].siklus_nama}</Text>
                       {g.rows.map((r) => (
-                        <View key={r.id} style={{ backgroundColor: "#F1F5F4", borderRadius: 8, padding: 8, marginTop: 6 }}>
+                        <View key={r.id} style={{ backgroundColor: warna.sage_F1F5F4, borderRadius: 8, padding: 8, marginTop: 6 }}>
                           <Text style={styles.value}>{r.produk?.nama ?? "Produk"}</Text>
                           <Text style={styles.muted}>Toko · {r.toko?.nama ?? r.supplier ?? "Tanpa toko"}</Text>
                           <Text style={styles.muted}>
@@ -5102,7 +5180,7 @@ export default function CatatScreen({
                       )) : <Text style={styles.muted}>Sumber dana: {g.rows[0].sumber_dana ?? "Belum tercatat"} · Metode: {g.rows[0].metode ?? "Belum tercatat"} · Akun: {akunList.find((a) => a.id === g.rows[0].akun_id)?.nama ?? "Tidak tercatat"}</Text>}
                       <Text style={styles.muted}>Ongkir nota {formatRupiah(g.rows.reduce((a, r) => a + r.ongkir, 0))} · Admin {formatRupiah(riwayatAdmin[g.key] ?? 0)}</Text>
                       {!g.sudahVoid ? <TouchableOpacity style={{ marginTop: 10 }} disabled={saving} onPress={() => konfirmasiVoidNota(g.key, g.isKelompok, g.nomorNota, g.total)}>
-                        <Text style={{ color: "#B91C1C", fontWeight: "700" }}>Batalkan nota</Text>
+                        <Text style={{ color: warna.merahTua, fontWeight: "700" }}>Batalkan nota</Text>
                       </TouchableOpacity> : null}
                       </> : null}
                     </View>
@@ -5188,7 +5266,7 @@ export default function CatatScreen({
                 </TouchableOpacity>
                 {petikanList.map((p, i) => (
                   <TouchableOpacity key={p.id} style={[styles.chip, keluarPetikanId === p.id && styles.chipActive]} onPress={() => setKeluarPetikanId(p.id)}>
-                    <Text style={[styles.chipText, keluarPetikanId === p.id && styles.chipTextActive]}>{p.tanggal} · petikan {petikanList.length - i} · {p.kg} kg</Text>
+                    <Text style={[styles.chipText, keluarPetikanId === p.id && styles.chipTextActive]}>{formatTanggalNota(p.tanggal, true)} · petikan {petikanList.length - i} · {p.kg} kg</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -5265,7 +5343,7 @@ export default function CatatScreen({
                       </TouchableOpacity>
                     ))}
                   </View>
-                  <Text style={[styles.label, { marginTop: 8, color: "#1B4332" }]}>
+                  <Text style={[styles.label, { marginTop: 8, color: warna.hijauGelap }]}>
                     Total Upah ({keluarPekerjaIds.length} org):{" "}
                     {formatRupiah(
                       hitungRincianPengeluaranOps({
@@ -5354,7 +5432,7 @@ export default function CatatScreen({
                         marginTop: 6,
                         fontSize: 12,
                         color:
-                          saldoCadOps !== null && totalBayar > saldoCadOps ? "#C62828" : "#2E7D32",
+                          saldoCadOps !== null && totalBayar > saldoCadOps ? warna.merah : warna.hijau,
                       }}
                     >
                       Saldo cadangan: {saldoCadOps !== null ? formatRupiah(saldoCadOps) : "..."}
@@ -5379,7 +5457,7 @@ export default function CatatScreen({
                     style={{
                       marginTop: 6,
                       fontSize: 12,
-                      color: totalBayar > saldoKas ? "#C62828" : "#2E7D32",
+                      color: totalBayar > saldoKas ? warna.merah : warna.hijau,
                     }}
                   >
                     Saldo {pengMetode === "tunai" ? "kas" : akunTerpilih?.nama ?? "rekening"}:{" "}
@@ -5466,7 +5544,7 @@ export default function CatatScreen({
                     <Text style={styles.label}>Pembayaran {idx + 1}</Text>
                     {piuParts.length > 1 ? (
                       <TouchableOpacity onPress={() => setPiuParts((prev) => prev.filter((_, i) => i !== idx))}>
-                        <Text style={{ color: "#C62828", fontWeight: "700", fontSize: 13 }}>Hapus</Text>
+                        <Text style={{ color: warna.merah, fontWeight: "700", fontSize: 13 }}>Hapus</Text>
                       </TouchableOpacity>
                     ) : null}
                   </View>
@@ -5542,17 +5620,17 @@ export default function CatatScreen({
             </Text>
             <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
               <TouchableOpacity
-                style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
+                style={[styles.secondaryBtn, { flex: 1, borderColor: warna.teksPudar2 }]}
                 onPress={() => setPiuBayar(null)}
               >
-                <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
+                <Text style={[styles.secondaryBtnText, { color: warna.teksLembut }]}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32", opacity: saving ? 0.6 : 1 }]}
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: saving ? warna.nonaktif : warna.hijau }]}
                 onPress={simpanPelunasanPiutang}
                 disabled={saving}
               >
-                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
+                <Text style={[styles.secondaryBtnText, { color: warna.putih }]}>
                   {saving ? "Menyimpan..." : "Simpan Pembayaran"}
                 </Text>
               </TouchableOpacity>
@@ -5597,6 +5675,7 @@ export default function CatatScreen({
           </View>
         </View>
       </Modal>
+      {modalTtd}
     </View>
   );
 }
@@ -5606,14 +5685,14 @@ const styles = StyleSheet.create({
   center: { padding: 32, alignItems: "center", gap: 8 },
   grid: { gap: 10 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
   subBox: {
-    backgroundColor: "#F5F7F5",
+    backgroundColor: warna.latar,
     borderRadius: 10,
     padding: 10,
     gap: 6,
@@ -5621,14 +5700,14 @@ const styles = StyleSheet.create({
   },
   menuCard: {
     minHeight: 52,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  menuCardText: { fontSize: 16, fontWeight: "600", color: "#212121" },
+  menuCardText: { fontSize: 16, fontWeight: "600", color: warna.teks },
   badgeKetinggalan: {
     position: "absolute",
     top: 6,
@@ -5637,51 +5716,51 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     paddingHorizontal: 5,
-    backgroundColor: "#C62828",
+    backgroundColor: warna.merah,
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeKetinggalanText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
-  linkText: { fontSize: 14, color: "#1B5E20", fontWeight: "600" },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  badgeKetinggalanText: { color: warna.putih, fontSize: 12, fontWeight: "800" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua, marginTop: 4 },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4, marginTop: 6 },
+  linkText: { fontSize: 14, color: warna.hijauTua, fontWeight: "600" },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
   rowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 8 },
   flexBtn: { flex: 1, minWidth: 0 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   secondaryBtn: {
     minHeight: 48,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#2E7D32",
+    borderColor: warna.hijau,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  secondaryBtnText: { color: warna.hijau, fontSize: 16, fontWeight: "700" },
   cancelBtn: {
     minHeight: 48,
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  cancelBtnText: { color: warna.teksLembut, fontSize: 16, fontWeight: "600" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     alignItems: "center",
     padding: 8,
@@ -5690,7 +5769,7 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 760,
     maxHeight: "92%",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 20,
     gap: 4,
@@ -5700,8 +5779,8 @@ const styles = StyleSheet.create({
   },
   hstBadge: {
     alignSelf: "flex-start",
-    backgroundColor: "#FFF3E0",
-    color: "#E65100",
+    backgroundColor: warna.oranyePucat,
+    color: warna.oranyeTua,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -5712,11 +5791,11 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
   chip: {
@@ -5724,10 +5803,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
-  chipText: { fontSize: 14, color: "#424242" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  chipActive: { backgroundColor: warna.hijau, borderColor: warna.hijau },
+  chipText: { fontSize: 14, color: warna.teksLembut },
+  chipTextActive: { color: warna.putih, fontWeight: "700" },
 });

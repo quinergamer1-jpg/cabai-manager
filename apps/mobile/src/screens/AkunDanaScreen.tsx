@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -309,7 +310,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
       </Text>
 
       {loading ? (
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
       ) : (
         <>
           <View style={styles.card}>
@@ -322,9 +323,9 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
           </TouchableOpacity>
 
           {cadangan ? (
-            <View style={[styles.card, { borderColor: "#8D6E63" }]}>
+            <View style={[styles.card, { borderColor: warna.cokelat }]}>
               <Text style={styles.value}>💰 Dana Cadangan (cadangan siklus)</Text>
-              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20", fontSize: 16 }]}>
+              <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua, fontSize: 16 }]}>
                 Saldo cadangan: {formatRupiah(cadangan.saldo)}
               </Text>
               <Text style={styles.muted}>
@@ -350,19 +351,19 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
           {siklusId ? <LokasiCadangan siklusId={siklusId} versi={cadangan?.masuk ?? 0} /> : null}
 
           {daftar.map((a) => (
-            <View key={a.id} style={[styles.card, !a.aktif && { opacity: 0.55 }]}>
+            <View key={a.id} style={[styles.card, !a.aktif && { backgroundColor: warna.abu_F5F5F5, borderColor: warna.abu_DDDDDD }]}>
               <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                 <Text style={styles.value}>{a.nama}</Text>
                 <View style={styles.jenisBadge}>
                   <Text style={styles.jenisText}>{JENIS_LABEL[a.jenis] ?? a.jenis}</Text>
                 </View>
               </View>
-              {!a.aktif ? <Text style={[styles.muted, { color: "#C62828" }]}>Nonaktif</Text> : null}
+              {!a.aktif ? <Text style={[styles.muted, { color: warna.merah }]}>Nonaktif</Text> : null}
               <Text style={styles.muted}>Saldo awal: {formatRupiah(a.saldo_awal)}</Text>
               <Text style={styles.muted}>
                 Masuk: {formatRupiah(a.totalMasuk)} · Keluar: {formatRupiah(a.totalKeluar)}
               </Text>
-              <Text style={[styles.muted, { fontWeight: "700", color: a.saldo < 0 ? "#C62828" : "#1B5E20" }]}>
+              <Text style={[styles.muted, { fontWeight: "700", color: a.saldo < 0 ? warna.merah : warna.hijauTua }]}>
                 Saldo sekarang: {formatRupiah(a.saldo)}
               </Text>
               <TouchableOpacity style={styles.secondaryBtn} onPress={() => void bukaCekSaldo(a.id)}>
@@ -381,15 +382,15 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
                   <Text style={styles.secondaryBtnText}>Ubah</Text>
                 </TouchableOpacity>
                 {a.aktif ? (
-                  <TouchableOpacity style={[styles.secondaryBtn, { flex: 1, borderColor: "#C62828" }]} onPress={() => hapus(a)}>
-                    <Text style={[styles.secondaryBtnText, { color: "#C62828" }]}>Nonaktifkan</Text>
+                  <TouchableOpacity style={[styles.secondaryBtn, { flex: 1, borderColor: warna.merah }]} onPress={() => hapus(a)}>
+                    <Text style={[styles.secondaryBtnText, { color: warna.merah }]}>Nonaktifkan</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>
               {rincianAkunId === a.id ? (
-                <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: "#E0E0E0", paddingTop: 8 }}>
+                <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: warna.garis, paddingTop: 8 }}>
                   {rincianLoading ? (
-                    <ActivityIndicator size="small" color="#1B5E20" />
+                    <ActivityIndicator size="small" color={warna.primary} />
                   ) : (rincian ?? []).length === 0 ? (
                     <Text style={styles.muted}>Belum ada transaksi.</Text>
                   ) : (
@@ -398,7 +399,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
                         key={i}
                         style={[
                           styles.muted,
-                          { color: r.jumlah >= 0 ? "#2E7D32" : "#C62828" },
+                          { color: r.jumlah >= 0 ? warna.hijau : warna.merah },
                         ]}
                       >
                         {r.jumlah >= 0 ? "+" : "−"} {formatRupiah(Math.abs(r.jumlah))} · {r.tanggal} ·{" "}
@@ -461,17 +462,17 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
             </TouchableOpacity>
             <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
               <TouchableOpacity
-                style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
+                style={[styles.secondaryBtn, { flex: 1, borderColor: warna.teksPudar2 }]}
                 onPress={() => setShowForm(false)}
               >
-                <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
+                <Text style={[styles.secondaryBtnText, { color: warna.teksLembut }]}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32", opacity: saving ? 0.6 : 1 }]}
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: saving ? warna.nonaktif : warna.hijau }]}
                 onPress={simpan}
                 disabled={saving}
               >
-                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
+                <Text style={[styles.secondaryBtnText, { color: warna.putih }]}>
                   {saving ? "Menyimpan..." : "Simpan"}
                 </Text>
               </TouchableOpacity>
@@ -520,17 +521,17 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
             />
             <View style={{ flexDirection: "row", gap: 10, marginTop: 14 }}>
               <TouchableOpacity
-                style={[styles.secondaryBtn, { flex: 1, borderColor: "#757575" }]}
+                style={[styles.secondaryBtn, { flex: 1, borderColor: warna.teksPudar2 }]}
                 onPress={() => setShowSetor(false)}
               >
-                <Text style={[styles.secondaryBtnText, { color: "#424242" }]}>Batal</Text>
+                <Text style={[styles.secondaryBtnText, { color: warna.teksLembut }]}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.secondaryBtn, { flex: 1, backgroundColor: "#2E7D32", opacity: saving ? 0.6 : 1 }]}
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: saving ? warna.nonaktif : warna.hijau }]}
                 onPress={simpanSetor}
                 disabled={saving}
               >
-                <Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>
+                <Text style={[styles.secondaryBtnText, { color: warna.putih }]}>
                   {saving ? "Menyimpan..." : "Setor"}
                 </Text>
               </TouchableOpacity>
@@ -550,7 +551,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
               <Text style={styles.muted}>{akun.nama} · Saldo catatan {formatRupiah(akun.saldo)}</Text>
               <Text style={styles.label}>Saldo nyata (Rp)</Text>
               <TextInput style={styles.input} value={saldoAktualStr} onChangeText={(t) => setSaldoAktualStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="Masukkan saldo nyata" />
-              {saldoAktualStr ? <Text style={[styles.muted, { color: selisih === 0 ? "#1B5E20" : "#C62828" }]}>
+              {saldoAktualStr ? <Text style={[styles.muted, { color: selisih === 0 ? warna.hijauTua : warna.merah }]}>
                 {selisih === 0 ? "Saldo cocok" : selisih < 0 ? `Kurang ${formatRupiah(-selisih)}` : `Lebih ${formatRupiah(selisih)}`}
               </Text> : null}
               <Text style={styles.muted}>Perbandingan ini tidak mengubah transaksi.</Text>
@@ -576,7 +577,7 @@ export default function AkunDanaScreen({ onBack, siklusId }: { onBack: () => voi
           <Text style={styles.label}>Biaya admin (Rp)</Text><TextInput style={styles.input} value={transferAdminStr} onChangeText={(t) => setTransferAdminStr(formatInputRibuan(t))} keyboardType="numeric" placeholder="0" />
           <Text style={styles.muted}>Admin dipotong dari akun sumber dan dicatat terpisah.</Text>
           <Text style={styles.label}>Catatan (opsional)</Text><TextInput style={styles.input} value={transferKet} onChangeText={setTransferKet} placeholder="Contoh: pindah kas operasional" />
-          <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12, backgroundColor: "#2E7D32" }]} onPress={simpanTransfer} disabled={saving}><Text style={[styles.secondaryBtnText, { color: "#FFFFFF" }]}>{saving ? "Menyimpan..." : "Simpan Transfer"}</Text></TouchableOpacity>
+          <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 12, backgroundColor: warna.hijau }]} onPress={simpanTransfer} disabled={saving}><Text style={[styles.secondaryBtnText, { color: warna.putih }]}>{saving ? "Menyimpan..." : "Simpan Transfer"}</Text></TouchableOpacity>
           <TouchableOpacity style={[styles.secondaryBtn, { marginTop: 8 }]} onPress={() => setShowTransfer(false)}><Text style={styles.secondaryBtnText}>Batal</Text></TouchableOpacity>
         </ScrollView></View>
       </Modal>
@@ -591,72 +592,72 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua, marginTop: 4 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
     gap: 4,
   },
-  value: { fontSize: 17, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#616161" },
-  totalSaldo: { fontSize: 24, fontWeight: "800", color: "#1B5E20" },
-  jenisBadge: { backgroundColor: "#E3F2FD", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
-  jenisText: { fontSize: 12, fontWeight: "700", color: "#1565C0" },
+  value: { fontSize: 17, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar },
+  totalSaldo: { fontSize: 24, fontWeight: "800", color: warna.hijauTua },
+  jenisBadge: { backgroundColor: warna.biruMuda, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
+  jenisText: { fontSize: 12, fontWeight: "700", color: warna.biru },
   secondaryBtn: {
     minHeight: 44,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#2E7D32",
+    borderColor: warna.hijau,
     alignItems: "center",
     justifyContent: "center",
   },
-  secondaryBtnText: { color: "#2E7D32", fontSize: 15, fontWeight: "700" },
+  secondaryBtnText: { color: warna.hijau, fontSize: 15, fontWeight: "700" },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#1B5E20",
+    backgroundColor: warna.hijauTua,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 15, fontWeight: "700" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 20,
     gap: 6,
   },
-  label: { fontSize: 13, fontWeight: "600", color: "#374151" },
+  label: { fontSize: 13, fontWeight: "600", color: warna.abu_374151 },
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#1B5E20", borderColor: "#1B5E20" },
-  chipText: { fontSize: 13, fontWeight: "600", color: "#424242" },
-  chipTextActive: { color: "#FFFFFF" },
+  chipActive: { backgroundColor: warna.hijauTua, borderColor: warna.hijauTua },
+  chipText: { fontSize: 13, fontWeight: "600", color: warna.teksLembut },
+  chipTextActive: { color: warna.putih },
 });

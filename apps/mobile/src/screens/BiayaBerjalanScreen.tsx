@@ -4,6 +4,9 @@ import { konversiBiayaKeKg } from "@cabai/core";
 import { formatRupiah } from "../lib/format";
 import { muatDataBiayaBerjalan, type DataBiayaBerjalan, type PengeluaranRow } from "../lib/biayaBerjalan";
 import { cetakLaporanBiayaBerjalan } from "../lib/cetak";
+import { getPenggunaNama } from "../lib/utils";
+import { useModalTtd, type PihakTtd } from "../components/TtdMultiModal";
+import { warna } from "../lib/tema";
 
 const LABEL_KATEGORI: Record<string, string> = {
   bibit: "Bibit",
@@ -37,6 +40,26 @@ export default function BiayaBerjalanScreen({
   const [data, setData] = useState<DataBiayaBerjalan | null>(null);
   const [hargaRef, setHargaRef] = useState("");
   const [hargaAutoTerisi, setHargaAutoTerisi] = useState(false);
+
+  // Blok TTD bersama untuk dokumen cetak
+  const { mintaTtd, modalTtd } = useModalTtd();
+  const [pengelolaNama, setPengelolaNama] = useState("");
+  useEffect(() => {
+    void getPenggunaNama().then((n) => {
+      if (n) setPengelolaNama(n);
+    });
+  }, []);
+  const pihakSaksi: PihakTtd[] = [
+    { peran: "Pengelola", nama: pengelolaNama || undefined },
+    { peran: "Saksi" },
+  ];
+  const cetakTtd = (judul: string, pihak: PihakTtd[], params: object, cetak: (p: any) => void) =>
+    mintaTtd({
+      judul,
+      ringkasan: [`Siklus: ${data?.siklusNama ?? "-"}`],
+      pihak,
+      jalankan: (ttd) => cetak({ ...params, ttd }),
+    });
 
   const muat = useCallback(async () => {
     setLoading(true);
@@ -113,7 +136,14 @@ export default function BiayaBerjalanScreen({
         {data && proj ? (
           <TouchableOpacity
             style={styles.pdfBtn}
-            onPress={() => cetakLaporanBiayaBerjalan({ data, hargaReferensi: hargaRefNum || undefined })}
+            onPress={() =>
+              cetakTtd(
+                "Biaya Berjalan & Konversi ke Kg Cabai",
+                pihakSaksi,
+                { data, hargaReferensi: hargaRefNum || undefined },
+                cetakLaporanBiayaBerjalan,
+              )
+            }
           >
             <Text style={styles.pdfBtnText}>🖨 PDF</Text>
           </TouchableOpacity>
@@ -124,7 +154,7 @@ export default function BiayaBerjalanScreen({
       {data ? <Text style={styles.muted}>Siklus: {data.siklusNama}</Text> : null}
 
       {loading ? (
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
       ) : !data || !proj ? (
         <View style={styles.card}>
           <Text style={styles.muted}>Belum ada siklus aktif.</Text>
@@ -159,7 +189,7 @@ export default function BiayaBerjalanScreen({
               onChangeText={(t) => setHargaRef(t.replace(/\D/g, ""))}
               keyboardType="number-pad"
               placeholder="Harga per kg (Rp)"
-              placeholderTextColor="#9E9E9E"
+              placeholderTextColor={warna.nonaktif}
             />
             {hargaRefNum > 0 ? (
               <>
@@ -170,7 +200,7 @@ export default function BiayaBerjalanScreen({
                   <Text style={styles.muted}>
                     {formatRupiah(proj.biayaTotal)} ÷ {formatRupiah(hargaRefNum)}/kg. Omzet panen{" "}
                     {kgText(kgOmzet)} − biaya {kgText(kgBiaya)} ={" "}
-                    <Text style={{ color: kgBersih >= 0 ? "#1B5E20" : "#C62828", fontWeight: "700" }}>
+                    <Text style={{ color: kgBersih >= 0 ? warna.hijauTua : warna.merah, fontWeight: "700" }}>
                       bersih {kgText(Math.max(0, kgBersih))}
                     </Text>
                   </Text>
@@ -302,6 +332,7 @@ export default function BiayaBerjalanScreen({
           </View>
         </>
       )}
+      {modalTtd}
     </ScrollView>
   );
 }
@@ -320,7 +351,7 @@ function Baris({
   return (
     <View style={styles.row}>
       <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={[styles.rowValue, kuat && { color: "#1B5E20", fontWeight: "800" }]}>
+      <Text style={[styles.rowValue, kuat && { color: warna.hijauTua, fontWeight: "800" }]}>
         {teks ?? formatRupiah(nilai)}
       </Text>
     </View>
@@ -328,93 +359,93 @@ function Baris({
 }
 
 const styles = StyleSheet.create({
-  stack: { flex: 1, backgroundColor: "#F5F5F5", padding: 16, gap: 10 },
+  stack: { flex: 1, backgroundColor: warna.abu_F5F5F5, padding: 16, gap: 10 },
   backBtn: { paddingVertical: 8 },
-  backBtnText: { color: "#1565C0", fontWeight: "700" },
+  backBtnText: { color: warna.biru, fontWeight: "700" },
   pdfBtn: {
-    backgroundColor: "#1B5E20",
+    backgroundColor: warna.hijauTua,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  pdfBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
-  sectionTitle: { fontSize: 20, fontWeight: "800", color: "#263238" },
+  pdfBtnText: { color: warna.putih, fontWeight: "800", fontSize: 13 },
+  sectionTitle: { fontSize: 20, fontWeight: "800", color: warna.biruAbu_263238 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 14,
     gap: 6,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  label: { fontSize: 14, fontWeight: "800", color: "#37474F" },
-  total: { fontSize: 22, fontWeight: "800", color: "#1B5E20" },
-  muted: { fontSize: 12, color: "#757575", lineHeight: 17 },
+  label: { fontSize: 14, fontWeight: "800", color: warna.biruAbu_37474F },
+  total: { fontSize: 22, fontWeight: "800", color: warna.hijauTua },
+  muted: { fontSize: 12, color: warna.teksPudar2, lineHeight: 17 },
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingVertical: 4,
     borderBottomWidth: 1,
-    borderBottomColor: "#F0F0F0",
+    borderBottomColor: warna.abu_F0F0F0,
   },
-  rowLabel: { fontSize: 13, color: "#546E7A", flex: 1, paddingRight: 8 },
-  rowValue: { fontSize: 13, fontWeight: "700", color: "#263238" },
+  rowLabel: { fontSize: 13, color: warna.biruAbu_546E7A, flex: 1, paddingRight: 8 },
+  rowValue: { fontSize: 13, fontWeight: "700", color: warna.biruAbu_263238 },
   input: {
     borderWidth: 1,
-    borderColor: "#CFD8DC",
+    borderColor: warna.biruAbu_CFD8DC,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 15,
-    color: "#263238",
-    backgroundColor: "#FAFAFA",
+    color: warna.biruAbu_263238,
+    backgroundColor: warna.abu_FAFAFA,
   },
   ringkasanKg: {
-    backgroundColor: "#F1F8E9",
+    backgroundColor: warna.lime_F1F8E9,
     borderRadius: 8,
     padding: 10,
     gap: 2,
     marginBottom: 4,
   },
-  ringkasanKgLabel: { fontSize: 12, fontWeight: "700", color: "#33691E" },
-  ringkasanKgNilai: { fontSize: 18, fontWeight: "800", color: "#1B5E20" },
+  ringkasanKgLabel: { fontSize: 12, fontWeight: "700", color: warna.lime_33691E },
+  ringkasanKgNilai: { fontSize: 18, fontWeight: "800", color: warna.hijauTua },
   konvRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
     paddingVertical: 7,
     borderBottomWidth: 1,
-    borderBottomColor: "#F0F0F0",
+    borderBottomColor: warna.abu_F0F0F0,
     gap: 8,
   },
-  konvLabel: { fontSize: 13, fontWeight: "600", color: "#37474F" },
-  konvRupiah: { fontSize: 12, fontWeight: "700", color: "#263238" },
-  konvKg: { fontSize: 11, color: "#2E7D32", fontWeight: "700" },
+  konvLabel: { fontSize: 13, fontWeight: "600", color: warna.biruAbu_37474F },
+  konvRupiah: { fontSize: 12, fontWeight: "700", color: warna.biruAbu_263238 },
+  konvKg: { fontSize: 11, color: warna.hijau, fontWeight: "700" },
   petikanBox: {
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
     borderRadius: 8,
     padding: 10,
     marginTop: 8,
     gap: 2,
   },
-  petikanJudul: { fontSize: 13, fontWeight: "800", color: "#263238", marginBottom: 4 },
-  gradeLine: { fontSize: 12, color: "#546E7A", paddingLeft: 8 },
+  petikanJudul: { fontSize: 13, fontWeight: "800", color: warna.biruAbu_263238, marginBottom: 4 },
+  gradeLine: { fontSize: 12, color: warna.biruAbu_546E7A, paddingLeft: 8 },
   upahPetikRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingVertical: 2,
     paddingLeft: 8,
   },
-  upahPetikNama: { fontSize: 12, color: "#546E7A", flex: 1 },
-  upahPetikKg: { fontSize: 11, color: "#2E7D32", fontWeight: "700" },
+  upahPetikNama: { fontSize: 12, color: warna.biruAbu_546E7A, flex: 1 },
+  upahPetikKg: { fontSize: 11, color: warna.hijau, fontWeight: "700" },
   riwayatRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
     paddingVertical: 7,
     borderBottomWidth: 1,
-    borderBottomColor: "#F5F5F5",
+    borderBottomColor: warna.abu_F5F5F5,
     gap: 8,
   },
 });

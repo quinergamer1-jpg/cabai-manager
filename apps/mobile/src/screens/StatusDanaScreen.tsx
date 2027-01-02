@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -223,7 +224,7 @@ export default function StatusDanaScreen({
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat status dana...</Text>
       </View>
     );
@@ -302,10 +303,10 @@ export default function StatusDanaScreen({
       <View
         style={[
           styles.card,
-          { backgroundColor: statusDana === "cukup" ? "#E8F5E9" : "#FFEBEE", borderColor: statusDana === "cukup" ? "#2E7D32" : "#C62828" },
+          { backgroundColor: statusDana === "cukup" ? warna.hijauPucat : warna.merahMuda, borderColor: statusDana === "cukup" ? warna.hijau : warna.merah },
         ]}
       >
-        <Text style={[styles.statusTitle, { color: statusDana === "cukup" ? "#1B5E20" : "#C62828" }]}>
+        <Text style={[styles.statusTitle, { color: statusDana === "cukup" ? warna.hijauTua : warna.merah }]}>
           {statusDana === "cukup" ? "✅ DANA CUKUP" : "⚠️ DANA KURANG"}
         </Text>
         {statusDana === "kurang" ? (
@@ -317,7 +318,7 @@ export default function StatusDanaScreen({
               Hingga tanggal batas: {tanggalBatas}
             </Text>
             <TouchableOpacity
-              style={[styles.primaryBtn, { marginTop: 12, backgroundColor: "#C62828" }]}
+              style={[styles.primaryBtn, { marginTop: 12, backgroundColor: warna.merah }]}
               onPress={() => {
                 setFeedback(null);
                 setShowKeputusan(true);
@@ -435,7 +436,7 @@ export default function StatusDanaScreen({
                 <Text style={styles.cancelBtnText}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.primaryBtn, styles.flexBtn, { backgroundColor: "#C62828" }]}
+                style={[styles.primaryBtn, styles.flexBtn, { backgroundColor: warna.merah }]}
                 onPress={simpanKeputusan}
                 disabled={saving}
               >
@@ -457,20 +458,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4, marginTop: 6 },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
   row: { flexDirection: "row", justifyContent: "space-between" },
   col: { flex: 1 },
   statusTitle: { fontSize: 16, fontWeight: "700", marginBottom: 8 },
@@ -480,43 +481,43 @@ const styles = StyleSheet.create({
     padding: 12,
     marginVertical: 6,
   },
-  feedbackBerhasil: { backgroundColor: "#E8F5E9", borderColor: "#2E7D32" },
-  feedbackGagal: { backgroundColor: "#FFEBEE", borderColor: "#C62828" },
-  feedbackText: { color: "#212121", fontSize: 15, fontWeight: "600" },
+  feedbackBerhasil: { backgroundColor: warna.hijauPucat, borderColor: warna.hijau },
+  feedbackGagal: { backgroundColor: warna.merahMuda, borderColor: warna.merah },
+  feedbackText: { color: warna.teks, fontSize: 15, fontWeight: "600" },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   secondaryBtn: {
     minHeight: 48,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#2E7D32",
+    borderColor: warna.hijau,
     alignItems: "center",
     justifyContent: "center",
   },
-  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  secondaryBtnText: { color: warna.hijau, fontSize: 16, fontWeight: "700" },
   cancelBtn: {
     minHeight: 48,
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
-  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  cancelBtnText: { color: warna.teksLembut, fontSize: 16, fontWeight: "600" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 20,
     gap: 4,
@@ -524,11 +525,11 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 12 },
   flexBtn: { flex: 1 },
@@ -538,10 +539,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
-  chipText: { fontSize: 14, color: "#424242" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  chipActive: { backgroundColor: warna.hijau, borderColor: warna.hijau },
+  chipText: { fontSize: 14, color: warna.teksLembut },
+  chipTextActive: { color: warna.putih, fontWeight: "700" },
 });

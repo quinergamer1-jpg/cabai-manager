@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -22,7 +23,8 @@ import { formatInputRibuan, formatPersenBps, formatRupiah } from "../lib/format"
 import { cetakMutasiArusKas, cetakRekapPeriode } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
-import { getErrMsg, getPenggunaId, todayIso } from "../lib/utils";
+import { getErrMsg, getPenggunaId, getPenggunaNama, todayIso } from "../lib/utils";
+import { useModalTtd, type PihakTtd } from "../components/TtdMultiModal";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
 import { fetchAkunDana, type AkunDana } from "../lib/akun";
 import LokasiCadangan from "../components/LokasiCadangan";
@@ -118,6 +120,26 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   const [ditunda, setDitunda] = useState(false);
   const [alasanTunda, setAlasanTunda] = useState("");
   const [buktiTunda, setBuktiTunda] = useState("");
+
+  // Blok TTD bersama untuk dokumen cetak
+  const { mintaTtd, modalTtd } = useModalTtd();
+  const [pengelolaNama, setPengelolaNama] = useState("");
+  useEffect(() => {
+    void getPenggunaNama().then((n) => {
+      if (n) setPengelolaNama(n);
+    });
+  }, []);
+  const pihakSaksiInvestor: PihakTtd[] = [
+    { peran: "Pengelola", nama: pengelolaNama || undefined },
+    { peran: "Saksi / Perwakilan Investor" },
+  ];
+  const cetakTtd = (judul: string, pihak: PihakTtd[], params: object, cetak: (p: any) => void) =>
+    mintaTtd({
+      judul,
+      ringkasan: [`Siklus: ${siklus?.nama ?? "-"}`],
+      pihak,
+      jalankan: (ttd) => cetak({ ...params, ttd }),
+    });
 
   // Modal catat keluar cadangan
   const [showKeluar, setShowKeluar] = useState(false);
@@ -443,7 +465,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   async function cetakRekap(p: PeriodeRow) {
     try {
       const detail = await ambilDetailPeriode(p.id);
-      cetakRekapPeriode({
+      cetakTtd("Laporan Rekap Periode", pihakSaksiInvestor, {
         siklusNama: siklus?.nama ?? "-",
         periode: {
           nomor: p.nomor,
@@ -463,7 +485,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           .filter((b) => b.periode_id === p.id)
           .map((b) => ({ pihak: b.pihak, pembayaran: Number(b.pembayaran), bagian_laba: b.bagian_laba })),
         detail,
-      });
+      }, cetakRekapPeriode);
     } catch (e) {
       Alert.alert("Gagal", getErrMsg(e, "Gagal membuat PDF rekap."));
     }
@@ -493,7 +515,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat data periode...</Text>
       </View>
     );
@@ -560,7 +582,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           <Text style={styles.primaryBtnText}>+ Buat Rekap</Text>
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.secondaryBtn, styles.flexBtn, saldoCadangan <= 0 && { opacity: 0.45 }]}
+          style={[styles.secondaryBtn, styles.flexBtn, saldoCadangan <= 0 && { backgroundColor: warna.abu_F5F5F5, borderColor: warna.abu_DDDDDD }]}
           onPress={() => {
             if (saldoCadangan <= 0) {
               Alert.alert("Saldo Cadangan Kosong", "Saldo dana cadangan saat ini Rp0 sehingga tidak dapat ditarik.");
@@ -585,7 +607,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
             : ""}
         </Text>
       ) : (
-        <Text style={[styles.muted, { fontSize: 12, color: "#1B5E20" }]}>
+        <Text style={[styles.muted, { fontSize: 12, color: warna.hijauTua }]}>
           Semua petikan & pengeluaran sudah direkap.
           {totalPembelian > 0
             ? ` Pembelian produk ${formatRupiah(totalPembelian)} tetap di luar rekap (aset).`
@@ -620,12 +642,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               paddingHorizontal: 10,
               paddingVertical: 5,
               borderRadius: 8,
-              backgroundColor: "#E3F2FD",
+              backgroundColor: warna.biruMuda,
               borderWidth: 1,
-              borderColor: "#1565C0",
+              borderColor: warna.biru,
             }}
           >
-            <Text style={{ color: "#1565C0", fontWeight: "700", fontSize: 12 }}>
+            <Text style={{ color: warna.biru, fontWeight: "700", fontSize: 12 }}>
               Kirim Rekap ke Telegram
             </Text>
           </TouchableOpacity>
@@ -635,14 +657,14 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               width: 26,
               height: 26,
               borderRadius: 13,
-              backgroundColor: "#E8F5E9",
+              backgroundColor: warna.hijauPucat,
               borderWidth: 1,
-              borderColor: "#1B5E20",
+              borderColor: warna.hijauTua,
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>i</Text>
+            <Text style={{ color: warna.hijauTua, fontWeight: "700", fontSize: 13 }}>i</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -669,8 +691,8 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
             </Text>
             <Text style={styles.muted}>Sisa modal: {formatRupiah(Number(p.sisa_modal))}</Text>
             {bagianList.filter((b) => b.periode_id === p.id).length > 0 ? (
-              <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: "#EEEEEE" }}>
-                <Text style={[styles.muted, { fontWeight: "600", color: "#1B5E20" }]}>
+              <View style={{ marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: warna.abuMuda }}>
+                <Text style={[styles.muted, { fontWeight: "600", color: warna.hijauTua }]}>
                   Pembagian Pengembalian Modal:
                 </Text>
                 {bagianList
@@ -683,7 +705,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               </View>
             ) : null}
             {p.alasan_tunda ? (
-              <Text style={[styles.muted, { color: "#E65100" }]}>
+              <Text style={[styles.muted, { color: warna.oranyeTua }]}>
                 Ditunda: {p.alasan_tunda}
                 {p.bukti_tunda_ref ? ` · Bukti: ${p.bukti_tunda_ref}` : ""}
               </Text>
@@ -713,8 +735,8 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
               </TouchableOpacity>
             </View>
             {detailPerId === p.id ? (
-              <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: "#EEEEEE" }}>
-                <Text style={[styles.muted, { fontWeight: "700", color: "#333" }]}>
+              <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: warna.abuMuda }}>
+                <Text style={[styles.muted, { fontWeight: "700", color: warna.abu_333333 }]}>
                   Rincian data yang masuk rekap ini:
                 </Text>
                 {detailLoading ? (
@@ -735,7 +757,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
                       <Text
                         style={[
                           styles.muted,
-                          { fontWeight: "700", color: it.jumlah >= 0 ? "#1B5E20" : "#C62828" },
+                          { fontWeight: "700", color: it.jumlah >= 0 ? warna.hijauTua : warna.merah },
                         ]}
                       >
                         {it.jumlah >= 0 ? "+" : ""}
@@ -804,10 +826,10 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
                         jumlah: Number(k.jumlah ?? 0),
                       })),
                     ].sort((a, b) => b.tanggal.localeCompare(a.tanggal));
-                    cetakMutasiArusKas({
+                    cetakTtd("Laporan Mutasi Arus Kas", pihakSaksiInvestor, {
                       judul: "LAPORAN MUTASI ARUS KAS LENGKAP (CADANGAN, CASH & REKENING)",
                       mutasi: gabungan,
-                    });
+                    }, cetakMutasiArusKas);
                   } catch (e) {
                     Alert.alert("Gagal", getErrMsg(e, "Gagal memuat mutasi arus kas."));
                   }
@@ -816,12 +838,12 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
                   paddingHorizontal: 10,
                   paddingVertical: 5,
                   borderRadius: 8,
-                  backgroundColor: "#E8F5E9",
+                  backgroundColor: warna.hijauPucat,
                   borderWidth: 1,
-                  borderColor: "#1B5E20",
+                  borderColor: warna.hijauTua,
                 }}
               >
-                <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 12 }}>
+                <Text style={{ color: warna.hijauTua, fontWeight: "700", fontSize: 12 }}>
                   Cetak PDF Arus Kas
                 </Text>
               </TouchableOpacity>
@@ -831,14 +853,14 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
                 width: 26,
                 height: 26,
                 borderRadius: 13,
-                backgroundColor: "#E8F5E9",
+                backgroundColor: warna.hijauPucat,
                 borderWidth: 1,
-                borderColor: "#1B5E20",
+                borderColor: warna.hijauTua,
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>i</Text>
+              <Text style={{ color: warna.hijauTua, fontWeight: "700", fontSize: 13 }}>i</Text>
             </TouchableOpacity>
             </View>
           </View>
@@ -873,7 +895,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={styles.sectionTitle}>Buat Rekap Periode</Text>
               <TouchableOpacity onPress={() => setInfoModal("periode")}>
-                <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>
+                <Text style={{ color: warna.hijauTua, fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>
               </TouchableOpacity>
             </View>
             <Text style={styles.label}>1. Omzet panen periode ini (Rp)</Text>
@@ -913,7 +935,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
             />
             {/* Preview hasil rekap — live, sebelum simpan */}
             <View style={[styles.subBox, { marginTop: 10 }]}>
-              <Text style={[styles.muted, { fontWeight: "700", color: "#1B5E20" }]}>
+              <Text style={[styles.muted, { fontWeight: "700", color: warna.hijauTua }]}>
                 Perkiraan hasil rekap ini:
               </Text>
               <Text style={styles.muted}>
@@ -1010,7 +1032,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={styles.sectionTitle}>Catat Keluar Cadangan</Text>
               <TouchableOpacity onPress={() => setInfoModal("cadangan")}>
-                <Text style={{ color: "#1B5E20", fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>
+                <Text style={{ color: warna.hijauTua, fontWeight: "700", fontSize: 13 }}>(i) Panduan</Text>
               </TouchableOpacity>
             </View>
             <Text style={styles.label}>Saldo saat ini: {formatRupiah(saldoCadangan)}</Text>
@@ -1099,6 +1121,7 @@ export default function PeriodeScreen({ siklusId: siklusIdProp }: { siklusId?: s
           </View>
         </View>
       </Modal>
+      {modalTtd}
     </View>
   );
 }
@@ -1107,56 +1130,56 @@ const styles = StyleSheet.create({
   stack: { gap: 12 },
   center: { padding: 32, alignItems: "center", gap: 8 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20", marginTop: 4 },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
-  valueBig: { fontSize: 24, fontWeight: "700", color: "#212121" },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua, marginTop: 4 },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4, marginTop: 6 },
+  valueBig: { fontSize: 24, fontWeight: "700", color: warna.teks },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 8 },
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   secondaryBtn: {
     minHeight: 48,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#2E7D32",
+    borderColor: warna.hijau,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  secondaryBtnText: { color: warna.hijau, fontSize: 16, fontWeight: "700" },
   cancelBtn: {
     minHeight: 48,
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  cancelBtnText: { color: warna.teksLembut, fontSize: 16, fontWeight: "600" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 20,
     gap: 4,
@@ -1164,25 +1187,25 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#E65100", borderColor: "#E65100" },
-  chipText: { fontSize: 14, color: "#424242", fontWeight: "600" },
-  chipTextActive: { color: "#FFFFFF" },
+  chipActive: { backgroundColor: warna.oranyeTua, borderColor: warna.oranyeTua },
+  chipText: { fontSize: 14, color: warna.teksLembut, fontWeight: "600" },
+  chipTextActive: { color: warna.putih },
   subBox: {
-    backgroundColor: "#F1F8E9",
+    backgroundColor: warna.lime_F1F8E9,
     borderRadius: 10,
     padding: 10,
     gap: 2,

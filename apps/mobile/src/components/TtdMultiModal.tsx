@@ -1,16 +1,21 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   Modal,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 import { TtdCanvas } from "./TtdCanvas";
+import { todayIso } from "../lib/utils";
+import { formatTanggalNota } from "../lib/tanggalNota";
+import type { PihakTtd as PihakTtdCetak } from "../lib/cetak";
 
 export interface PihakTtd {
-  nama: string;
+  nama?: string;
   peran: string;
 }
 
@@ -42,16 +47,18 @@ export function TtdMultiModal({
   onCetak,
 }: TtdMultiModalProps) {
   const [ttdMap, setTtdMap] = useState<Record<number, string | null>>({});
+  const [namaMap, setNamaMap] = useState<Record<number, string>>({});
 
   useEffect(() => {
     if (visible) {
       setTtdMap({});
+      setNamaMap({});
     }
   }, [visible]);
 
   function handleCetak() {
     const hasil: HasilTtd[] = pihakList.map((p, idx) => ({
-      nama: p.nama,
+      nama: (namaMap[idx] ?? p.nama ?? "").trim(),
       peran: p.peran,
       dataUrl: ttdMap[idx] ?? null,
     }));
@@ -75,8 +82,17 @@ export function TtdMultiModal({
             {pihakList.map((p, idx) => (
               <View key={`${p.peran}-${idx}`} style={styles.signerBox}>
                 <Text style={styles.signerTitle}>
-                  {p.peran}: {p.nama}
+                  {p.peran}
                 </Text>
+                <TextInput
+                  style={styles.namaInput}
+                  value={namaMap[idx] ?? p.nama ?? ""}
+                  onChangeText={(t) =>
+                    setNamaMap((prev) => ({ ...prev, [idx]: t }))
+                  }
+                  placeholder="Nama penanda tangan (kosongkan untuk titik-titik)"
+                  placeholderTextColor={warna.nonaktif}
+                />
                 <TtdCanvas
                   onChangeSignature={(url) =>
                     setTtdMap((prev) => ({ ...prev, [idx]: url }))
@@ -114,25 +130,66 @@ export function renderBlokTtdHtml(hasilTtd: HasilTtd[]): string {
     .map(
       (h) =>
         `<div style="min-width:160px;text-align:center">` +
-        `<div style="font-size:12px;color:#374151;margin-bottom:4px">${h.peran}</div>` +
+        `<div style="font-size:12px;color:${warna.abu_374151};margin-bottom:4px">${h.peran}</div>` +
         (h.dataUrl
           ? `<img src="${h.dataUrl}" style="height:64px;max-width:160px;object-fit:contain;display:block;margin:0 auto" />`
           : `<div style="height:64px"></div>`) +
-        `<div style="border-top:1px solid #111;padding-top:4px;font-weight:600;font-size:13px">( ${h.nama} )</div>` +
+        `<div style="border-top:1px solid ${warna.abu_111111};padding-top:4px;font-weight:600;font-size:13px">( ${h.nama} )</div>` +
         `</div>`,
     )
     .join("")}</div>`;
 }
 
+export interface KonteksTtd {
+  judul: string;
+  ringkasan: string[];
+  pihak: PihakTtd[];
+  jalankan: (ttd: PihakTtdCetak[]) => void;
+}
+
+/**
+ * Hook bersama: buka TtdMultiModal lalu teruskan hasil TTD
+ * (peran, nama, gambar goresan, tanggal) ke fungsi cetak mana pun
+ * yang menerima param `ttd` dari lib/cetak.
+ */
+export function useModalTtd() {
+  const [konteks, setKonteks] = useState<KonteksTtd | null>(null);
+  const mintaTtd = useCallback((k: KonteksTtd) => setKonteks(k), []);
+  const tutup = useCallback(() => setKonteks(null), []);
+
+  const modalTtd = (
+    <TtdMultiModal
+      visible={konteks !== null}
+      judul={konteks?.judul ?? ""}
+      ringkasan={konteks?.ringkasan ?? []}
+      pihakList={konteks?.pihak ?? []}
+      onClose={tutup}
+      onCetak={(hasil) => {
+        const ttd: PihakTtdCetak[] = hasil.map((h) => ({
+          peran: h.peran,
+          nama: h.nama || null,
+          gambar: h.dataUrl,
+          tanggal: formatTanggalNota(todayIso(), true),
+        }));
+        const jalankan = konteks?.jalankan;
+        setKonteks(null);
+        jalankan?.(ttd);
+      }}
+    />
+  );
+
+  return { mintaTtd, modalTtd };
+}
+
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     maxHeight: "90%",
@@ -140,11 +197,11 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 18,
     fontWeight: "700",
-    color: "#1B5E20",
+    color: warna.hijauTua,
     marginBottom: 8,
   },
   summaryBox: {
-    backgroundColor: "#F5F7F5",
+    backgroundColor: warna.latar,
     borderRadius: 8,
     padding: 10,
     marginBottom: 10,
@@ -152,18 +209,29 @@ const styles = StyleSheet.create({
   },
   summaryText: {
     fontSize: 13,
-    color: "#374151",
+    color: warna.abu_374151,
   },
   signerBox: {
     marginTop: 8,
     paddingTop: 8,
     borderTopWidth: 1,
-    borderTopColor: "#E5E7EB",
+    borderTopColor: warna.abu_E5E7EB,
   },
   signerTitle: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#1B4332",
+    color: warna.hijauGelap,
+  },
+  namaInput: {
+    borderWidth: 1,
+    borderColor: warna.abu_BDBDBD,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 15,
+    color: warna.teks,
+    backgroundColor: warna.putih,
+    marginTop: 6,
   },
   rowBtns: {
     flexDirection: "row",
@@ -178,17 +246,17 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   cancelBtn: {
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
   },
   cancelText: {
-    color: "#424242",
+    color: warna.teksLembut,
     fontWeight: "600",
   },
   primaryBtn: {
-    backgroundColor: "#1B5E20",
+    backgroundColor: warna.hijauTua,
   },
   primaryText: {
-    color: "#FFFFFF",
+    color: warna.putih,
     fontWeight: "700",
   },
 });

@@ -12,6 +12,19 @@ export async function getPenggunaId(): Promise<string | null> {
   return data?.id ?? null;
 }
 
+/** Nama pengelola dari tabel pengguna — dipakai untuk blok TTD dokumen cetak. */
+export async function getPenggunaNama(): Promise<string | null> {
+  const { data: userData } = await supabase.auth.getUser();
+  const authId = userData.user?.id;
+  if (!authId) return null;
+  const { data } = await supabase
+    .from("pengguna")
+    .select("nama")
+    .eq("auth_id", authId)
+    .maybeSingle();
+  return (data?.nama as string | null) ?? null;
+}
+
 export function makeUuid(): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
     const r = (Math.random() * 16) | 0;

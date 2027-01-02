@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -23,8 +24,8 @@ import {
 import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { cetakLaporanTutupSiklus } from "../lib/cetak";
 import { supabase } from "../lib/supabase";
-import { getErrMsg, getPenggunaId, makeUuid, todayIso } from "../lib/utils";
-import { TtdMultiModal, renderBlokTtdHtml } from "../components/TtdMultiModal";
+import { getErrMsg, getPenggunaId, getPenggunaNama, makeUuid, todayIso } from "../lib/utils";
+import { TtdMultiModal, renderBlokTtdHtml, useModalTtd, type PihakTtd } from "../components/TtdMultiModal";
 import { muatLokasiCadangan } from "../lib/cadangan";
 
 interface RingkasanTutup {
@@ -73,6 +74,26 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
     hakLaba: number;
   }>(null);
   const [data, setData] = useState<RingkasanTutup | null>(null);
+
+  // Blok TTD bersama untuk dokumen cetak
+  const { mintaTtd, modalTtd } = useModalTtd();
+  const [pengelolaNama, setPengelolaNama] = useState("");
+  useEffect(() => {
+    void getPenggunaNama().then((n) => {
+      if (n) setPengelolaNama(n);
+    });
+  }, []);
+  const pihakLaporanAkhir: PihakTtd[] = [
+    { peran: "Pengelola", nama: pengelolaNama || undefined },
+    { peran: "Perwakilan Investor" },
+  ];
+  const cetakTtd = (judul: string, pihak: PihakTtd[], params: object, cetak: (p: any) => void) =>
+    mintaTtd({
+      judul,
+      ringkasan: [`Siklus: ${data?.siklusNama ?? "-"}`],
+      pihak,
+      jalankan: (ttd) => cetak({ ...params, ttd }),
+    });
 
   const muatData = useCallback(async () => {
     setLoading(true);
@@ -410,7 +431,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat data tutup siklus...</Text>
       </View>
     );
@@ -717,11 +738,11 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
                       padding: 10,
                       borderRadius: 8,
                       borderWidth: 1,
-                      borderColor: "#E0E0E0",
-                      backgroundColor: "#F9FAFB",
+                      borderColor: warna.garis,
+                      backgroundColor: warna.abu_F9FAFB,
                     }}
                   >
-                    <Text style={{ fontWeight: "700", color: "#1B4332" }}>
+                    <Text style={{ fontWeight: "700", color: warna.hijauGelap }}>
                       {inv.nama} ({porsiPct}%)
                     </Text>
                     <Text style={styles.muted}>
@@ -751,7 +772,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           <TouchableOpacity
             style={[styles.cancelBtn, { marginTop: 8 }]}
             onPress={() =>
-              cetakLaporanTutupSiklus({
+              cetakTtd("Laporan Akhir Siklus", pihakLaporanAkhir, {
                 siklusNama: data.siklusNama,
                 tanggalTutup: new Date().toISOString().slice(0, 10),
                 totalModal: data.totalModal,
@@ -771,14 +792,14 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
                 rincianAsetKontribusi: data.rincianAsetKontribusi,
                 rincianUpah: data.rincianUpah,
                 recordId: data.siklusId,
-              })
+              }, cetakLaporanTutupSiklus)
             }
           >
             <Text style={styles.cancelBtnText}>Cetak / Simpan PDF Laporan Akhir</Text>
           </TouchableOpacity>
           {Platform.OS === "web" && (
             <TouchableOpacity
-              style={[styles.cancelBtn, { marginTop: 8, borderColor: "#1565C0", borderWidth: 1 }]}
+              style={[styles.cancelBtn, { marginTop: 8, borderColor: warna.biru, borderWidth: 1 }]}
               onPress={async () => {
                 const [{ data: appRows }, { data: petakRows }] = await Promise.all([
                   supabase
@@ -839,7 +860,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
                 URL.revokeObjectURL(url);
               }}
             >
-              <Text style={[styles.cancelBtnText, { color: "#1565C0" }]}>
+              <Text style={[styles.cancelBtnText, { color: warna.biru }]}>
                 Ekspor Data Analisa (JSON untuk LLM)
               </Text>
             </TouchableOpacity>
@@ -865,7 +886,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
-            style={[styles.primaryBtn, styles.flexBtn, { backgroundColor: "#C62828" }]}
+            style={[styles.primaryBtn, styles.flexBtn, { backgroundColor: warna.merah }]}
             onPress={kunciSiklus}
             disabled={saving}
           >
@@ -899,7 +920,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
             const win = window.open("", "_blank");
             if (win) {
               win.document.write(
-                `<html><head><title>Kuitansi Investor - ${ttdInvestor.nama}</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}</style></head><body>` +
+                `<html><head><title>Kuitansi Investor - ${ttdInvestor.nama}</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:${warna.hijauTua}}</style></head><body>` +
                   `<h2>KUITANSI PENGEMBALIAN MODAL & BAGI HASIL</h2>` +
                   `<p><b>Siklus:</b> ${data.siklusNama}</p>` +
                   `<p><b>Investor:</b> ${ttdInvestor.nama} (${ttdInvestor.porsiPct}%)</p>` +
@@ -915,6 +936,7 @@ export default function TutupSiklusScreen({ onBack, siklusId: siklusIdProp }: { 
           setTtdInvestor(null);
         }}
       />
+      {modalTtd}
     </View>
   );
 }
@@ -927,59 +949,59 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
     gap: 8,
   },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#616161" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar },
   rowBtns: { flexDirection: "row", gap: 10 },
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   cancelBtn: {
     minHeight: 48,
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  cancelBtnText: { color: warna.teksLembut, fontSize: 16, fontWeight: "600" },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
-  chipText: { fontSize: 14, color: "#424242" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
-  label: { fontSize: 14, color: "#616161", fontWeight: "600" },
+  chipActive: { backgroundColor: warna.hijau, borderColor: warna.hijau },
+  chipText: { fontSize: 14, color: warna.teksLembut },
+  chipTextActive: { color: warna.putih, fontWeight: "700" },
+  label: { fontSize: 14, color: warna.teksPudar, fontWeight: "600" },
   input: {
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 15,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
   },
 });

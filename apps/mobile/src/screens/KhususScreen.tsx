@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { warna } from "../lib/tema";
 import {
   ActivityIndicator,
   Alert,
@@ -252,7 +253,7 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color="#1B5E20" />
+          <ActivityIndicator size="large" color={warna.primary} />
         </View>
       ) : !siklusId ? (
         <View style={styles.card}>
@@ -277,10 +278,10 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
             <Text style={styles.secondaryBtnText}>Keputusan Penghentian Panen (MoU 8)</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.secondaryBtn, { borderColor: "#C62828" }]}
+            style={[styles.secondaryBtn, { borderColor: warna.merah }]}
             onPress={() => setShowGagal(true)}
           >
-            <Text style={[styles.secondaryBtnText, { color: "#C62828" }]}>
+            <Text style={[styles.secondaryBtnText, { color: warna.merah }]}>
               Tandai Gagal Total / Pembatalan
             </Text>
           </TouchableOpacity>
@@ -504,7 +505,7 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
                 <Text style={styles.cancelBtnText}>Batal</Text>
               </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.primaryBtn, styles.flexBtn, { backgroundColor: "#C62828" }]}
+                style={[styles.primaryBtn, styles.flexBtn, { backgroundColor: warna.merah }]}
                 onPress={simpanGagalTotal}
                 disabled={saving}
               >
@@ -539,7 +540,7 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
             const win = window.open("", "_blank");
             if (win) {
               win.document.write(
-                `<html><head><title>Berita Acara Talangan</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}</style></head><body>` +
+                `<html><head><title>Berita Acara Talangan</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:${warna.hijauTua}}</style></head><body>` +
                   `<h2>BERITA ACARA DANA TALANGAN</h2>` +
                   `<p><b>Tanggal:</b> ${ttdTalangan.tanggal}</p>` +
                   `<p><b>Pemberi Talangan:</b> ${ttdTalangan.pemberi}</p>` +
@@ -572,7 +573,7 @@ export default function KhususScreen({ onBack, siklusId: siklusIdProp }: { onBac
             const win = window.open("", "_blank");
             if (win) {
               win.document.write(
-                `<html><head><title>${ttdPenghentian.judul}</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:#1B5E20}</style></head><body>` +
+                `<html><head><title>${ttdPenghentian.judul}</title><style>body{font-family:sans-serif;padding:24px;line-height:1.6}h2{color:${warna.hijauTua}}</style></head><body>` +
                   `<h2>${ttdPenghentian.judul}</h2>` +
                   ttdPenghentian.ringkasan.map((r) => `<p>${r}</p>`).join("") +
                   renderBlokTtdHtml(hasilTtd) +
@@ -596,60 +597,60 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
   },
-  backBtnText: { fontSize: 15, fontWeight: "600", color: "#1B5E20" },
+  backBtnText: { fontSize: 15, fontWeight: "600", color: warna.hijauTua },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  sectionTitle: { fontSize: 18, fontWeight: "700", color: "#1B5E20" },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4, marginTop: 6 },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
-  bold: { fontWeight: "700", color: "#212121" },
+  sectionTitle: { fontSize: 18, fontWeight: "700", color: warna.hijauTua },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4, marginTop: 6 },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
+  bold: { fontWeight: "700", color: warna.teks },
   rowBtns: { flexDirection: "row", gap: 10, marginTop: 12 },
   flexBtn: { flex: 1 },
   primaryBtn: {
     minHeight: 48,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
   secondaryBtn: {
     minHeight: 48,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#2E7D32",
+    borderColor: warna.hijau,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  secondaryBtnText: { color: "#2E7D32", fontSize: 16, fontWeight: "700" },
+  secondaryBtnText: { color: warna.hijau, fontSize: 16, fontWeight: "700" },
   cancelBtn: {
     minHeight: 48,
-    backgroundColor: "#EEEEEE",
+    backgroundColor: warna.abuMuda,
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
   },
-  cancelBtnText: { color: "#424242", fontSize: 16, fontWeight: "600" },
+  cancelBtnText: { color: warna.teksLembut, fontSize: 16, fontWeight: "600" },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
+    backgroundColor: warna.latarModal,
     justifyContent: "center",
     padding: 16,
   },
   modalCard: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 16,
     padding: 20,
     gap: 4,
@@ -657,11 +658,11 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
+    borderColor: warna.abu_BDBDBD,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 16,
-    backgroundColor: "#FAFAFA",
+    backgroundColor: warna.abu_FAFAFA,
   },
   chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginVertical: 4 },
   chip: {
@@ -669,10 +670,10 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#BDBDBD",
-    backgroundColor: "#FFFFFF",
+    borderColor: warna.abu_BDBDBD,
+    backgroundColor: warna.putih,
   },
-  chipActive: { backgroundColor: "#2E7D32", borderColor: "#2E7D32" },
-  chipText: { fontSize: 14, color: "#424242" },
-  chipTextActive: { color: "#FFFFFF", fontWeight: "700" },
+  chipActive: { backgroundColor: warna.hijau, borderColor: warna.hijau },
+  chipText: { fontSize: 14, color: warna.teksLembut },
+  chipTextActive: { color: warna.putih, fontWeight: "700" },
 });

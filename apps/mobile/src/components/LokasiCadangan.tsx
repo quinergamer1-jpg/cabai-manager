@@ -6,6 +6,7 @@ import { formatInputRibuan, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { getErrMsg, getPenggunaId, todayIso } from "../lib/utils";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { warna } from "../lib/tema";
 
 export default function LokasiCadangan({ siklusId, versi = 0 }: { siklusId: string; versi?: number }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof muatLokasiCadangan>> | null>(null);
@@ -146,16 +147,16 @@ export default function LokasiCadangan({ siklusId, versi = 0 }: { siklusId: stri
 }
 
 const s = StyleSheet.create({
-  box: { backgroundColor: "#F0F7F1", borderRadius: 12, padding: 12, gap: 6, marginVertical: 8 },
-  title: { fontSize: 16, fontWeight: "700", color: "#1B5E20" },
-  text: { color: "#26352B", fontSize: 13 },
-  warn: { color: "#8A4200", fontSize: 13 },
-  button: { backgroundColor: "#2E7D32", borderRadius: 8, padding: 10, alignItems: "center" },
-  buttonText: { color: "#fff", fontWeight: "700", fontSize: 13 },
-  row: { borderTopWidth: 1, borderColor: "#CFDFD0", paddingVertical: 8, gap: 5 },
-  link: { color: "#1B5E20", fontWeight: "700", fontSize: 13 },
+  box: { backgroundColor: warna.sage_F0F7F1, borderRadius: 12, padding: 12, gap: 6, marginVertical: 8 },
+  title: { fontSize: 16, fontWeight: "700", color: warna.hijauTua },
+  text: { color: warna.hijau_26352B, fontSize: 13 },
+  warn: { color: warna.cokelat_8A4200, fontSize: 13 },
+  button: { backgroundColor: warna.hijau, borderRadius: 8, padding: 10, alignItems: "center" },
+  buttonText: { color: warna.putih, fontWeight: "700", fontSize: 13 },
+  row: { borderTopWidth: 1, borderColor: warna.sage_CFDFD0, paddingVertical: 8, gap: 5 },
+  link: { color: warna.hijauTua, fontWeight: "700", fontSize: 13 },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { borderWidth: 1, borderColor: "#8AA78E", padding: 8, borderRadius: 8 },
-  active: { backgroundColor: "#2E7D32" },
-  input: { borderWidth: 1, borderColor: "#AABAAA", backgroundColor: "#fff", padding: 8, borderRadius: 8 },
+  chip: { borderWidth: 1, borderColor: warna.sage_8AA78E, padding: 8, borderRadius: 8 },
+  active: { backgroundColor: warna.hijau },
+  input: { borderWidth: 1, borderColor: warna.sage_AABAAA, backgroundColor: warna.putih, padding: 8, borderRadius: 8 },
 });

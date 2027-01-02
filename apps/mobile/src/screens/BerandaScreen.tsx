@@ -7,6 +7,7 @@ import { fetchSiklusAktif } from "../lib/siklusAktif";
 import { hitungHst } from "../lib/utils";
 import { hitungProyeksiBerjalan, type ProyeksiBerjalan } from "../lib/proyeksi";
 import { pilihSiklusBeranda } from "../lib/pilihSiklusBeranda";
+import { warna } from "../lib/tema";
 
 interface PetikanSingkat {
   tanggal: string;
@@ -304,7 +305,7 @@ export default function BerandaScreen({
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#1B5E20" />
+        <ActivityIndicator size="large" color={warna.primary} />
         <Text style={styles.muted}>Memuat ringkasan...</Text>
       </View>
     );
@@ -374,7 +375,7 @@ export default function BerandaScreen({
           style={[styles.card, styles.cardWarning, { paddingVertical: 10 }]}
           onPress={onCatat}
         >
-          <Text style={[styles.muted, { color: "#E65100", fontWeight: "700" }]}>
+          <Text style={[styles.muted, { color: warna.oranyeTua, fontWeight: "700" }]}>
             ⏰ Jadwal jatuh tempo: {pengingatJadwal.join(" · ")} — Ketuk untuk Catat →
           </Text>
         </TouchableOpacity>
@@ -386,7 +387,7 @@ export default function BerandaScreen({
           {data.siklusNama}
           {data.hst !== null ? ` · ${formatHst(data.hst)}` : ""}
         </Text>
-        <Text style={[styles.muted, data.jumlahPetak === 0 ? { color: "#C62828", fontWeight: "600" } : {}]}>
+        <Text style={[styles.muted, data.jumlahPetak === 0 ? { color: warna.merah, fontWeight: "600" } : {}]}>
           {data.jumlahPetak > 0
             ? `Lahan/Petak terdaftar: ${data.jumlahPetak} petak`
             : "Belum ada lahan/petak."}
@@ -495,11 +496,11 @@ export default function BerandaScreen({
         </View>
       ) : null}
       <TouchableOpacity
-        style={[styles.card, { borderLeftWidth: 5, borderLeftColor: "#6A1B9A", backgroundColor: "#F3E5F5" }]}
+        style={[styles.card, { borderLeftWidth: 5, borderLeftColor: warna.ungu, backgroundColor: warna.ungu_F3E5F5 }]}
         onPress={onBukaSimulasi}
         activeOpacity={0.7}
       >
-        <Text style={[styles.label, { color: "#4A148C" }]}>🧮 Simulasi Panen</Text>
+        <Text style={[styles.label, { color: warna.ungu_4A148C }]}>🧮 Simulasi Panen</Text>
         <Text style={styles.muted}>
           What-if harga jual, kg per petikan & jumlah pekerja — lihat laba & titik impas.
         </Text>
@@ -549,37 +550,37 @@ const styles = StyleSheet.create({
   stack: { gap: 12 },
   center: { padding: 32, alignItems: "center", gap: 8 },
   card: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: warna.putih,
     borderRadius: 12,
     padding: 16,
     borderWidth: 1,
-    borderColor: "#E0E0E0",
+    borderColor: warna.garis,
   },
-  cardWarning: { borderColor: "#FF9800", backgroundColor: "#FFF3E0" },
-  cardError: { borderColor: "#C62828", backgroundColor: "#FFEBEE" },
-  label: { fontSize: 14, color: "#616161", marginBottom: 4 },
-  valueBig: { fontSize: 24, fontWeight: "700", color: "#212121" },
-  value: { fontSize: 18, fontWeight: "600", color: "#212121" },
-  muted: { fontSize: 14, color: "#757575", marginTop: 4 },
-  barLabel: { fontSize: 13, color: "#424242", fontWeight: "500" },
+  cardWarning: { borderColor: warna.oranye_FF9800, backgroundColor: warna.oranyePucat },
+  cardError: { borderColor: warna.merah, backgroundColor: warna.merahMuda },
+  label: { fontSize: 14, color: warna.teksPudar, marginBottom: 4 },
+  valueBig: { fontSize: 24, fontWeight: "700", color: warna.teks },
+  value: { fontSize: 18, fontWeight: "600", color: warna.teks },
+  muted: { fontSize: 14, color: warna.teksPudar2, marginTop: 4 },
+  barLabel: { fontSize: 13, color: warna.teksLembut, fontWeight: "500" },
   barTrack: {
     height: 12,
-    backgroundColor: "#E8F5E9",
+    backgroundColor: warna.hijauPucat,
     borderRadius: 6,
     overflow: "hidden",
   },
   barFill: {
     height: 12,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 6,
   },
   primaryBtn: {
     minHeight: 52,
-    backgroundColor: "#2E7D32",
+    backgroundColor: warna.hijau,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 16,
   },
-  primaryBtnText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
+  primaryBtnText: { color: warna.putih, fontSize: 16, fontWeight: "700" },
 });
