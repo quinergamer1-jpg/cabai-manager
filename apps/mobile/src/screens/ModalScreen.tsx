@@ -26,6 +26,7 @@ import { waLink, getPenggunaId } from "../lib/utils";
 import BagianAkun, { angkaBagian, bagianBaru, type BagianAkunInput } from "../components/BagianAkun";
 import KontribusiNonTunai from "../components/KontribusiNonTunai";
 import { konfirmasiSimpan } from "../lib/konfirmasi";
+import { salinTautan } from "../lib/salinTautan";
 
 interface SiklusRow {
   id: string;
@@ -1149,6 +1150,12 @@ export default function ModalScreen({ siklusId }: { siklusId?: string | null }) 
                     <Text style={{ fontSize: 13, color: "#1B5E20" }} selectable>
                       {tautanBaru}
                     </Text>
+                    <TouchableOpacity
+                      style={[styles.secondaryBtn, { marginTop: 8, borderColor: "#1B5E20" }]}
+                      onPress={() => void salinTautan(tautanBaru)}
+                    >
+                      <Text style={[styles.secondaryBtnText, { color: "#1B5E20" }]}>Salin tautan investor</Text>
+                    </TouchableOpacity>
                     {(() => {
                       const url = waLink(
                         detailInvestor.no_hp,

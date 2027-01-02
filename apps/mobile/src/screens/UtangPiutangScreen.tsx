@@ -17,6 +17,7 @@ import { supabase } from "../lib/supabase";
 import { muatLokasiCadangan } from "../lib/cadangan";
 import { getErrMsg, getPenggunaId, makeUuid, todayIso, waLink } from "../lib/utils";
 import { konfirmasiSimpan, tampilkanError } from "../lib/konfirmasi";
+import { salinTautan } from "../lib/salinTautan";
 
 interface PiutangItem {
   id: string;
@@ -1533,6 +1534,14 @@ export default function UtangPiutangScreen({ onBack, siklusId }: { onBack: () =>
               Kirim link ini ke pekerja. Ia akan melihat rincian kerja, lalu menandatangani sebagai bukti
               sudah menerima uang.
             </Text>
+            {slipTersimpan ? (
+              <TouchableOpacity
+                style={[styles.secondaryBtn, { marginTop: 10, borderColor: "#1B5E20" }]}
+                onPress={() => void salinTautan(`https://quinergamer1-jpg.github.io/cabai-manager/?nota=${slipTersimpan.token}`)}
+              >
+                <Text style={[styles.secondaryBtnText, { color: "#1B5E20" }]}>Salin tautan pekerja</Text>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity
               style={[styles.secondaryBtn, { marginTop: 12, borderColor: "#0088CC" }]}
               onPress={() => {

@@ -28,6 +28,9 @@ import LaporanScreen from "./src/screens/LaporanScreen";
 import SimulasiScreen from "./src/screens/SimulasiScreen";
 import BiayaBerjalanScreen from "./src/screens/BiayaBerjalanScreen";
 import { PengingatBell } from "./src/components/PengingatBell";
+import { pasangDialogWeb } from "./src/lib/webAlertOverlay";
+
+pasangDialogWeb();
 
 type TabKey = "beranda" | "catat" | "modal" | "periode" | "lainnya";
 

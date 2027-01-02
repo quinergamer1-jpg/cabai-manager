@@ -20,13 +20,7 @@ export function konfirmasiSimpan(
   ]);
 }
 
-/**
- * Menampilkan pesan error yang bisa langsung disalin di Web (via window.prompt).
- */
+/** Pesan validasi dan kegagalan web ditampilkan melalui dialog overlay aplikasi. */
 export function tampilkanError(judul: string, pesan: string): void {
-  if (Platform.OS === "web" && typeof window !== "undefined") {
-    window.prompt(`${judul} (bisa langsung disalin):`, pesan);
-    return;
-  }
   Alert.alert(judul, pesan);
 }
