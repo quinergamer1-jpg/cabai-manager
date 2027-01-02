@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungBiayaPerKejadianPetik, cekDuaPetikanDiBawahBiaya, hitungEstimasiKondisiSiklus, RENCANA_KERJA_SIKLUS, RINGKASAN_TAHAP_RENCANA, TUJUAN_BUDIDAYA, varianUntukLahanBaru } from "@cabai/core";
+import { DEFAULT_BATAS_CADANGAN, cekStatusDana, hitungBiayaPerKejadianPetik, cekDuaPetikanDiBawahBiaya, hitungEstimasiKondisiSiklus, hitungSisaUtang, RENCANA_KERJA_SIKLUS, RINGKASAN_TAHAP_RENCANA, TUJUAN_BUDIDAYA, varianUntukLahanBaru } from "@cabai/core";
 import { formatHst, formatPersenBps, formatRupiah } from "../lib/format";
 import { supabase } from "../lib/supabase";
 import { fetchSiklusAktif } from "../lib/siklusAktif";
@@ -88,7 +88,7 @@ export default function BerandaScreen({
         return;
       }
 
-      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }, { data: appList }, { data: jadSiklus }, expenseResult, { data: buyRows }, { data: absRows }, { data: utangRows }] =
+      const [{ data: invList }, { data: cadList }, { data: perList }, { data: petList }, { data: ptkList }, { data: appList }, { data: jadSiklus }, expenseResult, { data: buyRows }, { data: absRows }, utangResult, utangPelunasanResult] =
         await Promise.all([
           supabase.from("investor").select("id").eq("siklus_id", s.id).is("deleted_at", null),
           supabase
@@ -122,10 +122,20 @@ export default function BerandaScreen({
           supabase.from("pengeluaran").select("id, tanggal, total, petikan_id").eq("siklus_id", s.id).limit(3000),
           supabase.from("pembelian").select("produk_id, tanggal, jumlah, total").eq("siklus_id", s.id).limit(3000),
           supabase.from("v_absensi_aktif").select("id, tanggal, upah, terbayar, status_bayar, petikan_id").eq("siklus_id", s.id).eq("status_bayar", "belum").limit(3000),
-          supabase.from("utang").select("id, tanggal, jumlah, terbayar, referensi_tabel, referensi_id, jenis").eq("siklus_id", s.id).is("deleted_at", null).limit(3000),
+          supabase.from("utang").select("id, tanggal, jumlah, referensi_tabel, referensi_id, jenis").eq("siklus_id", s.id).is("deleted_at", null).limit(3000),
+          supabase.from("utang_pelunasan").select("utang_id, jumlah").eq("siklus_id", s.id).is("deleted_at", null).limit(3000),
         ]);
+      const utangRows = utangResult.data;
+      const utangPelunasanRows = utangPelunasanResult.data;
+      const pelunasanUtangPerId = new Map<string, number>();
+      for (const pelunasan of utangPelunasanRows ?? []) {
+        pelunasanUtangPerId.set(
+          pelunasan.utang_id,
+          (pelunasanUtangPerId.get(pelunasan.utang_id) ?? 0) + Number(pelunasan.jumlah ?? 0),
+        );
+      }
       const expenseRows = expenseResult.data;
-      const biayaBelumTersedia = !!expenseResult.error;
+      const biayaBelumTersedia = !!expenseResult.error || !!utangResult.error || !!utangPelunasanResult.error;
 
       // Deteksi lahan baru vs bekas: ada petak bernama sama di siklus lain = lahan bekas.
       const namaPetak = (ptkList ?? []).map((p) => (p as { nama?: string }).nama).filter(Boolean) as string[];
@@ -255,9 +265,11 @@ export default function BerandaScreen({
               upahBelum: [
                 ...(absRows ?? []).filter((r: any) => r.petikan_id).map((r: any) => ({ id: r.id, tanggal: r.tanggal,
                   total: Math.max(0, Number(r.upah ?? 0) - Number(r.terbayar ?? 0)), petikan_id: r.petikan_id })),
-                ...(utangRows ?? []).filter((r: any) => r.jenis !== "pembelian").map((r: any) => ({ id: r.id,
-                  tanggal: r.tanggal, total: Math.max(0, Number(r.jumlah ?? 0)),
-                  petikan_id: r.referensi_tabel === "petikan" ? r.referensi_id : null })),
+                ...(utangRows ?? []).filter((r: any) => r.jenis !== "pembelian").map((r: any) => {
+                  return { id: r.id, tanggal: r.tanggal,
+                    total: hitungSisaUtang(Number(r.jumlah ?? 0), pelunasanUtangPerId.get(r.id) ?? 0),
+                    petikan_id: r.referensi_tabel === "petikan" ? r.referensi_id : null };
+                }).filter((r: any) => r.total > 0),
               ],
               pembelian: (buyRows ?? []).map((r: any) => ({ produk_id: r.produk_id, tanggal: r.tanggal,
                 jumlah: Number(r.jumlah ?? 0), total: Number(r.total ?? 0) })),

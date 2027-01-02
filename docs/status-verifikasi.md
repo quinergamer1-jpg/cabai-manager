@@ -1,8 +1,9 @@
 # Status Verifikasi Aplikasi
 
 **Pembaruan:** 2 Januari 2027 (WIB)  
-**Commit web terbaru:** `1dbdd15` — dialog overlay dan tombol salin tautan  
-**Status deploy GitHub Pages:** berhasil  
+**Commit web terbaru yang sudah terbit:** `1dbdd15` — dialog overlay dan tombol salin tautan  
+**Perubahan berikutnya:** perbaikan query utang Beranda sedang disiapkan untuk deploy  
+**Status deploy GitHub Pages:** commit `1dbdd15` berhasil; perbaikan query belum terbit  
 **Status kesiapan transaksi nyata:** belum terverifikasi penuh
 
 Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsung. Lulus build atau tes rumus tidak otomatis berarti seluruh alur transaksi sudah terbukti berhasil.
@@ -11,7 +12,7 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 
 | Area | Yang diuji | Hasil | Batas pemeriksaan |
 |---|---|---|---|
-| Rumus `packages/core` | Tes unit termasuk fixture `tests/fixtures/contoh-uji.json` | Lulus, 73/73 | Menguji aturan dan hitungan, bukan penyimpanan Supabase end-to-end |
+| Rumus `packages/core` | Tes unit termasuk fixture `tests/fixtures/contoh-uji.json` | Lulus, 77/77 | Menguji aturan dan hitungan, bukan penyimpanan Supabase end-to-end |
 | Tes umum repo | `tests/*.test.ts` | Lulus, 2/2 | Cakupan format angka dan tanggal nota |
 | Pemeriksaan TypeScript | `npx tsc --noEmit` | Lulus | Tidak memeriksa perilaku transaksi saat runtime |
 | Build web | `npx expo export --platform web --output-dir dist` | Lulus | Membuktikan bundel dapat dibuat, bukan semua layar dan tombol bekerja |
@@ -33,9 +34,16 @@ Dokumen ini membedakan hasil tes kode, pengecekan halaman, dan transaksi langsun
 3. Tidak ada pembayaran yang berhasil. Pemeriksaan sebelum percobaan terakhir menunjukkan jumlah pelunasan utang uji masih Rp0.
 4. Catatan utang uji Rp100 masih terlihat sebagai belum lunas di aplikasi. Ini data uji yang tertinggal dan perlu diselesaikan/dikoreksi melalui alur aplikasi sebelum data uji dibersihkan. Jangan hapus langsung dari tabel ledger.
 
+## Anomali yang ditemukan saat cek halaman terbaru
+
+- Beranda mengirim permintaan `utang` dengan kolom `terbayar`, padahal skema live menyimpan pembayaran di tabel `utang_pelunasan` dan tidak memiliki kolom `utang.terbayar`. Dua permintaan untuk siklus berbeda mendapat HTTP 400.
+- Kode lokal sudah diperbaiki: query membaca kolom yang ada, mengambil cicilan aktif, lalu menghitung sisa utang melalui fungsi `packages/core` dengan validasi integer rupiah. Tes baru meliputi cicilan sebagian, lunas, kelebihan bayar, serta input tidak valid; total tes core kini 77/77 lulus.
+- Build web, TypeScript, dan tes lulus untuk perubahan ini. Perubahan belum di-commit/deploy dan hasil live sesudah perbaikan belum diverifikasi.
+
 ## Belum diuji end-to-end
 
 - Pembayaran berhasil saat saldo positif, termasuk satu pembayaran multi-akun dan cicilan bertahap, lalu verifikasi saldo sebelum/sesudah serta riwayat cicilan.
+- Beranda terbaru setelah perbaikan query utang: pastikan HTTP 400 hilang dan estimasi biaya mencerminkan sisa cicilan.
 - Uji transaksi pembelian dan stok sampai penggunaan produk, lalu pencocokan kuantitas dan saldo.
 - Uji pemasukan panen, biaya per petikan, pembayaran upah, pengeluaran operasional, talangan, piutang, dan pelunasan dengan akun sumber yang benar.
 - Uji pengembalian modal dan pembagian laba kepada beberapa investor/pengelola, termasuk kuitansi dan mutasi.
